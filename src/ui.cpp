@@ -225,7 +225,10 @@ void BuildFrame(Area& a, bool resetRoad) {
     }
 }
 
+bool g_pickPark = false;             // the outline being drawn is a park zone (parks.inl)
+void SetParkArea(const std::vector<V3>& pts);
 void SetArea(const std::vector<V3>& pts) {
+    if (g_pickPark) { g_pickPark = false; SetParkArea(pts); return; }
     g_area = Area(); g_area.pts = pts; g_area.ok = true;
     BuildFrame(g_area, true);
     g_dirty = g_areaChanged = true;
@@ -1076,9 +1079,9 @@ void TabArea() {
     {   const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
         for (int t = 0; t < 3; ++t) {
             if (t) ImGui::SameLine();
-            bool active = g_pick && g_drawTool == t;
+            bool active = g_pick && !g_pickPark && g_drawTool == t;
             if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.573f, 0.176f, 0.149f, 1));
-            if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
+            if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
             if (active) ImGui::PopStyleColor();
         }
         if (g_drawTool == 2) {
@@ -2205,6 +2208,7 @@ void Panel() {
 }
 
 // Square paper button in the style of the game's left toolbar, with a small "houses" pictogram.
+ImVec2 g_togglePos(10, 800);
 void ToggleButton() {
     ImGuiIO& io = ImGui::GetIO();
     const float sz = 54;
@@ -2214,6 +2218,7 @@ void ToggleButton() {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
     ImGui::Begin("##dp_toggle2", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     ImVec2 p = ImGui::GetCursorScreenPos();
+    g_togglePos = ImGui::GetWindowPos();
     static bool dragged = false;
     ImGui::InvisibleButton("##toggle", ImVec2(sz, sz));
     if (ImGui::IsItemActivated()) dragged = false;
@@ -2407,6 +2412,8 @@ void SelfTest() {
     SetArea(pts);
 }
 
+#include "parks.inl"
+
 } // namespace
 
 namespace ui {
@@ -2445,6 +2452,7 @@ void Draw() {
     if (!g_inited && !catalog::All().empty()) InitDefaults();
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) g_open = !g_open;
     ToggleButton();
+    ParkToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 62));
 
     if (!g_inited) return;
     if (!eng::Ready()) { g_pick = false; g_dragStop = g_hoverStop = -1; }
@@ -2454,6 +2462,8 @@ void Draw() {
         if (GetTickCount() - lastHide > 1000) { lastHide = GetTickCount();
             if (DeleteFileW((GameDir() + L"DistrictPlanner.hide").c_str())) g_open = !g_open; }
     }
+    if (g_parkOpen && !eng::ScriptActive()) ParkPanel();
+    ParkTick();
     if (g_open && !eng::ScriptActive()) Panel();        // the line script needs the real mouse over the map
     if (g_dirty && (eng::Ready() || !g_area.ok) && !ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive()) {
         Regenerate();
@@ -2477,6 +2487,7 @@ void Draw() {
     if (eng::Ready()) {
         if (g_area.ok && g_open) { DrawWorld(); if (!g_pick) StopsInteraction(); }
         else g_hoverStop = g_dragStop = -1;
+        if (g_parkOpen || g_parkRun) DrawPark();
         if (g_pick) Picking();
     }
 }
