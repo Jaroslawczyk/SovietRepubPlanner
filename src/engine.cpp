@@ -125,7 +125,7 @@ char g_scriptButton[64] = "MOUSEDRAG";   // the named button the line tools read
 static bool ReadMem(const void* p, void* out, size_t n); static void GameThreadTick(); static void CamMoveNow(); static std::atomic<bool> g_camMove{ false }; static V3 g_camDelta{}; static void DumpLoadNow(); static void DumpRoadsNow(); extern std::atomic<bool> g_dumpRoads; static std::atomic<bool> g_dumpLoad{ false };
 static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
     bool v = orig(s, name);
-    if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) GameThreadTick();
+    if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) DIAG_GUARD("game.tick", GameThreadTick());
     if (v && name && strcmp(name, "MOUSEDRAG") == 0) { if (kind[0] == 'd') t_drag = true; else t_dragPress = true; }
     static std::vector<std::string> seen; static std::mutex mx; static int trues = 0;
     std::lock_guard<std::mutex> l(mx);
@@ -527,6 +527,8 @@ static bool Supported() {
         auto* nt = (IMAGE_NT_HEADERS*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
         ok = nt->OptionalHeader.SizeOfImage == 0xa9d000 && memcmp(b + 0x2bad60, kSigBuild, 16) == 0 && memcmp(b + 0x3aaa0, kSigFind, 16) == 0;
         Log("direct build calls: %s", ok ? "available" : "this game build is not supported");
+        if (!ok) diag::Fail("game.version", "SOVIET64.exe SizeOfImage 0x%lx, mod was made for 0xa9d000 - direct build calls off", (unsigned long)nt->OptionalHeader.SizeOfImage);
+        else diag::Count("game.version", true);
     }
     return ok == 1;
 }
@@ -570,6 +572,7 @@ static int PlaceRaw(const char* nm, void* tool, const V3& pos, float rot, int st
 // catches building connections and existing ends), start, update to the end point, commit if a preview exists.
 // Where a caught fault happened, for the log (module + offset), so a refused call can be looked up in the disassembly.
 static int CrashInfo(EXCEPTION_POINTERS* ep, const char* what, int stage) {
+    { char at[64]; snprintf(at, sizeof(at), "code %08lx", ep->ExceptionRecord->ExceptionCode); diag::Fail("game.line.fault", "%s stage %d %s", what, stage, at); }
     static int n = 0;
     if (n++ < 12) {
         void* a = ep->ExceptionRecord->ExceptionAddress; HMODULE mod = nullptr; char nm[MAX_PATH] = "?";
@@ -913,6 +916,7 @@ static void GameThreadTick() {
         int code;
         if (j.kind == 5) {      // driveway check / repair for the building standing at j.a
             code = RoadRepair(j.a, j.lineType) ? 1 : 0;
+            diag::Count("build.driveway", code == 1);
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
             continue;
         }
@@ -932,6 +936,9 @@ static void GameThreadTick() {
                 int step = (o_RotStep && g_bld) ? o_RotStep(g_bld, j.rot + 6.2831853f / 256.0f) : 0;
                 code = gx::PlaceRaw(nm, tool, p, j.rot, step);
             }
+            diag::Count("build.building", code == -1);
+            if (code == -300) diag::Fail("build.building.fault", "'%s' at %.0f %.0f", j.type.c_str(), j.a.x, j.a.z);
+            else if (code == -100) diag::Fail("build.building.notool", "no tool '%s'", j.type.c_str());
             if (code != -1) Log("instant build: '%s' at %.0f %.0f -> %s (code %d)", j.type.c_str(), j.a.x, j.a.z,
                                 code == -100 ? "no such build tool" : code == -300 ? "CRASH caught" : "refused by the game", code);
             k += 3;         // a building is heavier than a line
@@ -1230,6 +1237,7 @@ static void GameThreadTick() {
             if (code != 1 && j.chain >= 0) deadChain = j.chain;
             if (code != 1) Log("instant build: %s %.0f %.0f -> %.0f %.0f: %s (code %d)", j.kind == 1 ? "road" : j.kind == 3 ? (j.mgr == 0xfaf0 ? (j.sub >= 5 ? "sewage" : "water") : j.mgr == 0xfa98 ? "heating" : "power") : "footpath", a.x, a.z, b.x, b.z,
                                code == -300 ? "CRASH caught" : "refused by the game", code);
+            diag::Count(j.kind == 1 ? "build.road" : j.kind == 3 ? (j.mgr == 0xfaf0 ? (j.sub >= 5 ? "build.sewage" : "build.water") : j.mgr == 0xfa98 ? "build.heating" : "build.power") : "build.footpath", code == 1);
         }
         { std::lock_guard<std::mutex> l(g_instMx);
           if (at < g_instN) g_instRes[at] = code;
@@ -1641,7 +1649,7 @@ static bool Invert(const M4& in, M4& out) {
 }
 
 void BeginFrame() {
-    if (g_abActive) { if (g_abMode) ScriptTick(); else AutoTick(); }
+    if (g_abActive) { if (g_abMode) DIAG_GUARD("script.tick", ScriptTick()); else DIAG_GUARD("autobuild.tick", AutoTick()); }
     { static DWORD last = 0; static int n = 0; static char prev[200] = ""; DWORD now = GetTickCount();
       if (now - last > 2000 && n < 150) { last = now;
         int a = g_nRotStep.exchange(0), b = g_nRotMat.exchange(0), c = g_nTypeIdx.exchange(0), d = g_nTypeName.exchange(0), e = g_nTypeByIdx.exchange(0);

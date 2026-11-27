@@ -65,6 +65,7 @@ Item MakeItem(int type) {
 
 float Demand(const BuildingType& t, float perPerson, int k);
 PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
+    DIAG_SCOPE("plan.MakePlanImpl");
     PlanResult r;
     const auto& all = catalog::All();
     if (in.poly.size() < 3 || in.houseTypes.empty()) return r;
@@ -1970,6 +1971,7 @@ float NormRadius(const std::string& cat) {
 }
 
 PlanResult MakePlan(const PlanInput& inRaw) {
+    DIAG_SCOPE("plan.MakePlan");
     PlanInput in = inRaw;       // node capacities from the game's formulas for the node types the plan uses
     for (auto& t : catalog::All()) {
         if (t.id == "heating_endstation_small" && t.heatCap > 0) in.utilNodeCap[2] = t.heatCap;

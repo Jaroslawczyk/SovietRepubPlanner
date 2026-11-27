@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include "diag.h"
 
 struct V3 { float x, y, z; };
 struct V2 { float u, v; };

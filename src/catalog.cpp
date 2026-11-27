@@ -101,6 +101,7 @@ static void ComputeLoads(BuildingType& b) {
 }
 
 void Load() {
+    DIAG_SCOPE("catalog.Load.body");
     g_types.clear();
     std::wstring media = GameDir() + L"media_soviet\\";
     auto names = LoadNames(media + L"sovietRussian.btf");
