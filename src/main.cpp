@@ -8,6 +8,7 @@
 #include "imgui.h"
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
+#include "imgui_internal.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -140,7 +141,8 @@ static bool InitOverlay(IDXGISwapChain* sc) {
     return true;
 }
 
-static void Frame(IDXGISwapChain* sc) {
+static bool g_inFrame = false;
+static void FrameImpl(IDXGISwapChain* sc) {
     if (g_failed) return;
     // The game also presents from helper threads with a tiny stack (loading screen); ImGui must not run there.
     ULONG_PTR lo = 0, hi = 0;
@@ -154,11 +156,11 @@ static void Frame(IDXGISwapChain* sc) {
     }
     lastTid = tid;
     if (freeStack < 96 * 1024) return;
-    static bool inFrame = false;
-    if (inFrame) { if (logged < 12) { ++logged; Log("re-entrant Present, skipped"); } return; }
-    struct Guard { Guard() { inFrame = true; } ~Guard() { inFrame = false; } } guard;
+    if (g_inFrame) { if (logged < 12) { ++logged; Log("re-entrant Present, skipped"); } return; }
+    struct Guard { Guard() { g_inFrame = true; } ~Guard() { g_inFrame = false; } } guard;
     if (!g_init) {
-        if (!InitOverlay(sc)) { g_failed = true; Log("overlay: init failed"); return; }
+        bool ok = false;
+        if (!DIAG_GUARD("overlay.init", ok = InitOverlay(sc)) || !ok) { g_failed = true; Log("overlay: init failed"); return; }
         g_init = true;
     }
     if (sc != g_sc) return;
@@ -180,8 +182,11 @@ static void Frame(IDXGISwapChain* sc) {
         }
     }
     ImGui::NewFrame();
-    eng::BeginFrame();
-    ui::Draw();
+    DIAG_GUARD("eng.BeginFrame", eng::BeginFrame());
+    {   // a fault inside the panel must not leave ImGui with open windows: restore its stacks and go on
+        ImGuiErrorRecoveryState es; ImGui::ErrorRecoveryStoreState(&es);
+        if (!DIAG_GUARD("ui.Draw", ui::Draw())) ImGui::ErrorRecoveryTryToRecoverState(&es);
+    }
     ImGuiIO& io = ImGui::GetIO();
     eng::g_blockMouseButtons = io.WantCaptureMouse || ui::WantsGameMouse();
     eng::g_blockMouseMove = io.WantCaptureMouse;
@@ -189,7 +194,7 @@ static void Frame(IDXGISwapChain* sc) {
     io.MouseDrawCursor = io.WantCaptureMouse && !ui::WantsGameMouse();   // game cursor is under the panel, draw our own
     eng::g_blockKeys = io.WantTextInput;
     ImGui::Render();
-    eng::LevelTick();
+    DIAG_GUARD("eng.LevelTick", eng::LevelTick());
 
     ID3D11Texture2D* bb = nullptr;
     if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb))) return;
@@ -207,13 +212,21 @@ static void Frame(IDXGISwapChain* sc) {
     rtv->Release();
 }
 
+static void Frame(IDXGISwapChain* sc) {
+    DIAG_GUARD("frame", FrameImpl(sc));
+    g_inFrame = false;
+    diag::Tick();
+}
+
 static HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
     if (!(flags & DXGI_PRESENT_TEST)) Frame(sc);
     return o_Present(sc, sync, flags);
 }
 
-static DWORD WINAPI InitThread(LPVOID) {
-    catalog::Load();
+static void InitThreadImpl();
+static DWORD WINAPI InitThread(LPVOID) { DIAG_GUARD("init.thread", InitThreadImpl()); return 0; }
+static void InitThreadImpl() {
+    DIAG_GUARD("catalog.Load", catalog::Load());
     // Hooking Present before the game (and the Steam overlay) has set up its own swap chain makes the game
     // crash at start-up, so wait until the engine is running and then give it a few more seconds.
     for (int i = 0; i < 600 && !eng::CameraSeen(); ++i) Sleep(100);
@@ -247,7 +260,6 @@ static DWORD WINAPI InitThread(LPVOID) {
         Sleep(500);
     }
     DestroyWindow(w);
-    return 0;
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
@@ -257,6 +269,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         std::wstring name = exe; name = name.substr(name.find_last_of(L"\\/") + 1);
         if (_wcsicmp(name.c_str(), L"SOVIET64.exe") != 0) return TRUE;   // act as a plain proxy elsewhere
         Log("DistrictPlanner loaded into %ls", name.c_str());
+        diag::Install();
         eng::InstallIatHooks();
         CreateThread(nullptr, 0, InitThread, nullptr, 0, nullptr);
     }

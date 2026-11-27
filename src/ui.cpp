@@ -346,6 +346,7 @@ void BuildRaster(const Area& a, const std::vector<std::vector<V2>>& roads) {
 }
 
 void Regenerate() {
+    DIAG_SCOPE("plan.Regenerate");
     g_dirty = false;
     g_quads.clear(); g_lines.clear(); g_outline.clear(); g_roadQuads.clear(); g_stopPts.clear(); g_crossPts.clear();
     g_pedPts.clear(); g_roadPts.clear(); g_driveLines.clear();
@@ -1873,6 +1874,10 @@ void InstantTick() {
     r.note = t;
     if (!g_gapPts.empty()) { char g[160]; snprintf(g, sizeof(g), T(" Разрывы: %d вход(ов) не связаны с улицей — отмечены красным."), (int)g_gapPts.size()); r.note += g; }
     r.phase = 0;
+    diag::Count("build.summary.buildings_all_ok", r.bOk == r.bAll); diag::Count("build.summary.roads_all_ok", r.rOk == r.rAll);
+    diag::Count("build.summary.paths_all_ok", r.pOk == r.pAll); diag::Count("build.summary.utils_all_ok", r.nOk == r.nAll);
+    if (!g_gapPts.empty()) diag::Fail("build.summary.gaps", "%d entrances not joined", (int)g_gapPts.size());
+    diag::DumpNow("instant build finished");
     Log("instant build summary: buildings %d/%d, roads %d/%d, footpaths %d/%d, utility lines %d/%d, buildings joined to a road %d/%d", r.bOk, r.bAll, r.rOk, r.rAll, r.pOk, r.pAll, r.nOk, r.nAll, r.dOk, r.dAll);
 }
 void InstantUi() {
@@ -2449,6 +2454,7 @@ void ApplyStyle() {
 bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0; }
 
 void Draw() {
+    DIAG_SCOPE("ui.Draw.body");
     if (!g_inited && !catalog::All().empty()) InitDefaults();
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) g_open = !g_open;
     ToggleButton();
