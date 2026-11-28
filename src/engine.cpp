@@ -1,4 +1,4 @@
-// Access to the game engine (C3DDLL64.dll) through IAT hooks in SOVIET64.exe.
+﻿// Access to the game engine (C3DDLL64.dll) through IAT hooks in SOVIET64.exe.
 #include "common.h"
 #include <cmath>
 #include <algorithm>
@@ -123,8 +123,24 @@ typedef bool (*InName_t)(void*, char*);
 static InName_t o_BtnDown, o_BtnPress;
 char g_scriptButton[64] = "MOUSEDRAG";   // the named button the line tools read while the left button is held
 static bool ReadMem(const void* p, void* out, size_t n); static void NetReport(V3 c, float r); static void GameThreadTick(); static void CamMoveNow(); static std::atomic<bool> g_camMove{ false }; static V3 g_camDelta{}; static void DumpLoadNow(); static void DumpRoadsNow(); extern std::atomic<bool> g_dumpRoads; static std::atomic<bool> g_dumpLoad{ false };
+// Test: DistrictPlanner.press holds a named button ("GAMEPAD_CONFIRM"): it reads as pressed once - menus work even
+// while the desktop is locked and no real input reaches the game.
+static char g_fakeBtn[64] = ""; static int g_fakeLeft = 0;
+static bool FakeButton(const char* kind, const char* name) {
+    static DWORD last = 0;
+    if (GetTickCount() - last > 500) {
+        last = GetTickCount();
+        std::wstring f = GameDir() + L"DistrictPlanner.press";
+        if (FILE* fp = _wfopen(f.c_str(), L"r")) {
+            char b[64] = ""; if (fgets(b, sizeof(b), fp)) { b[strcspn(b, "\r\n ")] = 0; strcpy_s(g_fakeBtn, b); g_fakeLeft = 1; }
+            fclose(fp); DeleteFileW(f.c_str()); Log("fake button '%s'", g_fakeBtn);
+        }
+    }
+    if (g_fakeLeft > 0 && name && strcmp(name, g_fakeBtn) == 0) { if (kind[0] == 'p') --g_fakeLeft; return true; }
+    return false;
+}
 static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
-    bool v = orig(s, name);
+    bool v = orig(s, name) || FakeButton(kind, name);
     if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) DIAG_GUARD("game.tick", GameThreadTick());
     if (v && name && strcmp(name, "MOUSEDRAG") == 0) { if (kind[0] == 'd') t_drag = true; else t_dragPress = true; }
     static std::vector<std::string> seen; static std::mutex mx; static int trues = 0;

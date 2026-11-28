@@ -52,6 +52,12 @@ int EntranceTurn(const BuildingType& b) {
     if (fabsf(c->dz) >= fabsf(c->dx)) return c->dz > 0 ? 0 : 2;
     return c->dx > 0 ? 1 : 3;
 }
+// The housing seed: a fixed shuffle of a queue of houses or services (0 = leave the order as it is).
+static void SeedShuffle(std::vector<Item>& v, unsigned seed, unsigned salt) {
+    if (!seed || v.size() < 2) return;
+    unsigned s = seed * 2654435761u + salt;
+    for (size_t i = v.size() - 1; i > 0; --i) { s = s * 1664525u + 1013904223u; std::swap(v[i], v[(s >> 8) % (i + 1)]); }
+}
 Item MakeItem(int type) {
     const BuildingType& b = catalog::All()[type];
     int rot = EntranceTurn(b);
@@ -200,6 +206,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         const float front = kApron + 1.5f, back = 3.0f;         // front yard (the game keeps ~9 m before an entrance free; links shorter than ~5 m are refused), half the back yard
         std::vector<Item> houses, svcs;
         for (auto& it : items) (all[it.type].category == "LIVING" ? houses : svcs).push_back(it);
+        SeedShuffle(houses, in.seed, 1); SeedShuffle(svcs, in.seed, 2);
         // bigger houses on the streets nearest the centre, the small ones further out (lanes go from the main street)
         std::stable_sort(houses.begin(), houses.end(), [&](const Item& x, const Item& y) { return all[x.type].capacity > all[y.type].capacity; });
         float maxD0 = 8;
@@ -458,6 +465,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             int n = (int)(len / std::max(4.0f, front) * 0.9f) + 2;   // corners and cross streets eat ~10 %
             houses.clear();
             for (size_t k = 0; k < sh.size(); ++k) for (int c = 0; c < (int)ceilf(n * sh[k]); ++c) houses.push_back(MakeItem(in.houseTypes[k]));
+            SeedShuffle(houses, in.seed, 3);
             std::stable_sort(houses.begin(), houses.end(), [&](const Item& x, const Item& y) { return all[x.type].capacity > all[y.type].capacity; });
         }
         auto inside = [&](float cu, float cv, float w, float d) {
@@ -882,6 +890,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         // services dealt out over the blocks, houses taken in order
         std::vector<Item> houses, svcAll;
         for (auto& it : items) (all[it.type].category == "LIVING" ? houses : svcAll).push_back(it);
+        SeedShuffle(houses, in.seed, 4); SeedShuffle(svcAll, in.seed, 5);
         size_t hi = 0;
         int unplacedSvc = 0;
         auto inside = [&](float cu, float cv, float w, float d) {

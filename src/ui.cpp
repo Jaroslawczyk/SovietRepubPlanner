@@ -89,6 +89,31 @@ bool  g_boiler = false;             // heating: own boiler house instead of rely
 int   g_layout = 0;                 // 0 auto, 1 village / suburb, 2 microdistricts, 3 parallel strips
 bool  g_autoHouse = true;          // the house ticked by default; the first manual tick replaces it
 bool  g_fillAll = false;   // no empty corners: houses until nothing fits
+unsigned g_houseSeed = 0;  // H-<n>: 0 = the plain order, any other number shuffles which house stands where
+char  g_houseSeedText[32] = "";
+void HouseSeedCompose() { snprintf(g_houseSeedText, sizeof(g_houseSeedText), "H-%u", g_houseSeed); }
+bool HouseSeedParse(const char* s) { unsigned n; if (sscanf(s, " H-%u", &n) != 1) return false; g_houseSeed = n; return true; }
+// A copyable seed (user, 2026-11-28: "each park its own seed, to copy it; the same for housing"): the text field
+// (Enter applies), copy, paste and "another variant". Returns true when the seed changed.
+bool SeedRow(const char* id, char* buf, int n, void (*compose)(), bool (*parse)(const char*), unsigned& num) {
+    static ImGuiID editing = 0;
+    ImGui::PushID(id);
+    ImGuiID me = ImGui::GetID("##seed");
+    if (editing != me) compose();
+    bool ch = false;
+    ImGui::SetNextItemWidth(150);
+    if (ImGui::InputText("##seed", buf, (size_t)n, ImGuiInputTextFlags_EnterReturnsTrue)) ch = parse(buf);
+    if (ImGui::IsItemActive()) editing = me; else if (editing == me) editing = 0;
+    ImGui::SetItemTooltip("%s", T("Сид: та же строка на том же участке даёт тот же результат. Впишите и нажмите Enter."));
+    ImGui::SameLine(); if (ImGui::SmallButton(T("Копировать"))) ImGui::SetClipboardText(buf);
+    ImGui::SameLine();
+    if (ImGui::SmallButton(T("Вставить"))) { const char* c = ImGui::GetClipboardText(); if (c && parse(c)) ch = true; }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(T("Другой вариант"))) { num = (num * 1103515245u + 12345u + GetTickCount()) % 99991u + 1; ch = true; }
+    ImGui::PopID();
+    if (ch) compose();
+    return ch;
+}
 int   g_roadType = 1;
 float g_roadV = 0;
 std::vector<float> g_stops;
@@ -361,6 +386,7 @@ void Regenerate() {
     in.gap = 10.0f - g_density * 0.095f;             // density 0 -> 10 m, 100 -> 0.5 m between building zones
     in.band = 8.0f - g_density * 0.035f;             // and 8 -> 4.5 m for the footpath strip between rows
     in.fillAll = g_fillAll;
+    in.seed = g_houseSeed;
     if (g_autoHouse) AutoHouses(a, in);      // nothing picked by the player: the mod picks what fits the area and the population
     else for (size_t i = 0; i < g_houseSel.size(); ++i) if (g_houseSel[i]) { in.houseTypes.push_back((int)i); in.houseWeights.push_back((float)g_houseShare[i]); }
     in.services = &g_services;
@@ -1138,6 +1164,9 @@ void TabArea() {
     ImGui::SetItemTooltip(T("Улица вдоль всей границы участка (режим «деревня»); улицы внутри примыкают к ней."));
     if (ImGui::Checkbox(T("застроить весь участок"), &g_fillAll)) g_dirty = true;
     ImGui::SetItemTooltip(T("Дома ставятся, пока помещаются, без оглядки на число жителей выше."));
+    ImGui::TextUnformatted(T("сид застройки")); ImGui::SameLine();
+    if (SeedRow("house", g_houseSeedText, sizeof(g_houseSeedText), HouseSeedCompose, HouseSeedParse, g_houseSeed)) g_dirty = true;
+    ImGui::SetItemTooltip("%s", T("H-0 — обычный порядок. Другой номер перемешивает, какой дом и какая служба где стоит (при нескольких типах домов)."));
 
     ImGui::SeparatorText(T("Выбранные дома"));
     const auto& all = catalog::All();

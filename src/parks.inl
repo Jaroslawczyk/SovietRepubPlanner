@@ -17,10 +17,38 @@ struct Park {
     bool water = false;
     std::vector<std::vector<V3>> edge;          // overlay: outline of the trimmed ground
 } g_park;
-bool  g_parkOpen = false, g_parkDirty = false, g_parkClip = true, g_parkFount = true, g_parkStatues = true;
+bool  g_parkOpen = false, g_parkDirty = false, g_parkClip = true, g_parkFount = true;
 float g_parkStep = 36;
-int   g_parkStyle = 1;                      // 0 regular grid, 1 landscape (ring walk, curved paths, square, alleys, groves)
-bool  g_parkTrees = true; float g_parkTreeStep = 9;
+// Park styles (user, 2026-11-28: "a huge set of parks"). layout: 0 grid, 1 ring walk + curved paths + round square,
+// 2 straight alley along the long axis (cross alleys), 3 star of rays from a round square, 4 wandering forest trails.
+// trees: 0 jittered grid, 1 poplar alley on the ring + groves, 2 rows along every path, 3 rows along the edge + groves,
+// 4 dense mixed wood. decor: 0 few, 1 normal, 2 monuments first (the square in the middle). sport: 1 pitches, 2 + ferris wheel.
+struct ParkStyleDef { const char* name; const char* tip; int layout; float step; int trees; float treeStep; int decor; int sport; };
+const ParkStyleDef kParkStyles[] = {
+    { "регулярный", "Сетка прямых дорожек, украшения в кварталах, деревья вразброс.", 0, 36, 0, 9, 1, 0 },
+    { "пейзажный", "Кольцевая аллея по форме участка, изогнутые дорожки к круглой площади, тополя вдоль аллеи, рощи.", 1, 36, 1, 9, 1, 0 },
+    { "сквер", "Круглая площадка с фонтаном или памятником, дорожки-лучи к краям, деревья по периметру.", 3, 36, 3, 8, 1, 0 },
+    { "мемориальный", "Прямая аллея по длинной стороне, площадь с главным памятником, памятники парами вдоль аллеи, ряды тополей.", 2, 60, 2, 7, 2, 0 },
+    { "бульвар", "Длинная аллея с рядами деревьев с обеих сторон и поперечными выходами — для узких полос.", 2, 80, 2, 8, 1, 0 },
+    { "площадь", "Частая сетка дорожек, сходящаяся к площади с памятником, деревья только по краю.", 0, 20, 3, 8, 2, 0 },
+    { "спортивный", "Сетка дорожек, в кварталах футбольные и теннисные площадки.", 0, 50, 0, 10, 0, 1 },
+    { "парк отдыха", "Кольцевая аллея, колесо обозрения, спортивные площадки, рощи.", 1, 36, 1, 10, 1, 2 },
+    { "лесопарк", "Извилистые тропы через густой смешанный лес, почти без построек.", 4, 36, 4, 6, 0, 0 },
+};
+const int kParkStyleN = (int)(sizeof(kParkStyles) / sizeof(kParkStyles[0]));
+int   g_parkStyle = 1;
+int   g_parkDensity = 50, g_parkDecor = 50;     // 0..100: trees and pitches (0 = no trees); statues and fountains (0 = none)
+unsigned g_parkSeed = 1;                        // variant number in the seed P-<style>-<step>-<density>-<decor>-<n>
+char  g_parkSeedText[64] = "";
+struct ParkRnd { unsigned s; float operator()() { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; } };
+void ParkSeedCompose() { snprintf(g_parkSeedText, sizeof(g_parkSeedText), "P-%d-%d-%d-%d-%u", g_parkStyle + 1, (int)g_parkStep, g_parkDensity, g_parkDecor, g_parkSeed); }
+bool ParkSeedParse(const char* s) {
+    int st, step, de, dc; unsigned n;
+    if (sscanf(s, " P-%d-%d-%d-%d-%u", &st, &step, &de, &dc, &n) != 5 || st < 1 || st > kParkStyleN) return false;
+    g_parkStyle = st - 1; g_parkStep = step <= 0 ? kParkStyles[st - 1].step : (float)std::clamp(step, 16, 90);   // 0 = the style's own step g_parkDensity = std::clamp(de, 0, 100);
+    g_parkDecor = std::clamp(dc, 0, 100); g_parkSeed = n;
+    return true;
+}
 int   g_parkJobsT = 0;
 // park trees (forest type names of the game, see eng::TreeTypes): leafy trees, poplars, pines, bushes
 const char* kParkTrees[] = { "strom", "strom", "topol", "pine2", "pine3", "kriak", "kriak2" };
@@ -131,121 +159,255 @@ void GenPark() {
     float cu = 0, cv = 0;
     for (int j = 0; j < p.H; ++j) for (int i = 0; i < p.W; ++i) if (p.m[(size_t)j * p.W + i]) { cu += p.u0 + (i + 0.5f) * kPC; cv += p.v0 + (j + 0.5f) * kPC; }
     cu /= p.cells; cv /= p.cells;
+    const ParkStyleDef& S = kParkStyles[std::clamp(g_parkStyle, 0, kParkStyleN - 1)];
+    // everything random below comes from the seed: the same seed on the same ground gives the same park
+    ParkRnd rnd{ g_parkSeed * 2654435761u + 0x9e37u };
+    const float dens = g_parkDensity / 100.0f, deco = g_parkDecor / 100.0f;
     const float st = g_parkStep;
-    std::vector<float> gu, gv;
-    std::vector<V2> ring;                       // landscape: the ring walk (closed polyline)
-    float plazaR = 0;                           // landscape: radius of the round square in the middle
-    if (g_parkStyle == 0) {
-    // grid of footpaths: lines every step through the centre, cut to runs over free ground (margin: the cells on both
-    // sides of the line must be free too, so a path never grazes a wall)
-    auto run = [&](bool alongU, float c, float lo, float hi) {
-        float t0 = -1;
-        for (float t = lo; t <= hi + 0.01f; t += 1.0f) {
-            float u = alongU ? t : c, v = alongU ? c : t;
-            bool ok = ParkFree(u, v) && (alongU ? ParkFree(u, v - 3) && ParkFree(u, v + 3) : ParkFree(u - 3, v) && ParkFree(u + 3, v));
-            if (ok && t0 < 0) t0 = t;
-            if ((!ok || t > hi) && t0 >= 0) {
-                float t1 = t - 1.0f;
-                if (t1 - t0 >= 10) p.paths.push_back(alongU ? PathSeg{ t0, c, t1, c } : PathSeg{ c, t0, c, t1 });
-                t0 = -1;
-            }
-        }
-        if (t0 >= 0 && hi - t0 >= 10) p.paths.push_back(alongU ? PathSeg{ t0, c, hi, c } : PathSeg{ c, t0, c, hi });
-    };
-    for (float u = cu - st * floorf((cu - a.minU) / st); u <= a.maxU; u += st) gu.push_back(u);
-    for (float v = cv - st * floorf((cv - a.minV) / st); v <= a.maxV; v += st) gv.push_back(v);
-    // the middle block is kept open for the fountain / monument: lines at cu +- st/2 instead of cu (the grid is
-    // shifted by half a step so the centre falls inside a block)
-    for (auto& u : gu) u += st / 2;
-    for (auto& v : gv) v += st / 2;
-    for (float v : gv) run(true, v, a.minU, a.maxU);
-    for (float u : gu) run(false, u, a.minV, a.maxV);
-    } else {
-        // Landscape park (user, 2026-11-28: "prettier and livelier, not just straight paths"): a ring walk that follows
-        // the shape of the free ground (an ellipse from its spread, with a slight wave), curved paths from the ring to a
-        // round square in the middle, the square's monument / fountain in the centre. Pieces are 6..9 m long - the
-        // game takes footpaths from ~5 m.
-        double suu = 0, svv = 0, suv = 0;
-        for (int j = 0; j < p.H; ++j) for (int i = 0; i < p.W; ++i) if (p.m[(size_t)j * p.W + i]) {
-            float du = p.u0 + (i + 0.5f) * kPC - cu, dv = p.v0 + (j + 0.5f) * kPC - cv; suu += du * du; svv += dv * dv; suv += du * dv; }
-        suu /= p.cells; svv /= p.cells; suv /= p.cells;
-        float th = 0.5f * atan2f((float)(2 * suv), (float)(suu - svv));
-        float l1 = (float)((suu + svv) / 2 + sqrt((suu - svv) * (suu - svv) / 4 + suv * suv)), l2 = (float)((suu + svv) / 2 - sqrt((suu - svv) * (suu - svv) / 4 + suv * suv));
-        float ra = 1.73f * sqrtf(std::max(l1, 1.0f)), rb = 1.73f * sqrtf(std::max(l2, 1.0f));
-        auto ellipse = [&](float k, float ph, int n) {
-            std::vector<V2> pts;
-            for (int i = 0; i < n; ++i) {
-                float t = 6.2831853f * i / n, w = 1 + 0.07f * sinf(3 * t + ph);
-                float x = cosf(t) * ra * k * w, y = sinf(t) * rb * k * w;
-                pts.push_back({ cu + x * cosf(th) - y * sinf(th), cv + x * sinf(th) + y * cosf(th) });
-            }
-            return pts;
-        };
-        for (float k = 0.8f; k > 0.25f && ring.empty(); k -= 0.05f) {
-            float per = 6.2831853f * sqrtf((ra * ra + rb * rb) / 2) * k;
-            int n = std::max(12, (int)(per / 8));
-            auto pts = ellipse(k, 1.3f, n);
-            bool ok = true;
-            for (auto& q : pts) if (!ParkFree(q.u, q.v) || !ParkFree(q.u + 3, q.v) || !ParkFree(q.u - 3, q.v) || !ParkFree(q.u, q.v + 3) || !ParkFree(q.u, q.v - 3)) { ok = false; break; }
-            if (ok) ring = pts;
-        }
-        if (!ring.empty()) for (size_t i = 0; i < ring.size(); ++i) { const V2 &x = ring[i], &y = ring[(i + 1) % ring.size()]; p.paths.push_back({ x.u, x.v, y.u, y.v }); }
-        // the square in the middle: a 12-sided ring round the centre decoration
-        int centreType = -1;
-        for (auto id : { "fountain1", "fountain2", "monument_statue_big", "monument_star", "monument_statue_small" }) {
-            int t = ParkType(id); if (t < 0) continue;
-            if (std::string(id).rfind("fountain", 0) == 0 && !(g_parkFount && p.water)) continue;
-            if (std::string(id).rfind("monument", 0) == 0 && !g_parkStatues) continue;
-            centreType = t; break;
-        }
-        plazaR = 10;
-        if (centreType >= 0) { const auto& ct = catalog::All()[centreType]; plazaR = std::max(10.0f, hypotf(ct.sx, ct.sz) / 2 + 5); }
-        std::vector<V2> plaza;
-        for (int i = 0; i < 12; ++i) { float t = 6.2831853f * i / 12; plaza.push_back({ cu + cosf(t) * plazaR, cv + sinf(t) * plazaR }); }
-        bool plazaOk = !ring.empty();
-        for (auto& q : plaza) if (!ParkFree(q.u, q.v)) plazaOk = false;
-        if (plazaOk) {
-            for (int i = 0; i < 12; ++i) { const V2 &x = plaza[i], &y = plaza[(i + 1) % 12]; p.paths.push_back({ x.u, x.v, y.u, y.v }); }
-            // curved paths: from every third plaza corner to the ring vertex a quarter turn on, a gentle S (quadratic
-            // Bezier with its control point pushed sideways), sampled every ~8 m
-            for (int k = 0; k < 4; ++k) {
-                const V2& A = plaza[k * 3];
-                float ang = atan2f(A.v - cv, A.u - cu) + 0.45f;
-                size_t bi = 0; float bd = 1e9f;
-                for (size_t i = 0; i < ring.size(); ++i) { float d = fabsf(remainderf(atan2f(ring[i].v - cv, ring[i].u - cu) - ang, 6.2831853f)); if (d < bd) { bd = d; bi = i; } }
-                const V2& B = ring[bi];
-                float L = hypotf(B.u - A.u, B.v - A.v);
-                if (L < 16) continue;
-                V2 C{ (A.u + B.u) / 2 - (B.v - A.v) * 0.22f, (A.v + B.v) / 2 + (B.u - A.u) * 0.22f };
-                int n = std::max(2, (int)(L / 8));
-                std::vector<V2> cur;
-                for (int i = 0; i <= n; ++i) { float t = (float)i / n, a0 = (1 - t) * (1 - t), a1 = 2 * (1 - t) * t, a2 = t * t;
-                    cur.push_back({ a0 * A.u + a1 * C.u + a2 * B.u, a0 * A.v + a1 * C.v + a2 * B.v }); }
-                bool ok = true; for (auto& q : cur) if (!ParkFree(q.u, q.v)) ok = false;
-                if (!ok) continue;
-                for (size_t i = 0; i + 1 < cur.size(); ++i) p.paths.push_back({ cur[i].u, cur[i].v, cur[i + 1].u, cur[i + 1].v });
-            }
-        }
-        Log("park (landscape): ring %d pieces (%.0f x %.0f m, %.0f deg), square r %.0f m %s", (int)ring.size(), ra * 2, rb * 2, th * 57.3f, plazaR, plazaOk ? "" : "(no room)");
-        if (ring.empty()) {      // the ground is too narrow for a ring: fall back to the grid
-            g_parkStyle = 0; GenPark(); g_parkStyle = 1; return;
-        }
-    }
-    // decorations: one per block centre where it fits, the biggest in the block nearest the centre
+    const auto& all = catalog::All();
+    // a water substation in reach: fountains fill from it
     p.water = false;
     {   std::vector<eng::WorldBld> world; eng::ListBuildings(world);
         V3 cw = LocalToWorld(a, cu, cv, 0);
         for (auto& w : world) if (w.id == "water_substation" && hypotf(w.pos.x - cw.x, w.pos.z - cw.z) < 240) p.water = true;
         if (g_area.ok) for (auto& n : g_plan.utilNodes[0]) { V3 x = LocalToWorld(g_area, n.u, n.v, 0); if (hypotf(x.x - cw.x, x.z - cw.z) < 240) p.water = true; }
     }
-    const auto& all = catalog::All();
-    std::vector<int> centre, small;
-    if (g_parkFount && p.water) for (auto id : { "fountain1", "fountain2", "fountain3" }) centre.push_back(ParkType(id));
-    if (g_parkStatues) for (auto id : { "monument_statue_big", "monument_star", "monument_statue_small" }) centre.push_back(ParkType(id));
-    if (g_parkFount && p.water) small.push_back(ParkType("fountain3"));
-    if (g_parkStatues) for (auto id : { "monument_statue_small", "monument_molotok1", "monument_emblem", "monument_star" }) small.push_back(ParkType(id));
-    centre.erase(std::remove(centre.begin(), centre.end(), -1), centre.end());
-    small.erase(std::remove(small.begin(), small.end(), -1), small.end());
+    // the style's decorations: the main one in the middle, small ones over the park, pitches and attractions
+    std::vector<int> centre, small, sport;
+    auto add = [&](std::vector<int>& to, std::initializer_list<const char*> ids) { for (auto id : ids) { int t = ParkType(id); if (t >= 0) to.push_back(t); } };
+    const bool fount = g_parkFount && p.water, statues = deco > 0.01f;
+    if (S.decor == 2 && statues) add(centre, { "monument_statue_big", "monument_star" });
+    if (fount) add(centre, { "fountain1", "fountain2", "fountain3" });
+    if (statues) add(centre, { "monument_statue_big", "monument_star", "monument_statue_small" });
+    if (fount && S.decor != 2) add(small, { "fountain3" });
+    if (statues) add(small, { "monument_statue_small", "monument_molotok1", "monument_molotok2", "monument_emblem", "monument_star" });
+    int wheel = S.sport == 2 ? ParkType("co_ferris_wheel") : -1;
+    if (S.sport >= 1) add(sport, { "playground_football", "playground_tenis", "playground_tenis2" });
+    if (centre.size() > 1 && rnd() < 0.5f) std::swap(centre[0], centre[1]);        // variant: the other main decoration
+    if (wheel >= 0) centre.insert(centre.begin(), wheel);                            // leisure park: the wheel in the middle
+    if (small.size() > 1) std::rotate(small.begin(), small.begin() + (size_t)(rnd() * small.size()) % small.size(), small.end());
+    float centreR = 10;
+    if (!centre.empty()) centreR = std::max(10.0f, hypotf(all[centre[0]].sx, all[centre[0]].sz) / 2 + 5);
+
+    std::vector<float> gu, gv;
+    std::vector<V2> ring;                       // ring walk (closed polyline), layouts 1 and 4
+    float plazaR = 0;                           // radius of the round square in the middle (0 = none)
+    bool hasCentre = false;                     // the middle is kept open for the main decoration
+    struct Spot { V2 at; int hint; };           // places for small decorations; hint = start in the list (-1 = next one)
+    std::vector<Spot> spots;
+    float holeR = 0;                            // straight paths stop 6 m short of the square and are led to its nearest corner
+    std::vector<V2> pzV;                        // corners of the square
+    auto run = [&](bool alongU, float c, float lo, float hi) {
+        // a straight line cut to runs over free ground (the cells 3 m on both sides of it must be free too, so a path
+        // never grazes a wall)
+        auto ok = [&](float t) {
+            float u = alongU ? t : c, v = alongU ? c : t;
+            if (holeR > 0 && hypotf(u - cu, v - cv) < holeR + 6) return false;
+            return ParkFree(u, v) && (alongU ? ParkFree(u, v - 3) && ParkFree(u, v + 3) : ParkFree(u - 3, v) && ParkFree(u + 3, v));
+        };
+        auto push = [&](float t0, float t1) {
+            if (t1 - t0 < 10) return;
+            PathSeg sg = alongU ? PathSeg{ t0, c, t1, c } : PathSeg{ c, t0, c, t1 };
+            p.paths.push_back(sg);
+            // an end at the square: a short piece to its nearest corner (into a corner, not across a side: the game
+            // drops pieces under 5 m, and a side cut in two would be two such pieces)
+            for (int e = 0; e < 2 && !pzV.empty(); ++e) {
+                float eu = e ? sg.u2 : sg.u1, ev = e ? sg.v2 : sg.v1;
+                if (hypotf(eu - cu, ev - cv) > holeR + 8) continue;
+                const V2* best = &pzV[0];
+                for (auto& q : pzV) if (hypotf(q.u - eu, q.v - ev) < hypotf(best->u - eu, best->v - ev)) best = &q;
+                p.paths.push_back({ eu, ev, best->u, best->v });
+            }
+        };
+        float t0 = -1;
+        for (float t = lo; t <= hi + 0.01f; t += 1.0f) {
+            bool k = ok(t);
+            if (k && t0 < 0) t0 = t;
+            if (!k && t0 >= 0) { push(t0, t - 1.0f); t0 = -1; }
+        }
+        if (t0 >= 0) push(t0, hi);
+    };
+    auto makePlaza = [&](float r, float rot) {  // a 12-sided ring round the middle (sides >= 5.2 m: the game's minimum)
+        std::vector<V2> pz;
+        for (int i = 0; i < 12; ++i) { float t = rot + 6.2831853f * i / 12; pz.push_back({ cu + cosf(t) * r, cv + sinf(t) * r }); }
+        for (auto& q : pz) if (!ParkFree(q.u, q.v)) return std::vector<V2>();
+        for (int i = 0; i < 12; ++i) p.paths.push_back({ pz[i].u, pz[i].v, pz[(i + 1) % 12].u, pz[(i + 1) % 12].v });
+        plazaR = r; pzV = pz;
+        return pz;
+    };
+    // the square for the first main decoration whose square fits the ground (and stays 12 m inside the ring walk)
+    auto tryPlaza = [&](float rot) {
+        for (size_t k = 0; k <= centre.size(); ++k) {
+            float r = k < centre.size() ? std::max(10.0f, hypotf(all[centre[k]].sx, all[centre[k]].sz) / 2 + 5) : 10.0f;
+            bool ok = true;
+            for (int i = 0; i < 12 && ok; ++i) { float t = rot + 6.2831853f * i / 12; ok = ParkFree(cu + cosf(t) * r, cv + sinf(t) * r); }
+            for (auto& q : ring) if (hypotf(q.u - cu, q.v - cv) < r + 12) ok = false;
+            if (!ok) continue;
+            if (k < centre.size()) std::rotate(centre.begin(), centre.begin() + k, centre.begin() + k + 1);
+            centreR = r;
+            return makePlaza(r, rot);
+        }
+        return std::vector<V2>();
+    };
+    auto ray = [&](V2 o, float ang, float minL) {   // a straight path outwards while the ground is free
+        float du = cosf(ang), dv = sinf(ang), L = 0;
+        for (float t = 1; t < 600; t += 1) {
+            float u = o.u + du * t, v = o.v + dv * t;
+            if (!ParkFree(u, v) || !ParkFree(u - dv * 3, v + du * 3) || !ParkFree(u + dv * 3, v - du * 3)) break;
+            L = t;
+        }
+        if (L < minL) return 0.0f;
+        p.paths.push_back({ o.u, o.v, o.u + du * L, o.v + dv * L });
+        return L;
+    };
+    auto curve = [&](V2 A, V2 B, float bend) {  // a gentle S (quadratic Bezier, control point pushed sideways), ~8 m pieces
+        float L = hypotf(B.u - A.u, B.v - A.v);
+        if (L < 16) return false;
+        V2 C{ (A.u + B.u) / 2 - (B.v - A.v) * bend, (A.v + B.v) / 2 + (B.u - A.u) * bend };
+        int n = std::max(2, (int)(L / 8));
+        std::vector<V2> cur;
+        for (int i = 0; i <= n; ++i) { float t = (float)i / n, a0 = (1 - t) * (1 - t), a1 = 2 * (1 - t) * t, a2 = t * t;
+            cur.push_back({ a0 * A.u + a1 * C.u + a2 * B.u, a0 * A.v + a1 * C.v + a2 * B.v }); }
+        for (auto& q : cur) if (!ParkFree(q.u, q.v)) return false;
+        for (size_t i = 0; i + 1 < cur.size(); ++i) p.paths.push_back({ cur[i].u, cur[i].v, cur[i + 1].u, cur[i + 1].v });
+        return true;
+    };
+    // the spread of the free ground: an ellipse for the ring walk
+    double suu = 0, svv = 0, suv = 0;
+    for (int j = 0; j < p.H; ++j) for (int i = 0; i < p.W; ++i) if (p.m[(size_t)j * p.W + i]) {
+        float du = p.u0 + (i + 0.5f) * kPC - cu, dv = p.v0 + (j + 0.5f) * kPC - cv; suu += du * du; svv += dv * dv; suv += du * dv; }
+    suu /= p.cells; svv /= p.cells; suv /= p.cells;
+    const float th = 0.5f * atan2f((float)(2 * suv), (float)(suu - svv));
+    const float l1 = (float)((suu + svv) / 2 + sqrt((suu - svv) * (suu - svv) / 4 + suv * suv)), l2 = (float)((suu + svv) / 2 - sqrt((suu - svv) * (suu - svv) / 4 + suv * suv));
+    const float ra = 1.73f * sqrtf(std::max(l1, 1.0f)), rb = 1.73f * sqrtf(std::max(l2, 1.0f));
+    auto makeRing = [&](float amp, float ph, int harm) {
+        for (float k = 0.8f; k > 0.25f; k -= 0.05f) {
+            // sampled densely, then cut into equal ~8 m pieces along its length (equal steps of the angle gave pieces
+            // under 5 m at the ends of a long thin ellipse)
+            std::vector<V2> fine;
+            for (int i = 0; i < 720; ++i) {
+                float t = 6.2831853f * i / 720, w = 1 + amp * sinf(harm * t + ph);
+                float x = cosf(t) * ra * k * w, y = sinf(t) * rb * k * w;
+                fine.push_back({ cu + x * cosf(th) - y * sinf(th), cv + x * sinf(th) + y * cosf(th) });
+            }
+            float per = 0;
+            for (size_t i = 0; i < fine.size(); ++i) per += hypotf(fine[(i + 1) % fine.size()].u - fine[i].u, fine[(i + 1) % fine.size()].v - fine[i].v);
+            int n = std::max(12, (int)(per / 8));
+            float stepL = per / n, acc = 0;
+            std::vector<V2> pts{ fine[0] };
+            for (size_t i = 0; i + 1 < fine.size() && (int)pts.size() < n; ++i) {
+                acc += hypotf(fine[i + 1].u - fine[i].u, fine[i + 1].v - fine[i].v);
+                if (acc >= stepL) { pts.push_back(fine[i + 1]); acc = 0; }
+            }
+            if (pts.size() > 12 && hypotf(pts.back().u - pts[0].u, pts.back().v - pts[0].v) < 6) pts.pop_back();   // closing piece too short
+            bool ok = true;
+            for (auto& q : pts) if (!ParkFree(q.u, q.v) || !ParkFree(q.u + 3, q.v) || !ParkFree(q.u - 3, q.v) || !ParkFree(q.u, q.v + 3) || !ParkFree(q.u, q.v - 3)) { ok = false; break; }
+            if (ok) return pts;
+        }
+        return std::vector<V2>();
+    };
+    auto alongRing = [&](float every, float inset) {   // decoration spots on the ring's inner side
+        float acc = every * rnd();
+        for (size_t i = 0; i < ring.size(); ++i) {
+            const V2 &x = ring[i], &y = ring[(i + 1) % ring.size()];
+            acc += hypotf(y.u - x.u, y.v - x.v);
+            if (acc < every) continue;
+            acc = 0;
+            float du = cu - x.u, dv = cv - x.v, dl = std::max(1.0f, hypotf(du, dv));
+            spots.push_back({ { x.u + du / dl * inset, x.v + dv / dl * inset }, -1 });
+        }
+    };
+
+    int lay = S.layout;
+    if (lay == 1 || lay == 4) {
+        // Landscape park (user, 2026-11-28: "prettier and livelier, not just straight paths"): a ring walk that follows
+        // the shape of the free ground (an ellipse from its spread, with a wave from the seed)
+        float amp = lay == 4 ? 0.12f + rnd() * 0.08f : 0.04f + rnd() * 0.06f;
+        float ph = rnd() * 6.2831853f;
+        int harm = lay == 4 ? 2 + (int)(rnd() * 3) : 3;
+        ring = makeRing(amp, ph, harm);
+        if (ring.empty()) lay = 0;              // the ground is too narrow for a ring: the grid
+        else for (size_t i = 0; i < ring.size(); ++i) { const V2 &x = ring[i], &y = ring[(i + 1) % ring.size()]; p.paths.push_back({ x.u, x.v, y.u, y.v }); }
+    }
+    if (lay == 1) {
+        // the round square in the middle and curved paths from it to the ring
+        std::vector<V2> pz = tryPlaza(0);
+        if (!pz.empty()) {
+            hasCentre = true;
+            int nc = rnd() < 0.5f ? 4 : (rnd() < 0.5f ? 3 : 6), off = (int)(rnd() * 12) % 12;
+            float turn = (0.3f + rnd() * 0.35f) * (rnd() < 0.5f ? 1 : -1);
+            float bend = (0.12f + rnd() * 0.16f) * (turn > 0 ? 1 : -1);
+            for (int k = 0; k < nc; ++k) {
+                const V2& A = pz[(off + k * 12 / nc) % 12];
+                float ang = atan2f(A.v - cv, A.u - cu) + turn;
+                size_t bi = 0; float bd = 1e9f;
+                for (size_t i = 0; i < ring.size(); ++i) { float d = fabsf(remainderf(atan2f(ring[i].v - cv, ring[i].u - cu) - ang, 6.2831853f)); if (d < bd) { bd = d; bi = i; } }
+                curve(A, ring[bi], bend);
+            }
+        }
+        alongRing(150 - 100 * deco, 10);
+    }
+    if (lay == 4) {
+        // forest trails: two or three wandering paths across the wood from one side of the ring to the other
+        int nt = 2 + (rnd() < 0.5f ? 1 : 0);
+        for (int k = 0; k < nt; ++k) {
+            size_t n = ring.size(), i = (size_t)(rnd() * n) % n;
+            size_t j = (i + n / 2 + (size_t)(rnd() * n / 4)) % n;
+            curve(ring[i], ring[j], (rnd() - 0.5f) * 0.5f);
+        }
+        alongRing(220 - 140 * deco, 8);
+    }
+    if (lay == 2) {
+        // the long alley along the frame's long side, cross alleys every step; memorial: a square with the main
+        // monument in the middle and monuments in pairs along the alley
+        bool memorial = S.decor == 2;
+        if (memorial && !tryPlaza(0).empty()) { holeR = centreR; hasCentre = true; }
+        run(true, cv, a.minU, a.maxU);
+        if (!memorial) run(false, cu, a.minV, a.maxV);
+        for (int k = 1; k < 60; ++k) for (int sg : { -1, 1 }) {
+            float u = cu + sg * k * st;
+            if (u > a.minU && u < a.maxU) run(false, u, a.minV, a.maxV);
+        }
+        float every = memorial ? 22 + 20 * (1 - deco) : 40 + 60 * (1 - deco);
+        int pair = 0;
+        for (float d = memorial ? centreR + 12 : every / 2; cu + d < a.maxU || cu - d > a.minU; d += every, ++pair)
+            for (int sg : { -1, 1 }) for (int side : { -1, 1 }) spots.push_back({ { cu + sg * d, cv + side * 8.0f }, pair });
+    }
+    if (lay == 3) {
+        // a square: the round square in the middle, 4 or 6 rays from its corners to the edges
+        float a0 = 0.785398f + (rnd() - 0.5f) * 0.35f;
+        std::vector<V2> pz = tryPlaza(a0);
+        hasCentre = !pz.empty();
+        int nr = rnd() < 0.5f ? 4 : 6;
+        for (int k = 0; k < nr; ++k) {
+            float ang = a0 + 6.2831853f * k / nr;
+            V2 o = hasCentre ? pz[(size_t)(k * 12 / nr)] : V2{ cu, cv };
+            float L = ray(o, ang, 10);
+            if (L > 30) for (int side : { -1, 1 })
+                spots.push_back({ { o.u + cosf(ang) * L * 0.55f - sinf(ang) * 7 * side, o.v + sinf(ang) * L * 0.55f + cosf(ang) * 7 * side }, k });
+        }
+    }
+    std::vector<V2> blocks;                     // grid: block centres from the middle out
+    if (lay == 0) {
+        // grid of footpaths every step; the square style leads the lines into a round square, the others keep the
+        // middle block open for the fountain / monument (lines shifted by half a step)
+        bool sq = S.decor == 2;
+        if (sq && !tryPlaza(0).empty()) { holeR = centreR; hasCentre = true; }
+        float ou = sq ? 0 : st / 2 + (rnd() - 0.5f) * st * 0.4f, ov = sq ? 0 : st / 2 + (rnd() - 0.5f) * st * 0.4f;
+        for (float u = cu - st * floorf((cu - a.minU) / st); u <= a.maxU; u += st) gu.push_back(u + ou);
+        for (float v = cv - st * floorf((cv - a.minV) / st); v <= a.maxV; v += st) gv.push_back(v + ov);
+        for (float v : gv) run(true, v, a.minU, a.maxU);
+        for (float u : gu) run(false, u, a.minV, a.maxV);
+        std::vector<std::pair<float, V2>> bs;
+        for (size_t i = 0; i <= gu.size() && !gu.empty() && !gv.empty(); ++i) for (size_t j = 0; j <= gv.size(); ++j) {
+            float bu = gu[0] - st / 2 + i * st, bv = gv[0] - st / 2 + j * st;
+            if (ParkFree(bu, bv)) bs.push_back({ hypotf(bu - cu, bv - cv), { bu, bv } });
+        }
+        std::sort(bs.begin(), bs.end(), [](auto& x, auto& y) { return x.first < y.first; });
+        for (auto& b : bs) blocks.push_back(b.second);
+    }
+
+    // decorations
     auto fits = [&](float bu, float bv, float w, float d) {
         for (float x = -w / 2 - 2; x <= w / 2 + 2.01f; x += 2.5f) for (float y = -d / 2 - 2; y <= d / 2 + 2.01f; y += 2.5f)
             if (!ParkFree(bu + x, bv + y)) return false;
@@ -254,6 +416,7 @@ void GenPark() {
                 float pu = s.u1 + (s.u2 - s.u1) * q / 8, pv = s.v1 + (s.v2 - s.v1) * q / 8;
                 if (fabsf(pu - bu) < w / 2 + 3 && fabsf(pv - bv) < d / 2 + 3) return false;
             }
+        for (auto& it : p.items) if (fabsf(bu - it.u) < (w + it.w) / 2 + 3 && fabsf(bv - it.v) < (d + it.d) / 2 + 3) return false;
         return true;
     };
     auto place = [&](float bu, float bv, const std::vector<int>& list, int start) {
@@ -269,35 +432,26 @@ void GenPark() {
         }
         return false;
     };
-    if (g_parkStyle != 0) {
-        if (!centre.empty() && plazaR > 0) place(cu, cv, centre, 0);
-        // along the ring, on its inner side every ~70 m
-        float acc = 0; int smallNo2 = 0;
-        for (size_t i = 0; i < ring.size() && !small.empty(); ++i) {
-            const V2 &x = ring[i], &y = ring[(i + 1) % ring.size()];
-            acc += hypotf(y.u - x.u, y.v - x.v);
-            if (acc < 70) continue;
-            acc = 0;
-            float du = cu - x.u, dv = cv - x.v, dl = std::max(1.0f, hypotf(du, dv));
-            if (place(x.u + du / dl * 10, x.v + dv / dl * 10, small, smallNo2)) ++smallNo2;
+    V2 centreAt{ cu, cv };
+    if (lay == 0 && !hasCentre && !blocks.empty()) { centreAt = blocks[0]; blocks.erase(blocks.begin()); hasCentre = true; }
+    if (hasCentre && !centre.empty()) place(centreAt.u, centreAt.v, centre, 0);
+    // pitches and attractions first: they need the most room
+    int nSport = 0;
+    if (wheel >= 0 || !sport.empty()) {
+        std::vector<V2> cand = blocks;
+        if (lay != 0) {
+            for (float v = a.minV + 7; v < a.maxV; v += 14) for (float u = a.minU + 7; u < a.maxU; u += 14) if (ParkFree(u, v)) cand.push_back({ u, v });
+            for (size_t i = cand.size(); i > 1; --i) std::swap(cand[i - 1], cand[(size_t)(rnd() * i) % i]);
         }
+        bool wheelIn = false; for (auto& it : p.items) wheelIn |= it.type == wheel;
+        if (wheel >= 0 && !wheelIn) for (auto& c : cand) if (place(c.u, c.v, { wheel }, 0)) { ++nSport; break; }
+        int want = std::max(1, (int)(p.cells * kPC * kPC / 10000 * (0.5f + 1.5f * dens)));    // per hectare
+        for (auto& c : cand) { if (nSport >= want || sport.empty()) break; if (place(c.u, c.v, sport, nSport)) ++nSport; }
     }
-    // block centres sorted by distance from the middle
-    std::vector<std::pair<float, V2>> blocks;
-    if (g_parkStyle == 0)
-    for (size_t i = 0; i <= gu.size(); ++i) for (size_t j = 0; j <= gv.size(); ++j) {
-        float bu = gu[0] - st / 2 + i * st, bv = gv[0] - st / 2 + j * st;
-        if (ParkFree(bu, bv)) blocks.push_back({ hypotf(bu - cu, bv - cv), { bu, bv } });
-    }
-    std::sort(blocks.begin(), blocks.end(), [](auto& x, auto& y) { return x.first < y.first; });
     int smallNo = 0;
-    for (size_t k = 0; k < blocks.size() && g_parkStyle == 0; ++k) {
-        const V2& b = blocks[k].second;
-        if (k == 0) { if (!centre.empty()) place(b.u, b.v, centre, 0); continue; }
-        if (small.empty()) break;
-        int bi = (int)floorf((b.u - cu) / st + 100), bj = (int)floorf((b.v - cv) / st + 100);
-        if ((bi + bj) & 1) continue;      // every other block keeps only grass and trees
-        if (place(b.u, b.v, small, smallNo)) ++smallNo;
+    if (!small.empty()) {
+        for (auto& s : spots) if (place(s.at.u, s.at.v, small, s.hint < 0 ? smallNo : s.hint)) ++smallNo;
+        for (auto& b : blocks) if (rnd() < deco * 0.8f && place(b.u, b.v, small, smallNo)) ++smallNo;
     }
     // each decoration joined to the nearest path from its nearest footpath connection
     for (auto& it : p.items) {
@@ -308,15 +462,18 @@ void GenPark() {
             float su = it.ou + o.u, sv = it.ov + o.v;
             for (auto& s : p.paths) {
                 float qu, qv, d = SegDist(s, su, sv, &qu, &qv);
+                // landing within 5 m of the path's own corner: on the corner (a cut that close leaves a piece the game drops)
+                if (hypotf(qu - s.u1, qv - s.v1) < 5) { qu = s.u1; qv = s.v1; } else if (hypotf(qu - s.u2, qv - s.v2) < 5) { qu = s.u2; qv = s.v2; }
                 if (d < bestL) { bestL = d; best = { su, sv, qu, qv }; }
             }
         }
         if (bestL >= 5 && bestL < 40) p.links.push_back(best);
     }
-    // outer ends of the grid led to the nearest street (crossing it: the game joins a footpath to a finished road
-    // only by a crossing) or footpath, up to 35 m away
+    // outer ends led to the nearest street (crossing it: the game joins a footpath to a finished road only by a
+    // crossing) or footpath, up to 35 m away
+    const bool ringLay = lay == 1 || lay == 4;
     std::vector<V2> ends;
-    if (g_parkStyle == 0) for (auto& s : p.paths) { ends.push_back({ s.u1, s.v1 }); ends.push_back({ s.u2, s.v2 }); }
+    if (!ringLay) for (auto& s : p.paths) { ends.push_back({ s.u1, s.v1 }); ends.push_back({ s.u2, s.v2 }); }
     else {
         std::vector<std::pair<float, V2>> rv;
         for (auto& q : ring) {
@@ -331,58 +488,89 @@ void GenPark() {
         }
     }
     int linked = 0;
+    std::vector<V2> streetLinks;                // crossings over a street 35 m apart at least (the game refuses them closer)
     for (auto& e : ends) {
-        bool inner = false;          // an end lying on another park path is a junction, not an outer end
-        for (auto& s : p.paths) if (g_parkStyle == 0 && (fabsf(s.u1 - e.u) > 0.1f || fabsf(s.v1 - e.v) > 0.1f) && (fabsf(s.u2 - e.u) > 0.1f || fabsf(s.v2 - e.v) > 0.1f) && SegDist(s, e.u, e.v) < 0.5f) inner = true;
-        if (inner) continue;
-        float bestD = 35; PathSeg best{}; bool found = false;
+        if (!ringLay) {          // an end shared by two pieces or lying on another path is a junction, not an outer end
+            int deg = 0; bool on = false;
+            for (auto& s : p.paths) {
+                bool at = (fabsf(s.u1 - e.u) < 0.1f && fabsf(s.v1 - e.v) < 0.1f) || (fabsf(s.u2 - e.u) < 0.1f && fabsf(s.v2 - e.v) < 0.1f);
+                if (at) ++deg; else if (SegDist(s, e.u, e.v) < 0.5f) on = true;
+            }
+            if (deg >= 2 || on) continue;
+            if (plazaR > 0 && hypotf(e.u - cu, e.v - cv) < plazaR + 1) continue;   // led into the square
+        }
+        float bestD = 35; PathSeg best{}; bool found = false, toRoad = false;
         auto look = [&](const std::vector<PathSeg>& set, bool road) {
             for (auto& s : set) {
                 float qu, qv, d = SegDist(s, e.u, e.v, &qu, &qv);
                 if (d >= bestD || d < 3) continue;
                 float tu = qu, tv = qv;
                 if (road) { tu += (qu - e.u) / d * 8; tv += (qv - e.v) / d * 8; }   // across the street
-                bestD = d; best = { e.u, e.v, tu, tv }; found = true;
+                bestD = d; best = { e.u, e.v, tu, tv }; found = true; toRoad = road;
             }
         };
         look(foot, false); look(planFoot, false); look(roads, true); look(planRoads, true);
-        if (found) { p.links.push_back(best); ++linked; }
+        if (found && toRoad) for (auto& q : streetLinks) if (hypotf(q.u - e.u, q.v - e.v) < 35) found = false;
+        if (found) { p.links.push_back(best); ++linked; if (toRoad) streetLinks.push_back(e); }
     }
-    // trees: a jittered grid over the free ground, 3 m clear of paths and links, 3 m clear of decorations
-    if (g_parkTrees) {
-        unsigned seed = 12345u;
-        auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
-        const float ts = g_parkTreeStep;
+    // trees, 3 m clear of paths, links and decorations; density 0 = none
+    if (dens > 0.01f) {
+        const float ts = S.treeStep / (0.45f + dens * 1.1f);
         const int nT = (int)(sizeof(kParkTrees) / sizeof(kParkTrees[0]));
-        auto addTree = [&](float tu, float tv, int type) {
+        auto pick = [&]() { return (int)(rnd() * nT) % nT; };
+        auto addTree = [&](float tu, float tv, int type, float gap) {
             if (!ParkFree(tu, tv) || !ParkFree(tu + 2, tv) || !ParkFree(tu - 2, tv) || !ParkFree(tu, tv + 2) || !ParkFree(tu, tv - 2)) return;
             for (auto& s : p.paths) if (SegDist(s, tu, tv) < 3) return;
             for (auto& s : p.links) if (SegDist(s, tu, tv) < 3) return;
             for (auto& it : p.items) if (fabsf(tu - it.u) < it.w / 2 + 3 && fabsf(tv - it.v) < it.d / 2 + 3) return;
-            for (auto& t : p.trees) if (hypotf(t.first.u - tu, t.first.v - tv) < 3.5f) return;
+            for (auto& t : p.trees) if (hypotf(t.first.u - tu, t.first.v - tv) < gap) return;
             p.trees.push_back({ { tu, tv }, type });
         };
-        if (g_parkStyle == 0) {
-            for (float v = a.minV + ts / 2; v < a.maxV; v += ts) for (float u = a.minU + ts / 2; u < a.maxU; u += ts)
-                addTree(u + (rnd() - 0.5f) * ts * 0.6f, v + (rnd() - 0.5f) * ts * 0.6f, (int)(rnd() * nT) % nT);
-        } else {
-            // an alley of poplars on both sides of the ring walk, then groves of 3-6 mixed trees over the rest
-            float acc = 0;
-            for (size_t i = 0; i < ring.size(); ++i) {
-                const V2 &x = ring[i], &y = ring[(i + 1) % ring.size()];
-                float L = hypotf(y.u - x.u, y.v - x.v); if (L < 0.1f) continue;
-                float nu = -(y.v - x.v) / L, nv = (y.u - x.u) / L;
-                for (float t = 0; t < L; t += 1) { acc += 1; if (acc < ts) continue; acc = 0;
-                    float pu = x.u + (y.u - x.u) * t / L, pv = x.v + (y.v - x.v) * t / L;
-                    addTree(pu + nu * 4.5f, pv + nv * 4.5f, 2); addTree(pu - nu * 4.5f, pv - nv * 4.5f, 2); }
+        auto jitter = [&](float step, float gap, int pineShare) {
+            for (float v = a.minV + step / 2; v < a.maxV; v += step) for (float u = a.minU + step / 2; u < a.maxU; u += step) {
+                int t = (int)(rnd() * 100) < pineShare ? 3 + (rnd() < 0.5f ? 1 : 0) : pick();
+                float du = (rnd() - 0.5f) * step * 0.6f, dv = (rnd() - 0.5f) * step * 0.6f;
+                addTree(u + du, v + dv, t, gap);
             }
-            const float gs = ts * 2.6f;
+        };
+        auto groves = [&](float gs) {           // groves of 3-6 mostly alike trees
             for (float v = a.minV + gs / 2; v < a.maxV; v += gs) for (float u = a.minU + gs / 2; u < a.maxU; u += gs) {
-                float gu0 = u + (rnd() - 0.5f) * gs * 0.7f, gv0 = v + (rnd() - 0.5f) * gs * 0.7f;
-                int n = 3 + (int)(rnd() * 4), type = (int)(rnd() * nT) % nT;
-                for (int k = 0; k < n; ++k) { float an = rnd() * 6.2831853f, r = 2 + rnd() * 5;
-                    addTree(gu0 + cosf(an) * r, gv0 + sinf(an) * r, rnd() < 0.7f ? type : (int)(rnd() * nT) % nT); }
+                float g0 = u + (rnd() - 0.5f) * gs * 0.7f, g1 = v + (rnd() - 0.5f) * gs * 0.7f;
+                int n = 3 + (int)(rnd() * 4), type = pick();
+                for (int k = 0; k < n; ++k) {
+                    float an = rnd() * 6.2831853f, r = 2 + rnd() * 5;
+                    int t = rnd() < 0.7f ? type : pick();
+                    addTree(g0 + cosf(an) * r, g1 + sinf(an) * r, t, 3.5f);
+                }
             }
+        };
+        auto rows = [&](const PathSeg& s, int type, float off) {   // a row on both sides of a path
+            float L = hypotf(s.u2 - s.u1, s.v2 - s.v1); if (L < 0.1f) return;
+            float nu = -(s.v2 - s.v1) / L, nv = (s.u2 - s.u1) / L;
+            for (float t = ts / 2; t < L; t += ts) {
+                float pu = s.u1 + (s.u2 - s.u1) * t / L, pv = s.v1 + (s.v2 - s.v1) * t / L;
+                addTree(pu + nu * off, pv + nv * off, type, 3.5f); addTree(pu - nu * off, pv - nv * off, type, 3.5f);
+            }
+        };
+        switch (S.trees) {
+        case 0: jitter(ts, 3.5f, 0); break;
+        case 1:                                 // a poplar alley along the ring walk, groves over the rest
+            for (size_t i = 0; i < ring.size(); ++i) rows({ ring[i].u, ring[i].v, ring[(i + 1) % ring.size()].u, ring[(i + 1) % ring.size()].v }, 2, 4.5f);
+            groves(ts * 2.6f); break;
+        case 2: {                               // rows along every path (poplars for a memorial), a few trees in between
+            int type = S.decor == 2 || rnd() < 0.5f ? 2 : 0;
+            for (auto& s : p.paths) rows(s, type, 4.5f);
+            jitter(ts * 2.4f, 4.0f, 0); break; }
+        case 3:                                 // a row along the edge of the ground, sparse groves inside
+            for (int j = 0; j < p.H; ++j) for (int i = 0; i < p.W; ++i) {
+                auto at = [&](int x, int y) { return x >= 0 && y >= 0 && x < p.W && y < p.H && p.m[(size_t)y * p.W + x]; };
+                if (!at(i, j) || (at(i - 1, j) && at(i + 1, j) && at(i, j - 1) && at(i, j + 1))) continue;
+                // half a cell in from the edge (the edge cell's own centre fails the 2 m check)
+                float iu = (float)at(i + 1, j) - (float)at(i - 1, j), iv = (float)at(i, j + 1) - (float)at(i, j - 1);
+                addTree(p.u0 + (i + 0.5f) * kPC + iu * 2.5f, p.v0 + (j + 0.5f) * kPC + iv * 2.5f, 0, ts * 0.9f);
+            }
+            groves(ts * 4.0f); break;
+        default: jitter(ts * 0.8f, 3.0f, 45); break;   // dense mixed wood, almost half pines
         }
     }
     char b[200];
@@ -390,7 +578,9 @@ void GenPark() {
              p.cells * kPC * kPC / 10000.0f, p.cutCells * kPC * kPC / 10000.0f, (int)p.paths.size(), (int)p.items.size(), linked);
     g_parkNote = b;
     if (!p.trees.empty()) { char tb[80]; snprintf(tb, sizeof(tb), T(", деревьев %d"), (int)p.trees.size()); g_parkNote += tb; }
-    Log("park: %d cells (cut %d), paths %d, items %d, links %d, trees %d, water %d", p.cells, p.cutCells, (int)p.paths.size(), (int)p.items.size(), (int)p.links.size(), (int)p.trees.size(), (int)p.water);
+    ParkSeedCompose();
+    Log("park %s (layout %d%s): %d cells (cut %d), paths %d, items %d (pitches %d), links %d, trees %d, water %d, square r %.0f", g_parkSeedText, lay,
+        lay != S.layout ? ", no room for the ring" : "", p.cells, p.cutCells, (int)p.paths.size(), (int)p.items.size(), nSport, (int)p.links.size(), (int)p.trees.size(), (int)p.water, plazaR);
 }
 
 void SetParkArea(const std::vector<V3>& pts) {
@@ -406,6 +596,31 @@ void SetParkArea(const std::vector<V3>& pts) {
     GenPark();
 }
 
+// The pieces to build: every line cut where others meet it, and a piece under 5 m (the game refuses those) merged into
+// its neighbour of the same line instead of being dropped - dropping it left a gap in the ring walk.
+std::vector<PathSeg> ParkPieces(const std::vector<PathSeg>& segs) {
+    auto nd = Noded(segs);
+    std::vector<PathSeg> out;
+    auto len = [](const PathSeg& q) { return hypotf(q.u2 - q.u1, q.v2 - q.v1); };
+    for (size_t i = 0; i < nd.size();) {
+        size_t j = i; while (j < nd.size() && nd[j].second == nd[i].second) ++j;   // the pieces of one line, in order
+        std::vector<PathSeg> run;
+        for (size_t k = i; k < j; ++k) run.push_back(nd[k].first);
+        for (bool again = true; again && run.size() > 1;) {
+            again = false;
+            for (size_t k = 0; k < run.size(); ++k) {
+                if (len(run[k]) >= 5) continue;
+                if (k > 0 && (k + 1 == run.size() || len(run[k - 1]) <= len(run[k + 1]))) { run[k - 1].u2 = run[k].u2; run[k - 1].v2 = run[k].v2; }
+                else { run[k + 1].u1 = run[k].u1; run[k + 1].v1 = run[k].v1; }
+                run.erase(run.begin() + k); again = true; break;
+            }
+        }
+        for (auto& q : run) if (len(q) >= 5) out.push_back(q);
+        i = j;
+    }
+    return out;
+}
+
 void ParkBuild() {
     if (eng::InstantBusy() || !g_park.ok) return;
     Park& p = g_park; const auto& all = catalog::All();
@@ -418,9 +633,7 @@ void ParkBuild() {
     }
     g_parkJobsB = (int)jobs.size();
     std::vector<PathSeg> segs = p.paths; segs.insert(segs.end(), p.links.begin(), p.links.end());
-    for (auto& s : Noded(segs)) {
-        const PathSeg& q = s.first;
-        if (hypotf(q.u2 - q.u1, q.v2 - q.v1) < 5) continue;      // the game refuses shorter footpaths
+    for (auto& q : ParkPieces(segs)) {
         eng::InstantJob j; j.kind = 2; j.lineType = g_parkPathKind - 1;
         j.a = LocalToWorld(p.a, q.u1, q.v1, 0); j.b = LocalToWorld(p.a, q.u2, q.v2, 0);
         jobs.push_back(j);
@@ -462,12 +675,20 @@ void ParkTick() {
                 eng::QueueInstant(jobs);
             }
         }
-        if (DeleteFileW((GameDir() + L"DistrictPlanner.parktest").c_str())) {
+        // DistrictPlanner.parktest: "[seed [dx dz [build 0/1 [w h]]]]" - a park round the view centre (+dx, dz), built unless build is 0
+        std::wstring pf = GameDir() + L"DistrictPlanner.parktest";
+        char arg[128] = "";
+        if (FILE* f = _wfopen(pf.c_str(), L"r")) { if (!fgets(arg, sizeof(arg), f)) arg[0] = 0; fclose(f); }
+        if (!eng::InstantBusy() && DeleteFileW(pf.c_str())) {
+            char seed[64] = ""; float dx = 0, dz = 0, w = 160, h = 110; int build = 1;
+            sscanf(arg, "%63s %f %f %d %f %f", seed, &dx, &dz, &build, &w, &h);
+            if (seed[0] == 'P') ParkSeedParse(seed);
             V3 c; if (ViewCentre(c)) {
-                std::vector<V3> pts = { { c.x - 80, 0, c.z - 55 }, { c.x + 80, 0, c.z - 55 }, { c.x + 80, 0, c.z + 55 }, { c.x - 80, 0, c.z + 55 } };
+                c.x += dx; c.z += dz;
+                std::vector<V3> pts = { { c.x - w / 2, 0, c.z - h / 2 }, { c.x + w / 2, 0, c.z - h / 2 }, { c.x + w / 2, 0, c.z + h / 2 }, { c.x - w / 2, 0, c.z + h / 2 } };
                 for (auto& q : pts) q.y = eng::TerrainHeight(q.x, q.z);
                 SetParkArea(pts); g_parkOpen = true;
-                ParkBuild();
+                if (build) ParkBuild();
             }
         }
     }
@@ -495,7 +716,7 @@ void DrawPark() {
 }
 
 void ParkPanel() {
-    ImGui::SetNextWindowSize(ImVec2(470, 400), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(480, 540), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("##dp_parks", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -527,16 +748,24 @@ void ParkPanel() {
     ImGui::EndDisabled();
     bool re = false;
     re |= ImGui::Checkbox(T("обрезать по рамке района"), &g_parkClip);
-    {   const char* styles[] = { T("регулярный (сетка дорожек)"), T("ландшафтный (кольцевая аллея, изогнутые дорожки, площадь, рощи)") };
-        ImGui::SetNextItemWidth(330); re |= ImGui::Combo(T("стиль"), &g_parkStyle, styles, 2); }
-    ImGui::SetNextItemWidth(200); re |= ImGui::SliderFloat(T("шаг дорожек, м"), &g_parkStep, 24, 70, "%.0f");
+    ImGui::SetNextItemWidth(220);
+    if (ImGui::BeginCombo(T("набор"), T(kParkStyles[g_parkStyle].name))) {
+        for (int k = 0; k < kParkStyleN; ++k) {
+            if (ImGui::Selectable(T(kParkStyles[k].name), k == g_parkStyle)) { g_parkStyle = k; g_parkStep = kParkStyles[k].step; re = true; }
+            ImGui::SetItemTooltip("%s", T(kParkStyles[k].tip));
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextWrapped("%s", T(kParkStyles[g_parkStyle].tip));
+    ImGui::SetNextItemWidth(200); re |= ImGui::SliderFloat(T("шаг дорожек, м"), &g_parkStep, 16, 90, "%.0f");
+    ImGui::SetNextItemWidth(200); re |= ImGui::SliderInt(T("плотность: деревья, площадки"), &g_parkDensity, 0, 100, "%d %%");
+    ImGui::SetNextItemWidth(200); re |= ImGui::SliderInt(T("декор: памятники, статуи, фонтаны"), &g_parkDecor, 0, 100, "%d %%");
+    ImGui::TextUnformatted(T("сид")); ImGui::SameLine();
+    re |= SeedRow("park", g_parkSeedText, sizeof(g_parkSeedText), ParkSeedCompose, ParkSeedParse, g_parkSeed);
     const char* kinds[] = { T("тропа"), T("гравий"), T("асфальт") };
     ImGui::SetNextItemWidth(200); ImGui::Combo(T("покрытие дорожек"), &g_parkPathKind, kinds, 3);
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
     if (g_park.ok) { ImGui::SameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }
-    re |= ImGui::Checkbox(T("памятники и статуи"), &g_parkStatues);
-    re |= ImGui::Checkbox(T("деревья"), &g_parkTrees);
-    if (g_parkTrees) { ImGui::SameLine(); ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("шаг деревьев, м"), &g_parkTreeStep, 5, 20, "%.0f"); }
     if (re && g_park.ok && !ImGui::IsMouseDown(0)) GenPark();
     else if (re && g_park.ok) g_parkDirty = true;
     if (g_parkDirty && g_park.ok && !ImGui::IsMouseDown(0)) { g_parkDirty = false; GenPark(); }
