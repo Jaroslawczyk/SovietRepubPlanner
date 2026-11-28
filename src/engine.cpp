@@ -573,7 +573,7 @@ static const FnMap kFns26898154[] = {
 };
 static const FieldShift kFields26898154[] = {
     { 0x0, 0x28 },            // (only the living x2 flag G+0x5c4 is used here, debug log only; NOT verified)
-    { 0xe00, 0x2c },          // camera G+0xe3c / +0xe48 (checked live), darkness G+0xe74 (debug only, not verified)
+    { 0xe00, 0x28 },          // camera G+0xe3c / +0xe48 -> 0xe64 / 0xe70 (live: position vec3 copies), darkness G+0xe74 (debug only, not verified)
     { 0xf00, 0x30 },          // cursor G+0xf6c, rotation G+0xf94 (building tool code + live)
     { 0xd000, 0xa0 },         // tool vector, current tool, snap objects, network managers, result code
     { 0x11b00, 0xb0 },        // vector of all buildings (exe 0x9e6a18 = G+0x11b08; live: element +0x318 = type name)
@@ -996,7 +996,34 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
     V3 dir0 = dl > 0.1f ? V3{ (a.x - back.x) / dl, 0, (a.z - back.z) / dl } : V3{ 1, 0, 0 };
     // targets: points every 4 m on the game's roads, 12..400 m away and ahead of the street end (the zone's own streets
     // lie behind it); the game makes a T-junction where a street meets the middle of a road (as the driveways do)
-    std::vector<std::pair<float, V3>> T;
+    // other game lines (footpaths, pipes, wires, other roads): a way crossing one is refused by the game, so such a
+    // way is dropped before the probe
+    std::vector<std::pair<V3, V3>> obst;
+    for (int mo : { 0xf7a8, 0xf8b0, 0xf908, 0xf968, 0xfa18, 0xfa20, 0xfa98, 0xfaf0 }) {
+        std::vector<std::vector<V3>> M; ListNetLines(mo, M);
+        for (auto& l : M) for (size_t k = 0; k + 1 < l.size(); ++k)
+            if (hypotf(l[k].x - a.x, l[k].z - a.z) < 500) obst.push_back({ l[k], l[k + 1] });
+    }
+    auto crosses = [&](V3 p, V3 q) {
+        auto cr = [](float ax, float az, float bx, float bz, float cx, float cz) { return (bx - ax) * (cz - az) - (bz - az) * (cx - ax); };
+        for (auto& o : obst) {
+            float d1 = cr(p.x, p.z, q.x, q.z, o.first.x, o.first.z), d2 = cr(p.x, p.z, q.x, q.z, o.second.x, o.second.z);
+            float d3 = cr(o.first.x, o.first.z, o.second.x, o.second.z, p.x, p.z), d4 = cr(o.first.x, o.first.z, o.second.x, o.second.z, q.x, q.z);
+            if ((d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0)) {
+                // a steep crossing (>= 60 deg) is left to the probe: the game may make a crossing there
+                float ux = q.x - p.x, uz = q.z - p.z, vx = o.second.x - o.first.x, vz = o.second.z - o.first.z;
+                float c = fabsf(ux * vx + uz * vz) / std::max(1e-3f, hypotf(ux, uz) * hypotf(vx, vz));
+                if (c > 0.5f) return true;
+            }
+        }
+        return false;
+    };
+    int crossDrops = 0;
+    struct Tg { float first; V3 second; bool deadEnd; V3 W; };
+    std::vector<Tg> T;
+    std::vector<V3> nodes;                                    // road piece ends: a new junction is kept 15 m off them
+    for (auto& l : L) if (l.size() >= 2) { nodes.push_back(l.front()); nodes.push_back(l.back()); }
+    int nearNode = 0;
     for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
         float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, len = hypotf(dx, dz);
         for (float t = 0; t <= len; t += 4) {
@@ -1004,42 +1031,86 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
             float d = hypotf(p.x - a.x, p.z - a.z);
             if (d < 12 || d > 400) continue;
             if (((p.x - a.x) * dir0.x + (p.z - a.z) * dir0.z) / d < -0.2f) continue;
-            T.push_back({ d, p });
+            bool byNode = false; for (auto& q : nodes) if (hypotf(q.x - p.x, q.z - p.z) < 15) { byNode = true; break; }
+            if (byNode) { ++nearNode; continue; }
+            T.push_back({ d, p, false, {} });
         }
     }
-    std::sort(T.begin(), T.end(), [](auto& x, auto& y) { return x.first < y.first; });
-    const float maxTurn = 25.0f * 3.14159265f / 180.0f, step = 20;
+    for (auto& l : L) for (int k = 0; k < 2 && l.size() >= 2; ++k) {   // dead ends: continue the road from its end
+        const V3& p = k ? l.back() : l.front(); const V3& q = k ? l[l.size() - 2] : l[1];
+        int n = 0; for (auto& m : L) if (m.size() >= 2) n += (hypotf(m.front().x - p.x, m.front().z - p.z) < 1) + (hypotf(m.back().x - p.x, m.back().z - p.z) < 1);
+        float d = hypotf(p.x - a.x, p.z - a.z), ql = hypotf(p.x - q.x, p.z - q.z);
+        if (n != 1 || d < 12 || d > 400 || ql < 0.1f) continue;
+        V3 out{ (p.x - q.x) / ql, 0, (p.z - q.z) / ql };
+        T.push_back({ d * 0.8f, p, true, { p.x + out.x * 25, 0, p.z + out.z * 25 } });   // a little preferred over a T
+    }
+    std::sort(T.begin(), T.end(), [](const Tg& x, const Tg& y) { return x.first < y.first; });
+    // the first piece continues the zone street straight (a kink where a new piece meets a street end is refused),
+    // then the way turns at most 10 deg per 20 m
+    const float maxTurn = 10.0f * 3.14159265f / 180.0f, step = 20;
     auto angle = [](V3 u, V3 v) { return atan2f(u.x * v.z - u.z * v.x, u.x * v.x + u.z * v.z); };
     int tried = 0, probes = 0;
     std::vector<V3> done;                                     // targets already tried (skip neighbours within 15 m)
     for (auto& tg : T) {
-        if (tried >= 30) break;
+        if (tried >= 80) break;
         bool closeTo = false; for (auto& q : done) if (hypotf(q.x - tg.second.x, q.z - tg.second.z) < 15) closeTo = true;
         if (closeTo) continue;
         done.push_back(tg.second); ++tried;
         V3 E = tg.second;
-        std::vector<V3> pts{ a }; V3 pos = a, dir = dir0;
-        for (int it = 0; it < 40; ++it) {                    // smooth: <= 25 deg per 20 m, the last joint left to the probe
-            V3 to{ E.x - pos.x, 0, E.z - pos.z }; float dist = hypotf(to.x, to.z);
-            if (dist < step * 1.5f && fabsf(angle(dir, to)) < 0.6f) break;
-            float t = std::clamp(angle(dir, to), -maxTurn, maxTurn), c = cosf(t), sn = sinf(t);
-            dir = { dir.x * c - dir.z * sn, 0, dir.x * sn + dir.z * c };
-            pos = { pos.x + dir.x * step, 0, pos.z + dir.z * step }; pts.push_back(pos);
+        // the way: smooth (<= 25 deg per 20 m) straight at the target, or round an obstacle (water, a line) through a
+        // point beside the middle of the straight line (+-30 / +-60 m); the game's probe decides
+        auto smooth = [&](std::vector<V3>& pts, V3& pos, V3& dir, V3 goal, bool last) {
+            for (int it = 0; it < 40; ++it) {
+                V3 to{ goal.x - pos.x, 0, goal.z - pos.z }; float dist = hypotf(to.x, to.z);
+                if (dist < step * 1.5f && (!last || fabsf(angle(dir, to)) < 0.6f)) break;
+                float t = std::clamp(angle(dir, to), -maxTurn, maxTurn), c = cosf(t), sn = sinf(t);
+                dir = { dir.x * c - dir.z * sn, 0, dir.x * sn + dir.z * c };
+                pos = { pos.x + dir.x * step, 0, pos.z + dir.z * step }; pts.push_back(pos);
+            }
+        };
+        bool builtAll = false, stop = false;
+        for (float off : { 0.0f, 30.0f, -30.0f, 60.0f, -60.0f, 90.0f, -90.0f, 120.0f, -120.0f }) {
+            std::vector<V3> pts{ a }; V3 pos{ a.x + dir0.x * step, 0, a.z + dir0.z * step }, dir = dir0;
+            pts.push_back(pos);
+            if (off != 0) {
+                float dx = E.x - a.x, dz = E.z - a.z, dd = hypotf(dx, dz);
+                V3 M{ (a.x + E.x) / 2 - dz / dd * off, 0, (a.z + E.z) / 2 + dx / dd * off };
+                smooth(pts, pos, dir, M, false);
+            }
+            if (tg.deadEnd) { smooth(pts, pos, dir, tg.W, false); pts.push_back(tg.W); pos = tg.W; }
+            else smooth(pts, pos, dir, E, true);
+            pts.push_back(E);
+            if (pts.size() >= 3 && hypotf(pts.back().x - pts[pts.size() - 2].x, pts.back().z - pts[pts.size() - 2].z) < 9.5f) pts.erase(pts.end() - 2);
+            if (pts.size() < 2 || pts.size() > 30) continue;
+            bool hit = false; for (size_t i = 0; i + 1 < pts.size() && !hit; ++i) hit = crosses(pts[i], pts[i + 1]);
+            if (hit) { ++crossDrops; continue; }
+            bool ok = true; size_t badAt = 0;
+            for (size_t i = 0; i + 1 < pts.size() && ok; ++i) { ++probes; ok = gx::LineProbe(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]); if (!ok) badAt = i; }
+            if (!ok && tried <= 2) {     // which game line runs near the refused piece
+                V3 m{ (pts[badAt].x + pts[badAt + 1].x) / 2, 0, (pts[badAt].z + pts[badAt + 1].z) / 2 };
+                std::string what;
+                for (int mo : { 0xf7a0, 0xf7a8, 0xf800, 0xf858, 0xf8b0, 0xf908, 0xf968, 0xf9c0, 0xfa18, 0xfa20, 0xfa98, 0xfaf0 }) {
+                    std::vector<std::vector<V3>> M; ListNetLines(mo, M); int hits = 0;
+                    for (auto& l : M) for (size_t k = 0; k + 1 < l.size(); ++k) {
+                        float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, l2 = dx * dx + dz * dz;
+                        float t = l2 > 0 ? std::clamp(((m.x - l[k].x) * dx + (m.z - l[k].z) * dz) / l2, 0.0f, 1.0f) : 0;
+                        if (hypotf(l[k].x + dx * t - m.x, l[k].z + dz * t - m.z) < 15) ++hits;
+                    }
+                    if (hits) { char b[40]; snprintf(b, sizeof(b), " mgr+0x%x:%d", mo, hits); what += b; }
+                }
+                Log("access street: lines within 15 m of %.0f %.0f:%s, terrain %.1f m", m.x, m.z, what.empty() ? " none" : what.c_str(), TerrainHeight(m.x, m.z));
+            }
+            if (!ok) { if (tried <= 6) Log("access street to %s at %.0f %.0f (%.0f m, side %+.0f m): piece %d of %d refused (%.0f %.0f -> %.0f %.0f), result code %d", tg.deadEnd ? "road end" : "road", E.x, E.z, tg.first, off, (int)badAt + 1, (int)pts.size() - 1, pts[badAt].x, pts[badAt].z, pts[badAt + 1].x, pts[badAt + 1].z, *(int*)(gx::Game() + gx::F(0x11a10))); continue; }
+            int built = 0;
+            for (size_t i = 0; i + 1 < pts.size(); ++i) built += gx::LineRaw(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]) == 1;
+            Log("access street %.0f %.0f -> road at %.0f %.0f (%.0f m, side %+.0f m, %d pieces): %d built (%d probes)", a.x, a.z, E.x, E.z, tg.first, off, (int)pts.size() - 1, built, probes);
+            builtAll = built == (int)pts.size() - 1; stop = true;
+            break;
         }
-        pts.push_back(E);
-        if (hypotf(pts.back().x - pts[pts.size() - 2].x, pts.back().z - pts[pts.size() - 2].z) < 9.5f) { pts.erase(pts.end() - 2); }
-        if (pts.size() < 2 || pts.size() > 25) continue;
-        bool ok = true;
-        size_t badAt = 0;
-        for (size_t i = 0; i + 1 < pts.size() && ok; ++i) { ++probes; ok = gx::LineProbe(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]); if (!ok) badAt = i; }
-        if (!ok) { if (tried <= 4) Log("access street to road at %.0f %.0f (%.0f m): piece %d of %d refused (%.0f %.0f -> %.0f %.0f), result code %d", E.x, E.z, tg.first, (int)badAt + 1, (int)pts.size() - 1, pts[badAt].x, pts[badAt].z, pts[badAt + 1].x, pts[badAt + 1].z, *(int*)(gx::Game() + gx::F(0x11a10))); continue; }
-        int built = 0;
-        for (size_t i = 0; i + 1 < pts.size(); ++i) built += gx::LineRaw(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]) == 1;
-        Log("access street %.0f %.0f -> road at %.0f %.0f (%.0f m, %d pieces): %d built (%d probes)", a.x, a.z, E.x, E.z, tg.first, (int)pts.size() - 1, built, probes);
-        if (built == (int)pts.size() - 1) return 1;
-        break;
+        if (builtAll) return 1;
+        if (stop) break;
     }
-    Log("access street from %.0f %.0f: no way the game accepts (%d targets tried, %d probes, %d road points within 400 m)", a.x, a.z, tried, probes, (int)T.size());
+    Log("access street from %.0f %.0f: no way the game accepts (%d targets tried, %d probes, %d road points within 400 m, %d more skipped as closer than 15 m to a road node, %d ways dropped for crossing a game line)", a.x, a.z, tried, probes, (int)T.size(), nearNode, crossDrops);
     return 0;
 }
 static void GameThreadTick() {
