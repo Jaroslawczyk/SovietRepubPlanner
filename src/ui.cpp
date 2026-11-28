@@ -1799,9 +1799,69 @@ void InstantStart() {
     Log("instant build order: %d stops, %d artery pieces, then %d buildings, %d other street pieces, driveways, footpaths, road checks, ticked utilities",
         (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return b.stop; }), nMain,
         (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return !b.stop; }), (int)streetPieces.size() - nMain);
+    // A straight road piece takes its direction at the start from the piece already standing there: started at a node
+    // where only a cross street ends, it came out as an arc bulging outward (in-game 2026-11-28: the ring road bent into
+    // a half circle where the main street met it - the user's "loop"). So a straight piece starts at a free end or at
+    // one where a standing piece runs on in line; when both ends are bad it is built from its middle outward.
+    std::vector<PathSeg> emitted;
+    auto badStart = [&](float u, float v, float du, float dv) {
+        bool any = false, inLine = false; float l = std::max(0.01f, hypotf(du, dv));
+        for (auto& e : emitted) for (int k = 0; k < 2; ++k) {
+            float eu = k ? e.u2 : e.u1, ev = k ? e.v2 : e.v1;
+            if (hypotf(eu - u, ev - v) > 0.6f) continue;
+            any = true;
+            float edu = e.u2 - e.u1, edv = e.v2 - e.v1, el = std::max(0.01f, hypotf(edu, edv));
+            if (fabsf((edu * du + edv * dv) / (el * l)) > 0.95f) inLine = true;
+        }
+        return any && !inLine;
+    };
+    auto straightRoad = [&](float u1, float v1, float u2, float v2) {
+        float du = u2 - u1, dv = v2 - v1, len = hypotf(du, dv);
+        bool s1 = badStart(u1, v1, du, dv), s2 = badStart(u2, v2, -du, -dv);
+        if (s1 && !s2) { std::swap(u1, u2); std::swap(v1, v2); }
+        else if (s1 && s2 && len >= 20) {
+            float mu = (u1 + u2) / 2, mv = (v1 + v2) / 2;
+            Log("road piece %.0f %.0f - %.0f %.0f: both ends join cross streets - built from its middle", u1, v1, u2, v2);
+            InstantLine(1, g_roadKind, mu, mv, u1, v1); InstantLine(1, g_roadKind, mu, mv, u2, v2);
+            emitted.push_back({ u1, v1, u2, v2 });
+            return;
+        }
+        InstantLine(1, g_roadKind, u1, v1, u2, v2);
+        emitted.push_back({ u1, v1, u2, v2 });
+    };
+    // At a T the street that runs through is built before the one that ends on it: a ring piece that arrived at the
+    // loose end of the main street was taken by the game as that street's continuation and bent into a half circle
+    // (in-game 2026-11-28: 25 m bulge on a 54 m piece, both sides of the ring - the user's "loop"). level = how many
+    // stems stand in front of a piece; pieces are built by level within each pass.
+    std::vector<int> level(streetPieces.size(), 0);
+    {
+        auto ends = [&](size_t k, int e) { const PathSeg& q = streetPieces[k]; return e ? V2{ q.u2, q.v2 } : V2{ q.u1, q.v1 }; };
+        auto dir = [&](size_t k) { const PathSeg& q = streetPieces[k]; float l = std::max(0.01f, hypotf(q.u2 - q.u1, q.v2 - q.v1)); return V2{ (q.u2 - q.u1) / l, (q.v2 - q.v1) / l }; };
+        struct T { size_t stem, a, b; };
+        std::vector<T> ts;
+        for (size_t i = 0; i < streetPieces.size(); ++i) for (int e = 0; e < 2; ++e) {
+            V2 n = ends(i, e); std::vector<size_t> at;
+            for (size_t k = 0; k < streetPieces.size(); ++k) for (int f = 0; f < 2; ++f) if (hypotf(ends(k, f).u - n.u, ends(k, f).v - n.v) < 0.6f) at.push_back(k);
+            if (at.size() != 3 || at[0] != i) continue;      // each T once (from its first piece)
+            for (size_t x = 0; x < 3; ++x) {
+                size_t a = at[(x + 1) % 3], b = at[(x + 2) % 3];
+                V2 da = dir(a), db = dir(b), dx = dir(at[x]);
+                if (fabsf(da.u * db.u + da.v * db.v) > 0.95f && fabsf(dx.u * da.u + dx.v * da.v) < 0.5f) ts.push_back({ at[x], a, b });
+            }
+        }
+        // an artery piece that ends on a street of the later pass waits for that pass (the main street is an artery, the
+        // ring is not: its end at the ring came first and bent the ring; pulling the ring forward instead put it in
+        // front of the houses beside it - 5 of them refused, code 1)
+        for (int it = 0; it < 4; ++it) for (auto& t : ts) if (pieceMain[t.stem] && !(pieceMain[t.a] && pieceMain[t.b])) pieceMain[t.stem] = 0;
+        for (int it = 0; it < 8; ++it) for (auto& t : ts) level[t.stem] = std::max(level[t.stem], std::max(level[t.a], level[t.b]) + 1);
+        if (!ts.empty()) Log("instant build: %d T junctions - the street that ends there goes after the one running through", (int)ts.size());
+    }
+    int maxLevel = 0; for (int l : level) maxLevel = std::max(maxLevel, l);
     for (int pass = 0; pass < 2; ++pass) {
     if (pass == 1 && !oldOrder) addBuildings(false);     // the buildings come after the arteries
+    for (int lv = 0; lv <= maxLevel; ++lv)
     for (size_t k = 0; k < streetPieces.size(); ++k) {
+        if (level[k] != lv) continue;
         if ((pieceMain[k] != 0) != (pass == 0)) continue;
         const PathSeg& sg = streetPieces[k];
         float du = sg.u2 - sg.u1, dv = sg.v2 - sg.v1, len = sqrtf(du * du + dv * dv);
@@ -1817,11 +1877,11 @@ void InstantStart() {
         std::vector<float> cut{ 0.0f };          // drop cuts closer than 12 m to the previous one (the game refuses short roads)
         for (size_t q = 1; q + 1 < ts.size(); ++q) if ((ts[q] - cut.back()) * len >= 12 && (1 - ts[q]) * len >= 12) cut.push_back(ts[q]);
         cut.push_back(1.0f);
-        if (pieceCurve[k]) { InstantLine(1, g_roadKind, sg.u1, sg.v1, sg.u2, sg.v2, 0, 0, true); continue; }
+        if (pieceCurve[k]) { InstantLine(1, g_roadKind, sg.u1, sg.v1, sg.u2, sg.v2, 0, 0, true); emitted.push_back(sg); continue; }
         for (size_t q = 0; q + 1 < cut.size(); ++q)
-            InstantLine(1, g_roadKind, sg.u1 + du * cut[q], sg.v1 + dv * cut[q], sg.u1 + du * cut[q + 1], sg.v1 + dv * cut[q + 1]);
+            straightRoad(sg.u1 + du * cut[q], sg.v1 + dv * cut[q], sg.u1 + du * cut[q + 1], sg.v1 + dv * cut[q + 1]);
     }
-    for (auto& c : corners) if (!c.drive && (c.main != 0) == (pass == 0)) InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true);   // the arcs, once both pieces stand
+    for (auto& c : corners) if (!c.drive && (c.main != 0) == (pass == 0)) { InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true); emitted.push_back({ c.a.u, c.a.v, c.b.u, c.b.v }); }   // the arcs, once both pieces stand
     }
     // driveways are drawn from the street: a road piece that starts on a built road joins it, one that ends on it was
     // refused (v0.91 joins, in-game 2026-11-28: a driveway ending on the ring road refused)
@@ -1830,8 +1890,8 @@ void InstantStart() {
             for (auto& sp : streetPieces) if (hypotf(sp.u1 - u, sp.v1 - v) < 0.6f || hypotf(sp.u2 - u, sp.v2 - v) < 0.6f) return true;
             return false;
         };
-        if (!onStreet(d.u1, d.v1) && onStreet(d.u2, d.v2)) { std::swap(d.u1, d.u2); std::swap(d.v1, d.v2); }
-        InstantLine(1, g_roadKind, d.u1, d.v1, d.u2, d.v2);
+        (void)onStreet;
+        straightRoad(d.u1, d.v1, d.u2, d.v2);     // from the building end: started on the street it bent into an arc
     }
     for (auto& c : corners) if (c.drive) InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true);
     // footpaths: the lines that run along a street at the pavement distance are the street's own pavements when the

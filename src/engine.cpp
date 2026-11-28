@@ -126,7 +126,7 @@ MB_HOOK(h_MDown, o_MDown)
 typedef bool (*InName_t)(void*, char*);
 static InName_t o_BtnDown, o_BtnPress;
 char g_scriptButton[64] = "MOUSEDRAG";   // the named button the line tools read while the left button is held
-static bool ReadMem(const void* p, void* out, size_t n); static void NetReport(V3 c, float r); static void GameThreadTick(); static void CamMoveNow(); static std::atomic<bool> g_camMove{ false }; static V3 g_camDelta{}; static void DumpLoadNow(); static void DumpRoadsNow(); extern std::atomic<bool> g_dumpRoads; static std::atomic<bool> g_dumpLoad{ false };
+static bool ReadMem(const void* p, void* out, size_t n); static bool ReadPiece(BYTE* e, std::vector<V3>& pts); static void NetReport(V3 c, float r); static void GameThreadTick(); static void CamMoveNow(); static std::atomic<bool> g_camMove{ false }; static V3 g_camDelta{}; static void DumpLoadNow(); static void DumpRoadsNow(); extern std::atomic<bool> g_dumpRoads; static std::atomic<bool> g_dumpLoad{ false };
 // Test: DistrictPlanner.press holds a named button ("GAMEPAD_CONFIRM"): it reads as pressed once - menus work even
 // while the desktop is locked and no real input reaches the game.
 static char g_fakeBtn[64] = ""; static int g_fakeLeft = 0;
@@ -951,6 +951,30 @@ static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolNa
         }
         return 0;
     }
+    if (mgrOffset == 0xf968) {
+        // a footpath ending on a road's axis (entrance link, v0.96): the game takes the join only at some points of the
+        // road (in-game: a link aimed at x -189.6 was committed ending at -190.5, two others aimed there were refused).
+        // The end is moved along the road 1-5 m either way until the game takes it; never built in halves (that
+        // left a dead-end stub at the house).
+        std::vector<std::vector<V3>> roads; ListNetLines(0xf7a0, roads);
+        float dx = 0, dz = 0; bool onRoad = false;
+        for (auto& L : roads) for (size_t k = 0; k + 1 < L.size() && !onRoad; ++k) {
+            float ux = L[k + 1].x - L[k].x, uz = L[k + 1].z - L[k].z, l2 = ux * ux + uz * uz;
+            if (l2 < 0.01f) continue;
+            float t = ((b.x - L[k].x) * ux + (b.z - L[k].z) * uz) / l2;
+            if (t < 0 || t > 1) continue;
+            if (hypotf(L[k].x + ux * t - b.x, L[k].z + uz * t - b.z) < 0.6f) { float l = sqrtf(l2); dx = ux / l; dz = uz / l; onRoad = true; }
+        }
+        if (onRoad) {
+            for (float s : { 1.0f, -1.0f, 2.0f, -2.0f, 3.0f, -3.0f, 4.0f, -4.0f, 5.0f, -5.0f }) {
+                V3 c{ b.x + dx * s, b.y, b.z + dz * s }; c.y = TerrainHeight(c.x, c.z) + (b.y - TerrainHeight(b.x, b.z));
+                r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, c);
+                if (r == 1) { Log("footpath onto the road: taken with the end moved %.0f m along it", s); return r; }
+            }
+            Log("footpath onto the road at %.1f %.1f: refused at every point within 5 m", b.x, b.z);
+            return 0;
+        }
+    }
     V3 m{ (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2 };
     int r1 = LineRaw1(mgrOffset, type, sub, arg, toolName, a, m);
     int r2 = LineRaw1(mgrOffset, type, sub, arg, toolName, m, b);
@@ -1499,6 +1523,20 @@ static void GameThreadTick() {
         } else {
             // ends at a building sit at its connection point's height (wires on poles 5-7 m up, pipes 2-4 m down)
             V3 a{ j.a.x, TerrainHeight(j.a.x, j.a.z) + j.ha, j.a.z }, b{ j.b.x, TerrainHeight(j.b.x, j.b.z) + j.hb, j.b.z };
+            if (j.kind == 2) {
+                // a footpath ending on a road: onto the road's node if one stands within 2 m (in-game 2026-11-28: the
+                // game moved the first link's end 0.9 m to its own node, the second link to the planned point was
+                // refused - it would have left a 0.9 m road piece)
+                std::vector<std::vector<V3>> roads; ListNetLines(0xf7a0, roads);
+                for (V3* e : { &a, &b }) {
+                    float bd = 2.0f; V3 best{};
+                    for (auto& L : roads) if (L.size() >= 2) for (const V3* q : { &L.front(), &L.back() }) {
+                        float d = hypotf(q->x - e->x, q->z - e->z);
+                        if (d > 0.05f && d < bd) { bd = d; best = *q; }
+                    }
+                    if (bd < 2.0f) { Log("footpath end %.1f %.1f moved %.1f m onto the road node", e->x, e->z, bd); e->x = best.x; e->z = best.z; e->y = TerrainHeight(e->x, e->z) + (e == &a ? j.ha : j.hb); }
+                }
+            }
             // networks seen in the game's own calls: roads G+0xf7a0 (type -1 mud, 0 gravel, 1 asphalt, 2 asphalt with pavements), footpaths G+0xf968,
             // pipes G+0xfaf0 (type 20; sub 0/1 water small/big, 5/6 sewage), heating G+0xfa98 (type 10; sub 0 small, 1 big),
             // medium voltage G+0xfa20 and high voltage G+0xfa18 (type = start argument = 10 overhead, 20 underground); the start argument is -20 elsewhere
@@ -1829,7 +1867,13 @@ static void NetReport(V3 c, float r) {
                 BYTE* en[2]; if (!ReadMem(e + 0x20, en, 16)) continue;
                 pieceSet.push_back({ e, ni });
                 { V3 p1{}, p2{}; if (ReadMem(en[0] + 4, &p1, 12) && ReadMem(en[1] + 4, &p2, 12) && (in(p1) || in(p2)))
-                    fprintf(f, "PIECE %s %.1f %.1f -> %.1f %.1f\n", ni ? "footpath" : "road", p1.x, p1.z, p2.x, p2.z); }
+                {   // how far the piece bends off its chord (an arc where a straight piece was meant shows here)
+                    std::vector<V3> pts; float bend = 0;
+                    if (ReadPiece(e, pts)) for (auto& q : pts) {
+                        float dx = p2.x - p1.x, dz = p2.z - p1.z, l = std::max(0.01f, hypotf(dx, dz));
+                        bend = std::max(bend, fabsf((q.x - p1.x) * dz - (q.z - p1.z) * dx) / l);
+                    }
+                    fprintf(f, "PIECE %s %.1f %.1f -> %.1f %.1f bend %.1f\n", ni ? "footpath" : "road", p1.x, p1.z, p2.x, p2.z, bend); } }
                 for (auto& nd : nodes) if (nd.p == en[0] || nd.p == en[1]) ++nd.deg;
             }
     }

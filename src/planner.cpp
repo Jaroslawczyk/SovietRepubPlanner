@@ -1362,6 +1362,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             return price;
         };
         std::vector<PathSeg> extra;
+        std::vector<V2> axisPts;                // where entrance links end on a street axis
         std::vector<PathSeg> noCross;           // links that may not cross (too near a junction): the crossing they would have had
         std::vector<size_t> crossAt;            // village crossings in extra: link end (near kerb) -> just past the far kerb
         for (auto& b : r.buildings) {
@@ -1412,18 +1413,34 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                               const float tt = (bestT + crossT) / 2;
                               // the point straight ahead first, then shifted along the street up to 7 m either way (a house
                               // next to a junction: a slanted link instead of a crossing the game refuses)
-                              for (float sh : { 0.0f, 3.5f, -3.5f, 7.0f, -7.0f }) {
-                                float au = o.u + n.u * tt - n.v * sh, av = o.v + n.v * tt + n.u * sh;
+                              std::vector<V2> tryPts;        // straight ahead, a neighbour's point within 8 m (two links share a
+                              const V2 ahead{ o.u + n.u * tt, o.v + n.v * tt };   // node), then shifted along the street
+                              tryPts.push_back(ahead);
+                              {   std::vector<V2> nearPts;
+                                  for (auto& ap : axisPts) if (hypotf(ap.u - ahead.u, ap.v - ahead.v) < 10.5f) nearPts.push_back(ap);
+                                  std::sort(nearPts.begin(), nearPts.end(), [&](const V2& x, const V2& y) { return hypotf(x.u - ahead.u, x.v - ahead.v) < hypotf(y.u - ahead.u, y.v - ahead.v); });
+                                  tryPts.insert(tryPts.end(), nearPts.begin(), nearPts.end());
+                              }
+                              for (float sh : { 3.5f, -3.5f, 7.0f, -7.0f, 10.5f, -10.5f }) tryPts.push_back({ ahead.u - n.v * sh, ahead.v + n.u * sh });
+                              for (const V2& tp : tryPts) {
+                                float au = tp.u, av = tp.v;
+                                const float sh = hypotf(au - ahead.u, av - ahead.v);
                                 bool okAxis = true;
                                 for (auto& rd : r.roads) {
-                                    if (hypotf(rd.u1 - au, rd.v1 - av) < 12 || hypotf(rd.u2 - au, rd.v2 - av) < 12) { okAxis = false; break; }
+                                    if (hypotf(rd.u1 - au, rd.v1 - av) < 10.5f || hypotf(rd.u2 - au, rd.v2 - av) < 10.5f) { okAxis = false; break; }
                                     float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
                                     if (l2 < 1) continue;
                                     if (fabsf(du * n.u + dv * n.v) / sqrtf(l2) < 0.7f) continue;     // only cross streets
                                     float t = std::clamp(((au - rd.u1) * du + (av - rd.v1) * dv) / l2, 0.0f, 1.0f);
-                                    if (hypotf(rd.u1 + du * t - au, rd.v1 + dv * t - av) < 12 + rd.width / 2) { okAxis = false; break; }
+                                    if (hypotf(rd.u1 + du * t - au, rd.v1 + dv * t - av) < 10.5f) { okAxis = false; break; }   // 10.5 m from the cross street axis (game joined links at 10.4 m; was 12 + w/2)
                                 }
-                                for (auto& dr : r.drives) if (hypotf(dr.u1 - au, dr.v1 - av) < 12 || hypotf(dr.u2 - au, dr.v2 - av) < 12) okAxis = false;
+                                for (auto& dr : r.drives) if (hypotf(dr.u1 - au, dr.v1 - av) < 10.5f || hypotf(dr.u2 - au, dr.v2 - av) < 10.5f) okAxis = false;
+                                // another link's point on the axis: the same point (opposite house) or 8 m away at least - the
+                                // game cuts the street at each one and refuses a piece shorter than ~6 m (in-game: all 7
+                                // links that did not join ended 4 m from a neighbour's point)
+                                for (auto& ap : axisPts) { float d = hypotf(ap.u - au, ap.v - av); if (d > 0.5f && d < 10.5f) okAxis = false; }   // in game: 8.9 m from a node refused, 10.4 m joined
+                                // not on an arc of the ring (the straight intersection is not on the curve)
+                                for (auto& rd : r.roads) if (rd.curve && hypotf((rd.u1 + rd.u2) / 2 - au, (rd.v1 + rd.v2) / 2 - av) < hypotf(rd.u2 - rd.u1, rd.v2 - rd.v1)) okAxis = false;
                                 for (auto& sb : r.buildings) if (sb.stop && fabsf(sb.u - au) < sb.w / 2 + 8 && fabsf(sb.v - av) < sb.d / 2 + 8) okAxis = false;
                                 if (sh != 0 && okAxis) {          // the slanted link must pass clear of the other buildings
                                     for (auto& bl : r.buildings) for (int q = 2; q < 10 && okAxis; ++q) {
@@ -1432,7 +1449,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                     }
                                 }
                                 if (okAxis) {
-                                    extra.back().u2 = au; extra.back().v2 = av; ++r.axisLinks;
+                                    extra.back().u2 = au; extra.back().v2 = av; ++r.axisLinks; axisPts.push_back({ au, av });
                                     r.pedPts.push_back(o); done = true; ++r.straightLinks; break;
                                 }
                               }
