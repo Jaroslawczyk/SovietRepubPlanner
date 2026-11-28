@@ -42,7 +42,6 @@ bool IndNeedsDrive(const BuildingType& t) {
 std::vector<int> IndChainBuildings() {
     std::vector<int> out;
     static std::vector<std::string> prods = IndProducts();
-    if (g_indImport.size() != prods.size()) g_indImport.assign(prods.size(), 0);
     if (g_indProduct < 0) for (size_t i = 0; i < prods.size(); ++i) if (prods[i] == "steel") g_indProduct = (int)i;
     if (g_indProduct < 0 || g_indProduct >= (int)prods.size()) return out;
     std::vector<ChainRow> rows;
@@ -50,6 +49,20 @@ std::vector<int> IndChainBuildings() {
     std::map<int, int> depthOf;
     for (auto& r : rows) if (r.type >= 0) { depthOf[r.type] = std::max(depthOf[r.type], r.depth); for (int k = 0; k < (int)ceilf(r.count - 0.01f) && out.size() < 60; ++k) out.push_back(r.type); }
     const auto& all = catalog::All();
+    // logistics: a buffer warehouse for each product the player ticked (also for products brought in), one for the
+    // final product, and a garage when any link goes by truck (a supplier without a belt output, or trucks picked)
+    auto addId = [&](const char* id) { for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) { out.push_back((int)i); return; } };
+    {   std::set<std::string> stored; bool trucks = false;
+        for (auto& r : rows) {
+            if (r.depth == 0) { if (g_indStoreFinal && stored.insert(r.res).second) { int s = IndStorageFor(r.res); if (s >= 0) out.push_back(s); } continue; }
+            auto st = g_indStore.find(r.res);
+            if (st != g_indStore.end() && st->second && stored.insert(r.res).second) { int s = IndStorageFor(r.res); if (s >= 0) out.push_back(s); }
+            int m = IndMode(r.res);
+            if (m == 1 || m == 3) trucks = true;
+            if (m == 0 && r.type >= 0) { bool belt = false; for (auto& c : all[r.type].conns) belt |= c.kind == 13; trucks |= !belt; }
+        }
+        if (trucks && !out.empty()) addId("garage_small");
+    }
     // the zone's own service nodes (they serve every building within their radius: power 250 m, water / sewage
     // 250 m, heat 380 m); one of each kind that any factory of the chain needs
     if (g_indNodes && !out.empty()) {
@@ -111,6 +124,12 @@ int IndRot(const BuildingType& t, float want, const Conn** cOut) {
     return best;
 }
 
+bool IndZoneCentre(V3& c) {
+    if (!g_indZone.ok || g_indZone.a.pts.empty()) return false;
+    c = { 0, 0, 0 };
+    for (auto& p : g_indZone.a.pts) { c.x += p.x / g_indZone.a.pts.size(); c.z += p.z / g_indZone.a.pts.size(); }
+    return true;
+}
 void GenIndustry() {
     IndZone& z = g_indZone; Area& a = z.a;
     z.items.clear(); z.roads.clear(); z.skipped = 0; z.access = false; z.convs.clear(); z.engines.clear(); z.convMiss = 0; z.spurs.clear(); z.stops.clear(); z.links.clear(); z.crosses.clear(); z.linkMiss = 0;
@@ -122,6 +141,7 @@ void GenIndustry() {
     auto hasPort = [&](int t, int kind) { for (auto& c : all[t].conns) if (c.kind == kind) return true; return false; };
     auto convSupplier = [&](int t) {
         if (!g_indConv || !hasPort(t, 13)) return false;
+        for (auto& pr : all[t].prod) if (IndMode(pr.first) == 1) return false;     // the player wants trucks for this link
         for (int c : todo) if (c != t && hasPort(c, 12)) for (auto& pr : all[t].prod) for (auto& cs : all[c].cons) if (pr.first == cs.first) return true;
         return false;
     };
@@ -206,6 +226,7 @@ void GenIndustry() {
         const float uLimit = clearTo(roadV, crossU);
         float u[2] = { rowStart, rowStart };
         if (chainBlock) u[0] = u[1] = std::max(rowStart, (a.minU + a.maxU) / 2 - 50);   // the chain in the middle: suppliers fit on both sides
+        float uWest = u[1];                                      // chain block: the west end of what is placed
         std::vector<float> cuts; float endU = rowStart;
         bool any = false;
         for (size_t k = next; k < todo.size();) {
@@ -221,16 +242,22 @@ void GenIndustry() {
                 float w, d; IndDims(all[t], rot, w, d);
                 float frontV = side == 0 ? roadV - kIndRoadHalf - g_indSetback : roadV + kIndRoadHalf + g_indSetback;
                 float cv = side == 0 ? frontV - d / 2 : frontV + d / 2;
-                for (float cu = u[side] + w / 2; cu + w / 2 < uLimit; cu += 5) {
+                // east from the row's cursor; a chain block (the row starts in the middle of the zone) then also
+                // westwards from its start, so warehouses and nodes that did not fit east are not dropped
+                std::vector<float> spots;
+                for (float cu = u[side] + w / 2; cu + w / 2 < uLimit; cu += 5) spots.push_back(cu);
+                if (chainBlock && all[t].prod.empty() && all[t].cons.empty()) for (float cu = uWest - g_indGap - w / 2; cu - w / 2 > rowStart; cu -= 5) spots.push_back(cu);
+                for (float cu : spots) {
                     if (side == 1 && roadV + kIndRoadHalf + g_indSetback + d > a.maxV) break;
                     if (!groundOk(cu - w / 2 - 2, cv - d / 2 - 2, cu + w / 2 + 2, cv + d / 2 + 2)) continue;
+                    bool west = cu < uWest;
                     V2 off = IndTurn(rot, IndBox(all[t]).cx, IndBox(all[t]).cz);
                     IndItem it{ t, cu, cv, w, d, rot, cu - off.u, cv - off.v, cu, cv, roadV };
                     if (c) { V2 o = IndTurn(rot, c->x, c->z); it.cu = it.ou + o.u; it.cv = it.ov + o.v; }
                     z.items.push_back(it);
                     { V3 wp = LocalToWorld(a, it.ou, it.ov, 0); Log("industry zone: '%s' rot %d at %.0f %.0f, %.0f x %.0f m, row %s, front %.1f m from the street axis", all[t].id.c_str(), rot, wp.x, wp.z, w, d, side ? "north" : "south", fabsf(frontV - roadV)); }
                     cuts.push_back(it.cu);
-                    u[side] = cu + w / 2 + g_indGap;
+                    if (west) uWest = cu - w / 2; else u[side] = cu + w / 2 + g_indGap;
                     endU = std::max(endU, cu + w / 2);
                     placed = true; any = true;
                     break;
@@ -1334,7 +1361,20 @@ void IndTick() {
         }
         std::wstring tf = GameDir() + L"DistrictPlanner.indtest";
         char want[64] = "";                                     // optional: the product name inside the flag file
-        if (FILE* f = _wfopen(tf.c_str(), L"r")) { if (fscanf(f, "%63s", want) != 1) want[0] = 0; fclose(f); }
+        // then logistics tokens: "<product>=<mode 0..3>", "store:<product>", "final" (final product warehouse)
+        if (FILE* f = _wfopen(tf.c_str(), L"r")) {
+            if (fscanf(f, "%63s", want) != 1) want[0] = 0;
+            char tok[64];
+            if (want[0]) { g_indMode.clear(); g_indStore.clear(); g_indStoreFinal = false; }
+            while (fscanf(f, "%63s", tok) == 1) {
+                std::string t = tok; size_t eq = t.find('=');
+                if (eq != std::string::npos) g_indMode[t.substr(0, eq)] = atoi(t.c_str() + eq + 1);
+                else if (t.rfind("store:", 0) == 0) g_indStore[t.substr(6)] = true;
+                else if (t == "final") g_indStoreFinal = true;
+                Log("indtest: logistics '%s'", tok);
+            }
+            fclose(f);
+        }
         if (DeleteFileW(tf.c_str())) {
             if (want[0]) { auto prods = IndProducts(); for (size_t i = 0; i < prods.size(); ++i) if (prods[i] == want) g_indProduct = (int)i; Log("indtest: product '%s'", want); }
             V3 c; if (ViewCentre(c)) {

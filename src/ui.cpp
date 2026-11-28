@@ -1,6 +1,7 @@
 // In-game panel: free-form territory outline, house / service / road settings, and the plan preview
 // (slopes, levelling, street, stops, footpaths, buildings) drawn over the terrain.
 #include <map>
+#include <set>
 #include "common.h"
 #include "imgui.h"
 #include <cfloat>
@@ -991,27 +992,137 @@ void HouseIconGrid(const std::function<bool(const BuildingType&)>& passes) {
 // brings in from outside (import / own supply).
 int  g_indProduct = -1;
 float g_indPerYear = 10000;
-std::vector<char> g_indImport;         // per product: delivered from outside, not produced in the chain
 struct ChainRow { int type; float count; int depth; float perDay; std::string res; };
+// Per product of the chain (user, 2026-11-28: "pick or drop any link, amounts, game icons; my own mine, delivered by
+// rail / road / conveyor; warehouses and intermediate storages"):
+std::map<std::string, int> g_indPick;    // product -> producer picked by the player (catalog index); absent = the biggest
+std::map<std::string, int> g_indMode;    // product -> 0 auto (belt where both ports exist, else trucks), 1 trucks,
+                                         //            2 delivered from outside (not in the chain), 3 the player's own building
+std::map<std::string, bool> g_indStore;  // product -> buffer warehouse at the zone street before its consumer
+bool g_indStoreFinal = false;            // warehouse for the final product
+int  g_indYear = 1980;                   // trucks on sale this year
+int IndMode(const std::string& r) { auto it = g_indMode.find(r); return it == g_indMode.end() ? 0 : it->second; }
 std::vector<std::string> IndProducts() {
     std::vector<std::string> v;
     for (auto& b : catalog::All()) for (auto& p : b.prod) if (std::find(v.begin(), v.end(), p.first) == v.end()) v.push_back(p.first);
     std::sort(v.begin(), v.end());
     return v;
 }
-int IndProducer(const std::string& res) {    // the producer with the most output per building, among buildings with workers
-    const auto& all = catalog::All(); int best = -1; float bv = 0;
+// every building with workers that makes res, the biggest output per building first (per worker picked the scrap
+// recycler waste_steel over the steel mill)
+std::vector<int> IndProducers(const std::string& res) {
+    const auto& all = catalog::All();
+    std::vector<std::pair<float, int>> v;
     for (size_t i = 0; i < all.size(); ++i) {
         if (all[i].workers <= 0) continue;
-        // the biggest output per building: per worker picked the scrap recycler (waste_steel) over the steel mill
-        for (auto& p : all[i].prod) if (p.first == res && p.second * all[i].workers > bv) { bv = p.second * all[i].workers; best = (int)i; }
+        for (auto& p : all[i].prod) if (p.first == res) v.push_back({ p.second * all[i].workers, (int)i });
     }
-    return best;
+    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    std::vector<int> out; for (auto& x : v) out.push_back(x.second);
+    return out;
+}
+int IndProducer(const std::string& res) {
+    auto list = IndProducers(res);
+    auto it = g_indPick.find(res);
+    if (it != g_indPick.end() && std::find(list.begin(), list.end(), it->second) != list.end()) return it->second;
+    return list.empty() ? -1 : list[0];
+}
+// how the game carries a product (vehicles' $RESOURCE_TRANSPORT_TYPE, storages' $STORAGE)
+std::string IndCargo(const std::string& r) {
+    static const std::map<std::string, std::string> m = {
+        { "rawcoal", "GRAVEL" }, { "coal", "GRAVEL" }, { "rawiron", "GRAVEL" }, { "iron", "GRAVEL" }, { "rawgravel", "GRAVEL" },
+        { "gravel", "GRAVEL" }, { "rawbauxite", "GRAVEL" }, { "bauxite", "GRAVEL" }, { "uranium", "GRAVEL" }, { "waste_gravel", "GRAVEL" },
+        { "steel", "OPEN" }, { "boards", "OPEN" }, { "wood", "OPEN" }, { "bricks", "OPEN" }, { "prefabpanels", "OPEN" },
+        { "aluminium", "OPEN" }, { "waste_steel", "OPEN" }, { "waste_aluminium", "OPEN" },
+        { "oil", "OIL" }, { "fuel", "OIL" }, { "bitumen", "OIL" }, { "kerosene", "OIL" }, { "fertiliser_liquid", "OIL" },
+        { "cement", "CEMENT" }, { "alumina", "CEMENT" }, { "concrete", "CONCRETE" }, { "asphalt", "CONCRETE" },
+        { "meat", "COOLER" }, { "livestock", "LIVESTOCK" } };
+    auto it = m.find(r);
+    return it == m.end() ? "COVERED" : it->second;
+}
+int IndStorageFor(const std::string& r) {
+    std::string c = IndCargo(r), id = c == "GRAVEL" ? "storage_rumble_small" : c == "OPEN" ? "warehouse_open" : c == "OIL" ? "oil_storage3"
+        : c == "CEMENT" ? "storage_cement" : c == "COOLER" ? "storage_meat" : c == "LIVESTOCK" ? "livestock_storage" : c == "COVERED" ? "warehouse_covered_combined" : "";
+    const auto& all = catalog::All();
+    for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) return (int)i;
+    return -1;
+}
+void* ResIcon(const std::string& res) {      // media_soviet/resources/<res>.png
+    static std::map<std::string, void*> cache;
+    auto it = cache.find(res); if (it != cache.end()) return it->second;
+    void* t = LoadIconTexture(GameDir() + L"media_soviet\\resources\\" + std::wstring(res.begin(), res.end()) + L".png");
+    cache[res] = t; return t;
+}
+// cargo trucks of the game (road vehicles with a cargo $RESOURCE_TRANSPORT_TYPE)
+struct IndTruck { std::string name, cargo; int cap = 0; float speed = 0; int y1 = 0, y2 = 9999; };
+const std::vector<IndTruck>& IndTrucks() {
+    static std::vector<IndTruck> v; static bool done = false;
+    if (done) return v;
+    done = true;
+    std::wstring media = GameDir() + L"media_soviet\\";
+    std::vector<std::wstring> dirs = { L"vehicles" };
+    for (int d = 2; d <= 5; ++d) dirs.push_back(L"dlc" + std::to_wstring(d) + L"\\vehicles");
+    for (auto& dn : dirs) {
+        WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((media + dn + L"\\*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
+            FILE* f = _wfopen((media + dn + L"\\" + fd.cFileName + L"\\script.ini").c_str(), L"rb");
+            if (!f) continue;
+            IndTruck t; bool road = false, excl = false; int nameId = -1; char line[512];
+            while (fgets(line, sizeof(line), f)) {
+                char key[96] = ""; if (sscanf(line, " $%95s", key) != 1) continue;
+                const char* rest = line + strcspn(line, " \t"); while (*rest == ' ' || *rest == '\t') ++rest;
+                std::string k = key;
+                if (k == "TYPE") road = strstr(rest, "VEHICLETYPE_ROAD") != nullptr;
+                else if (k == "NAME") nameId = atoi(rest);
+                else if (k == "RESOURCE_CAPACITY") t.cap = atoi(rest);
+                else if (k == "MOVEMENT_SPEED") t.speed = (float)atof(rest);
+                else if (k == "RESOURCE_TRANSPORT_TYPE") { const char* p = strstr(rest, "RESOURCE_TRANSPORT_"); if (p) { char c[48] = ""; sscanf(p + 19, "%47[A-Z_]", c); t.cargo = c; } }
+                else if (k == "AVAILABLE") sscanf(rest, "%d %d", &t.y1, &t.y2);
+                else if (k == "PURCHASE_EXCLUDE") excl = true;
+            }
+            fclose(f);
+            if (!road || excl || t.cap <= 0 || t.cargo.empty() || t.cargo == "PASSANGER") continue;
+            t.name = nameId >= 0 ? catalog::GameText(nameId) : "";
+            if (t.name.empty()) t.name = WideToUtf8(fd.cFileName);
+            v.push_back(t);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    Log("industry: %d cargo trucks read", (int)v.size());
+    return v;
+}
+// trucks for perDay tonnes over km kilometres one way: the biggest truck of the right kind on sale in g_indYear;
+// a round trip = there and back at 70 % of top speed + 1 h of loading and unloading, trucks work 20 h a day
+std::string IndTruckPlan(const std::string& res, float perDay, float km) {
+    const IndTruck* best = nullptr; std::string c = IndCargo(res);
+    for (auto& t : IndTrucks()) if (t.cargo == c && t.y1 <= g_indYear && t.y2 >= g_indYear && (!best || t.cap > best->cap)) best = &t;
+    if (!best) return std::string(T("нет грузовиков для этого груза в этом году"));
+    float trip = 2 * km / std::max(10.0f, best->speed * 0.7f) + 1.0f, perTruck = best->cap * 20.0f / trip;
+    int n = (int)ceilf(perDay / std::max(0.1f, perTruck));
+    char b[200]; snprintf(b, sizeof(b), T("%d × %s (%d т, %.0f км/ч), круг %.1f ч"), n, best->name.c_str(), best->cap, best->speed, trip);
+    return b;
+}
+bool IndZoneCentre(V3& c);                   // industry.inl: the outlined zone's centre
+// the nearest building of type t that already stands (the player's own mine), distance in km from the zone (or the view)
+bool IndOwnSource(int t, V3& at, float& km) {
+    if (t < 0) return false;
+    V3 c; if (!IndZoneCentre(c) && !ViewCentre(c)) return false;
+    std::vector<eng::WorldBld> world; eng::ListBuildings(world);
+    float bd = 1e18f; const std::string& id = catalog::All()[t].id;
+    for (auto& w : world) {
+        if (w.id != id && w.id != "MIRRORZ_" + id) continue;
+        float d = hypotf(w.pos.x - c.x, w.pos.z - c.z);
+        if (d < bd) { bd = d; at = w.pos; }
+    }
+    if (bd > 1e17f) return false;
+    km = bd / 1000.0f;
+    return true;
 }
 void IndChain(const std::string& res, float perDay, int depth, const std::vector<std::string>& prods, std::vector<ChainRow>& out) {
     if (depth > 8 || perDay <= 0) return;
-    size_t pi = std::find(prods.begin(), prods.end(), res) - prods.begin();
-    if (depth > 0 && pi < g_indImport.size() && g_indImport[pi]) { out.push_back({ -1, 0, depth, perDay, res }); return; }
+    if (depth > 0 && IndMode(res) >= 2) { out.push_back({ -1, 0, depth, perDay, res }); return; }   // brought in: not in the chain
     int t = IndProducer(res);
     if (t < 0) { out.push_back({ -1, 0, depth, perDay, res }); return; }
     const BuildingType& b = catalog::All()[t];
@@ -1024,39 +1135,63 @@ void IndZoneUi();
 void TabIndustry() {
     const auto& all = catalog::All();
     static std::vector<std::string> prods = IndProducts();
-    if (g_indImport.size() != prods.size()) g_indImport.assign(prods.size(), 0);
-    ImGui::TextWrapped("%s", T("Цепочка производства по данным игры: сколько заводов, рабочих и сырья нужно на заданный выпуск в год. Отмеченное «привозим» в цепочку не входит (своя шахта, ж/д станция, импорт)."));
+    ImGui::TextWrapped("%s", T("Цепочка производства по данным игры: сколько заводов, рабочих и сырья нужно на заданный выпуск в год. Для каждого звена выберите завод (если их несколько), как везти сырьё и нужен ли склад."));
     if (g_indProduct < 0) for (size_t i = 0; i < prods.size(); ++i) if (prods[i] == "steel") g_indProduct = (int)i;
     ImGui::SetNextItemWidth(220);
     if (ImGui::BeginCombo(T("продукт"), g_indProduct >= 0 ? prods[g_indProduct].c_str() : "-")) {
-        for (size_t i = 0; i < prods.size(); ++i) if (ImGui::Selectable(prods[i].c_str(), (int)i == g_indProduct)) g_indProduct = (int)i;
+        for (size_t i = 0; i < prods.size(); ++i) {
+            if (void* ic = ResIcon(prods[i])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(18, 18)); ImGui::SameLine(); }
+            if (ImGui::Selectable(prods[i].c_str(), (int)i == g_indProduct)) g_indProduct = (int)i;
+        }
         ImGui::EndCombo();
     }
-    ImGui::SameLine(); ImGui::SetNextItemWidth(140);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(130);
     ImGui::InputFloat(T("т в год"), &g_indPerYear, 1000, 10000, "%.0f");
     g_indPerYear = std::max(0.0f, g_indPerYear);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(90);
+    ImGui::InputInt(T("год"), &g_indYear, 0); g_indYear = std::clamp(g_indYear, 1900, 2100);
+    ImGui::SetItemTooltip("%s", T("Год для выбора грузовиков, которые продаются."));
     if (g_indProduct < 0) return;
     std::vector<ChainRow> rows;
     IndChain(prods[g_indProduct], g_indPerYear / 365.0f, 0, prods, rows);
     int workers = 0; float mw = 0;
-    if (ImGui::BeginTable("chain", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY, ImVec2(0, std::max(140.0f, ImGui::GetContentRegionAvail().y - 300)))) {
+    struct TruckLine { std::string res; float perDay, km; bool own, found; };
+    std::vector<TruckLine> trucks;
+    const char* modes[4] = { T("авто: лента или грузовики"), T("грузовики"), T("привоз (не строить)"), T("своё здание") };
+    if (ImGui::BeginTable("chain", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY, ImVec2(0, std::max(160.0f, ImGui::GetContentRegionAvail().y - 360)))) {
         ImGui::TableSetupColumn(T("что"), ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn(T("т в сутки"), ImGuiTableColumnFlags_WidthFixed, 90);
-        ImGui::TableSetupColumn(T("зданий"), ImGuiTableColumnFlags_WidthFixed, 70);
-        ImGui::TableSetupColumn(T("рабочих"), ImGuiTableColumnFlags_WidthFixed, 80);
-        ImGui::TableSetupColumn(T("привозим"), ImGuiTableColumnFlags_WidthFixed, 80);
+        ImGui::TableSetupColumn(T("т в сутки"), ImGuiTableColumnFlags_WidthFixed, 66);
+        ImGui::TableSetupColumn(T("зданий"), ImGuiTableColumnFlags_WidthFixed, 66);
+        ImGui::TableSetupColumn(T("рабочих"), ImGuiTableColumnFlags_WidthFixed, 56);
+        ImGui::TableSetupColumn(T("доставка"), ImGuiTableColumnFlags_WidthFixed, 150);
+        ImGui::TableSetupColumn(T("склад"), ImGuiTableColumnFlags_WidthFixed, 44);
         ImGui::TableHeadersRow();
         for (size_t k = 0; k < rows.size(); ++k) {
             const ChainRow& c = rows[k];
+            ImGui::PushID((int)k);
             ImGui::TableNextRow(); ImGui::TableNextColumn();
             ImGui::Indent(c.depth * 14.0f);
+            if (void* ic = ResIcon(c.res)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(20, 20)); ImGui::SameLine(); }
             if (c.type >= 0) {
-                if (void* tex = Icon(all[c.type].id)) { ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(22, 22)); ImGui::SameLine(); }
-                ImGui::Text("%s → %s", all[c.type].name.c_str(), c.res.c_str());
-            } else ImGui::TextColored(ImVec4(0.55f, 0.3f, 0.1f, 1), "%s (%s)", c.res.c_str(), T("привоз / своя добыча"));
+                if (void* tex = Icon(all[c.type].id)) { ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(20, 20)); ImGui::SameLine(); }
+                auto list = IndProducers(c.res);
+                if (list.size() > 1) {           // another building that makes the same (alternative recipe)
+                    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - 70));
+                    std::string cur = all[c.type].name + " → " + c.res;
+                    if (ImGui::BeginCombo("##prod", cur.c_str())) {
+                        for (int t : list) {
+                            std::string lab = all[t].name; char extra[64];
+                            float per = 0; for (auto& p : all[t].prod) if (p.first == c.res) per = p.second * all[t].workers;
+                            snprintf(extra, sizeof(extra), T("  (%.0f т/сут, %d раб.)"), per, all[t].workers);
+                            if (ImGui::Selectable((lab + extra).c_str(), t == c.type)) g_indPick[c.res] = t;
+                        }
+                        ImGui::EndCombo();
+                    }
+                } else ImGui::Text("%s → %s", all[c.type].name.c_str(), c.res.c_str());
+            } else ImGui::TextColored(ImVec4(0.55f, 0.3f, 0.1f, 1), "%s (%s)", c.res.c_str(), IndMode(c.res) == 3 ? T("своё здание") : T("привоз / своя добыча"));
             ImGui::Unindent(c.depth * 14.0f);
             ImGui::TableNextColumn(); ImGui::Text("%.1f", c.perDay);
-            ImGui::TableNextColumn(); if (c.type >= 0) ImGui::Text("%.2f → %d", c.count, (int)ceilf(c.count - 0.01f));
+            ImGui::TableNextColumn(); if (c.type >= 0) ImGui::Text("%.2f→%d", c.count, (int)ceilf(c.count - 0.01f));
             ImGui::TableNextColumn();
             if (c.type >= 0) {
                 int w = (int)ceilf(c.count - 0.01f) * all[c.type].workers; workers += w;
@@ -1065,14 +1200,39 @@ void TabIndustry() {
             }
             ImGui::TableNextColumn();
             if (c.depth > 0) {
-                size_t pi = std::find(prods.begin(), prods.end(), c.res) - prods.begin();
-                if (pi < prods.size()) { bool imp = g_indImport[pi] != 0; ImGui::PushID((int)k); if (ImGui::Checkbox("##imp", &imp)) g_indImport[pi] = imp; ImGui::PopID(); }
+                int m = IndMode(c.res);
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::Combo("##mode", &m, modes, 4)) g_indMode[c.res] = m;
+                ImGui::SetItemTooltip("%s", T("Авто — лента, если у поставщика есть выход на конвейер, а у завода вход; иначе грузовики.\nГрузовики — поставщик встаёт у улицы, грузовики возят напрямую (у обоих зданий есть стоянки погрузки).\nПривоз — звено не строится (ж/д, импорт, другой район).\nСвоё здание — уже стоящее здание игрока: мод находит ближайшее и считает грузовики."));
+                bool truck = m == 1 || m == 3;
+                if (m == 0 && c.type >= 0) {     // auto: trucks when the supplier has no belt output
+                    bool out = false; for (auto& cn : all[c.type].conns) out |= cn.kind == 13;
+                    truck = !out;
+                }
+                if (truck) {
+                    float km = 1.0f; bool found = true;
+                    if (m == 3) { V3 at; int t = IndProducer(c.res); found = IndOwnSource(t, at, km); }
+                    trucks.push_back({ c.res, c.perDay, km, m == 3, found });
+                }
             }
+            ImGui::TableNextColumn();
+            if (c.depth > 0) { bool st = g_indStore[c.res]; if (ImGui::Checkbox("##st", &st)) g_indStore[c.res] = st; ImGui::SetItemTooltip("%s", T("Буферный склад этого груза у улицы зоны (тип склада — по виду груза).")); }
+            else { ImGui::Checkbox("##stf", &g_indStoreFinal); ImGui::SetItemTooltip("%s", T("Склад готовой продукции у улицы зоны.")); }
+            ImGui::PopID();
         }
         ImGui::EndTable();
     }
     ImGui::Text(T("Всего рабочих %d  ·  электричество ≈ %.1f МВт (по $CONSUMPTION_PER_SECOND)"), workers, mw);
     if (g_plan.capacity > 0) ImGui::Text(T("Свободных рабочих в спланированном районе ≈ %d"), std::max(0, (int)(g_plan.capacity * 0.95f * 0.6f) - g_plan.jobs));
+    if (!trucks.empty()) {
+        ImGui::SeparatorText(T("Грузовики"));
+        for (auto& t : trucks) {
+            if (void* ic = ResIcon(t.res)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(18, 18)); ImGui::SameLine(); }
+            if (t.own && !t.found) { ImGui::TextColored(ImVec4(0.65f, 0.1f, 0.1f, 1), T("%s: своё здание не найдено на карте — поставьте его"), t.res.c_str()); continue; }
+            ImGui::TextWrapped(T("%s, %.0f т/сут, %.1f км%s: %s"), t.res.c_str(), t.perDay, t.km, t.own ? T(" (своё здание)") : T(" (внутри зоны)"), IndTruckPlan(t.res, t.perDay, t.km).c_str());
+        }
+        ImGui::TextDisabled("%s", T("В промзону ставится гараж для грузовиков; маршруты грузовикам игрок задаёт сам."));
+    }
     IndZoneUi();
 }
 

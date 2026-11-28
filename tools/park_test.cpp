@@ -64,7 +64,7 @@ bool SeedRow(const char*, char*, int, void (*)(), bool (*)(const char*), unsigne
 
 int main(int argc, char** argv) {
     catalog::Load();
-    for (auto id : { "co_ferris_wheel", "fountain1", "fountain2", "fountain3", "monument_statue_big", "monument_star", "playground_football", "playground_tenis" }) {
+    for (auto id : { "co_ferris_wheel", "fountain1", "fountain2", "fountain3", "monument_statue_big", "monument_star", "playground_football", "playground_tenis", "warehouse_open", "storage_rumble_small", "garage_small" }) {
         int t = ParkType(id); if (t >= 0) printf("size %s %.0f x %.0f\n", id, catalog::All()[t].sx, catalog::All()[t].sz);
     }
     unsigned seed = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
