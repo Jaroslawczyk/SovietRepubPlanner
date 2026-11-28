@@ -392,6 +392,20 @@ static void h_BldRenderSel(void* s) { if (g_bld != s) { g_bld = s; Log("building
 // Trees: the engine's forest object is caught from its per-frame Refresh; planting goes through the exported
 // C3D_FOREST::EditorAddCursorTreesSoviet(&pos, type name) - the call the game itself makes (exe 0x31745f in build
 // 26898154) when it plants trees from its list. Type names come from EditorGetTypeIndexIdentifier.
+// Strings the game shows (C3D_LANGUAGE::GetString by id): logged once each while DistrictPlanner.strlog exists - this
+// is how the reason under the cursor (e.g. why a conveyor is refused) can be read
+typedef wchar_t* (*GetStr_t)(void*, int);
+static GetStr_t o_GetStr;
+static wchar_t* h_GetStr(void* s, int id) {
+    wchar_t* r = o_GetStr(s, id);
+    static DWORD lastCheck = 0; static bool on = false;
+    if (GetTickCount() - lastCheck > 1000) { lastCheck = GetTickCount(); on = GetFileAttributesW((GameDir() + L"DistrictPlanner.strlog").c_str()) != INVALID_FILE_ATTRIBUTES; }
+    if (on && r) {
+        static std::vector<int> seen; static std::mutex mx; std::lock_guard<std::mutex> l(mx);
+        if (std::find(seen.begin(), seen.end(), id) == seen.end() && seen.size() < 3000) { seen.push_back(id); Log("STR %d %s", id, WideToUtf8(r).c_str()); }
+    }
+    return r;
+}
 typedef void (*ForestRefresh_t)(void*, void*, void*, unsigned, float, int, bool);
 static ForestRefresh_t o_ForestRefresh; static void* g_forest = nullptr;
 static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a, int b, bool c) { if (g_forest != s) { g_forest = s; Log("forest = %p", s); } o_ForestRefresh(s, cam, list, n, a, b, c); }
@@ -1282,10 +1296,26 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done"); return; } at = g_instAt++; j = g_inst[at]; }
         int code;
+        if (j.kind == 13) {     // debug: the connection records of the building standing at j.a (0x30 bytes from +0xa10)
+            int n = gx::NearBuildings(j.a, 6.0f); code = 0;
+            for (int q = 0; q < n && q < 3; ++q) {
+                BYTE* bl = gx::g_near[q]; const char* nm = *(const char**)(bl + 0x318);
+                BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
+                Log("CONN '%s' at %p: %d records", nm ? nm : "?", bl, (int)((c1 - c0) / 0x30));
+                for (BYTE* c = c0; c && c < c1; c += 0x30) {
+                    const int* ii = (const int*)c; const float* f = (const float*)(c + 8);
+                    Log("CONN   kind %d (+4 %d) pos %.2f %.2f %.2f | %.2f %.2f %.2f | +0x20 %d +0x28 %p", ii[0], ii[1], f[0], f[1], f[2], f[3], f[4], f[5], *(int*)(c + 0x20), *(void**)(c + 0x28));
+                }
+                code = 1;
+            }
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
         if (j.kind == 12) {     // conveyor from the output port j.a (height j.ha) to the input port j.b (height j.hb)
             V3 a{ j.a.x, TerrainHeight(j.a.x, j.a.z) + j.ha, j.a.z }, b{ j.b.x, TerrainHeight(j.b.x, j.b.z) + j.hb, j.b.z };
-            bool pr = gx::LineProbe(0xf800, 10, 0, -20, "conveyor", a, b);
-            code = pr ? gx::LineRaw(0xf800, 10, 0, -20, "conveyor", a, b) : 0;
+            // the preview validity byte (mgr+0x315) stays 0 for conveyors even on free ground: no probe, the commit decides
+            bool pr = true;
+            code = gx::LineRaw(0xf800, 10, 0, -20, "conveyor", a, b);
             if (code != 1 && !pr) {                       // reversed (the game may want the line drawn from the input)
                 bool pr2 = gx::LineProbe(0xf800, 10, 0, -20, "conveyor", b, a);
                 if (pr2) code = gx::LineRaw(0xf800, 10, 0, -20, "conveyor", b, a);
@@ -2063,6 +2093,7 @@ static IatHook g_hooks[] = {
     { "?RenderSelection@C3D_BUILDING@@QEAAXXZ", h_BldRenderSel, (void**)&o_BldRenderSel },
     { "?Refresh@C3D_PATH@@QEAAXPEAVC3D_CAMERA@@PEAUENDNODEVISIBLE_LIST@@IMM@Z", h_PathRefresh, (void**)&o_PathRefresh },
     { "?Refresh@C3D_FOREST@@QEAAXPEAVC3D_CAMERA@@PEAUENDNODEVISIBLE_LIST@@IMH_N@Z", h_ForestRefresh, (void**)&o_ForestRefresh },
+    { "?GetString@C3D_LANGUAGE@@QEAAPEA_WH@Z", h_GetStr, (void**)&o_GetStr },
 };
 
 void InstallIatHooks() {
