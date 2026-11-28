@@ -1282,6 +1282,33 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done"); return; } at = g_instAt++; j = g_inst[at]; }
         int code;
+        if (j.kind == 12) {     // conveyor from the output port j.a (height j.ha) to the input port j.b (height j.hb)
+            V3 a{ j.a.x, TerrainHeight(j.a.x, j.a.z) + j.ha, j.a.z }, b{ j.b.x, TerrainHeight(j.b.x, j.b.z) + j.hb, j.b.z };
+            bool pr = gx::LineProbe(0xf800, 10, 0, -20, "conveyor", a, b);
+            code = pr ? gx::LineRaw(0xf800, 10, 0, -20, "conveyor", a, b) : 0;
+            if (code != 1 && !pr) {                       // reversed (the game may want the line drawn from the input)
+                bool pr2 = gx::LineProbe(0xf800, 10, 0, -20, "conveyor", b, a);
+                if (pr2) code = gx::LineRaw(0xf800, 10, 0, -20, "conveyor", b, a);
+                Log("conveyor %.0f %.0f (h %.1f) -> %.0f %.0f (h %.1f), %.0f m: forward refused by the probe, reversed %s", a.x, a.z, j.ha, b.x, b.z, j.hb, hypotf(b.x - a.x, b.z - a.z), !pr2 ? "refused too" : code == 1 ? "BUILT" : "passed the probe, refused on commit");
+            } else Log("conveyor %.0f %.0f -> %.0f %.0f, %.0f m: %s", a.x, a.z, b.x, b.z, hypotf(b.x - a.x, b.z - a.z), code == 1 ? "BUILT" : "passed the probe, refused on commit");
+            {   static int exp = 0;                           // experiments on the first refusals: what does the game take at all?
+                if (code != 1 && exp++ < 2) {
+                    float dx = b.x - a.x, dz = b.z - a.z, L = hypotf(dx, dz); dx /= L; dz /= L;
+                    auto P = [&](V3 p, V3 q) { return (int)gx::LineProbe(0xf800, 10, 0, -20, "conveyor", p, q); };
+                    float tg = TerrainHeight(a.x, a.z);
+                    V3 o15{ a.x + dx * 15, 0, a.z + dz * 15 };
+                    int r1 = P(a, { o15.x, a.y, o15.z }), r2 = P(a, { o15.x, tg + 6, o15.z }), r3 = P(a, { o15.x, tg, o15.z });
+                    int r4 = P({ a.x, tg, a.z }, { o15.x, tg, o15.z });
+                    V3 f1{ a.x + 60, 0, a.z + 60 }, f2{ a.x + 80, 0, a.z + 60 };
+                    int r5 = P({ f1.x, TerrainHeight(f1.x, f1.z) + 3, f1.z }, { f2.x, TerrainHeight(f2.x, f2.z) + 3, f2.z });
+                    int r6 = P({ b.x - dx * 15, b.y, b.z - dz * 15 }, b), r7 = P({ b.x - dx * 15, TerrainHeight(b.x, b.z) + 3, b.z - dz * 15 }, b);
+                    Log("CONVEYOR EXP: port->15 m level %d, ->15 m at 6 m %d, ->15 m ground %d, ground at port %d, free 20 m piece %d, 15 m -> input level %d, 15 m low -> input %d", r1, r2, r3, r4, r5, r6, r7);
+                }
+            }
+            diag::Count("build.conveyor", code == 1);
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
         if (j.kind == 10) {     // debug: remove a footpath stretch j.a -> j.b
             code = gx::LineRemove(0xf968, j.a, j.b);
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
