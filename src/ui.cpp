@@ -923,6 +923,21 @@ void* Icon(const std::string& id) {
     g_icons[id] = t;
     return t;
 }
+// any picture of the game's interface (media_soviet/editor/<file>)
+void* EdIcon(const char* file) {
+    static std::map<std::string, void*> cache;
+    auto it = cache.find(file); if (it != cache.end()) return it->second;
+    std::string f = file;
+    void* t = LoadIconTexture(GameDir() + L"media_soviet\\editor\\" + std::wstring(f.begin(), f.end()));
+    cache[f] = t; return t;
+}
+// toolbar button face: the game's own picture over the drawn one (user, 2026-11-28: "icons from the game for
+// everything"), the frame drawn again on top so the open state still shows
+void ButtonGameIcon(ImDrawList* dl, ImVec2 p, float sz, const char* file, bool open, ImU32 openCol) {
+    void* t = EdIcon(file); if (!t) return;
+    dl->AddImageRounded((ImTextureID)(intptr_t)t, ImVec2(p.x + 3, p.y + 3), ImVec2(p.x + sz - 3, p.y + sz - 3), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 4);
+    dl->AddRect(p, ImVec2(p.x + sz, p.y + sz), open ? openCol : IM_COL32(120, 92, 62, 255), 5, 0, open ? 3.0f : 1.5f);
+}
 bool g_houseIcons = true;
 // Houses in the order of the game's build menu (tool table order), unknown ones at the end.
 const std::vector<int>& MenuOrder() {
@@ -2570,6 +2585,7 @@ void ToggleButton() {
     };
     block(9, 22, 15, 24); block(28, 13, 17, 33);
     dl->AddLine(ImVec2(p.x + 6, p.y + 47), ImVec2(q.x - 6, p.y + 47), wall, 2.0f);
+    ButtonGameIcon(dl, p, sz, "maintab_makecity.png", g_open, IM_COL32(146, 45, 38, 255));
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);

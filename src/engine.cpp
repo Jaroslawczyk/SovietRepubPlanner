@@ -954,6 +954,19 @@ static int MgrOffset(void* m) {
     for (int o = 0xf000; o < 0xfc00; o += 8) if (*(void**)(G + o) == m) return o;
     return 0;
 }
+static const char* CurToolName() {          // the game's current tool record (G+0xd428): its name is at +0
+    static char nm[64]; nm[0] = 0;
+    __try { BYTE* t = *(BYTE**)(Game() + F(0xd428)); if (t) { strncpy(nm, (const char*)t, 63); nm[63] = 0; } } __except (EXCEPTION_EXECUTE_HANDLER) { strcpy(nm, "?"); }
+    return nm;
+}
+static void DumpMgr(const char* tag, void* m) {     // bridge study: the manager's state words, to compare a road and a bridge
+    static int n = 0; if (n++ >= 40) return;
+    __try {
+        char o[1400]; int k = 0;
+        for (int off = 0x2f0; off < 0x480 && k < 1380; off += 4) k += snprintf(o + k, sizeof(o) - k, (off & 0x3f) == 0x30 ? " | %08x" : " %08x", *(DWORD*)((BYTE*)m + off));
+        Log("MGR %s tool '%s' +0x2f0:%s", tag, CurToolName(), o);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
 static void* d_PathUpdate(void* m, void* p, UINT64 a3, UINT64 a4, UINT64 a5, UINT64 a6, UINT64 a7, UINT64 a8, UINT64 a9, UINT64 a10) {
     static void* lm; static UINT64 l[8]; static int n = 0;
     UINT64 c[8] = { a3 & 0xffffffff, a4 & 0xffffffff, a5 & 0xff, a6 & 0xff, a7 & 0xff, a8, a9 & 0xff, a10 & 0xff };
@@ -968,11 +981,12 @@ static void* d_PathUpdate(void* m, void* p, UINT64 a3, UINT64 a4, UINT64 a5, UIN
 static void* d_PathStart(void* m, void* p, UINT64 a3, UINT64 a4, UINT64 a5, UINT64 a6, UINT64 a7, UINT64 a8, UINT64 a9, UINT64 a10) {
     static int n = 0;
     if (n < 400) { ++n; const float* f = (const float*)p;
-        Log("PATH start mgr %p (game+0x%x) pos %.1f %.1f %.1f r8 %llx r9 %d a5 %d a6 %llx a7 %p", m, MgrOffset(m), f ? f[0] : 0, f ? f[1] : 0, f ? f[2] : 0, a3, (int)(a4 & 0xff), (int)a5, a6, (void*)a7); }
+        Log("PATH start mgr %p (game+0x%x) tool '%s' pos %.1f %.1f %.1f r8 %llx r9 %d a5 %d a6 %llx a7 %p", m, MgrOffset(m), CurToolName(), f ? f[0] : 0, f ? f[1] : 0, f ? f[2] : 0, a3, (int)(a4 & 0xff), (int)a5, a6, (void*)a7); }
     return t_PathStart(m, p, a3, a4, a5, a6, a7, a8, a9, a10);
 }
 static void* d_PathCommit(void* m, void* p, UINT64 a3, UINT64 a4, UINT64 a5, UINT64 a6, UINT64 a7, UINT64 a8, UINT64 a9, UINT64 a10) {
     static int n = 0;
+    DumpMgr("commit", m);
     if (n < 400) { ++n; Log("PATH commit mgr %p (game+0x%x) rdx %p r8 %llx r9 %llx a5 %d a6 %d a7 %d | preview %p %p", m, MgrOffset(m), p, a3, a4, (int)(a5 & 0xff), (int)(a6 & 0xff), (int)(a7 & 0xff),
                        *(void**)((BYTE*)m + 0x428), *(void**)((BYTE*)m + 0x430)); }
     return t_PathCommit(m, p, a3, a4, a5, a6, a7, a8, a9, a10);
@@ -1736,7 +1750,7 @@ static void GameThreadTick() {
                     if (!done) Log("wire: could not reach the port at %.0f %.0f (%d tries)", b.x, b.z, tries);
                 }
             }
-            else code = gx::LineRaw(j.kind == 1 ? 0xf7a0 : 0xf968, j.lineType, 0, -20, tn, a, b);
+            else code = gx::LineRaw(j.kind == 1 ? 0xf7a0 : 0xf968, j.lineType, j.kind == 1 ? j.sub : 0, -20, tn, a, b);   // roads: sub = variant (brick 2, panel 1, bridge kind)
             if (code != 1 && j.kind == 1 && !j.curve) {
                 // a refused street piece: variants asked of the game first (probe), the first it accepts is built -
                 // reversed, ends moved along the line by 2-6 m, ends moved sideways by 1-2 m
