@@ -637,6 +637,9 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             float cv = ln.v + side * (hw + front + yardX + d0 / 2);
             if (u - w0 / 2 < ln.L + margin || u + w0 / 2 > ln.R - margin) return false;
             if (!inside(u, cv, w0, d0) || overlaps(u, cv, w0, d0) || busy(u, cv, w0, d0) || heightRange(u, cv, w0, d0) > in.maxDiff) return false;
+            // keep clear of a stop's bays on this street: a building there got no footpath the game would take (the
+            // crossing hit the bay's node, a path to the stop's exit crossed the bay - in-game 2026-11-29)
+            for (auto& sb : r.buildings) if (sb.stop && fabsf(sb.v - ln.v) < 1.0f && fabsf(u - sb.u) < sb.w / 2 + w0 / 2 + 10.5f) return false;
             if (roadRot >= 0 && roadHalf > 0) {
                 // the driveway needs a street in front of it: not cut away by a stop, not within 14 m of a street end /
                 // junction (plan log: kiosk, pub, nodes beside a stop got no driveway)
