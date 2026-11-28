@@ -13,11 +13,16 @@ struct Park {
     int cells = 0, cutCells = 0;
     std::vector<PathSeg> paths, links;          // own grid, links to the outside
     std::vector<ParkItem> items;
+    std::vector<std::pair<V2, int>> trees;      // position, index into kParkTrees
     bool water = false;
     std::vector<std::vector<V3>> edge;          // overlay: outline of the trimmed ground
 } g_park;
 bool  g_parkOpen = false, g_parkDirty = false, g_parkClip = true, g_parkFount = true, g_parkStatues = true;
 float g_parkStep = 36;
+bool  g_parkTrees = true; float g_parkTreeStep = 9;
+int   g_parkJobsT = 0;
+// park trees (forest type names of the game, see eng::TreeTypes): leafy trees, poplars, pines, bushes
+const char* kParkTrees[] = { "strom", "strom", "topol", "pine2", "pine3", "kriak", "kriak2" };
 int   g_parkPathKind = 1;                       // 0 trail, 1 gravel, 2 asphalt
 int   g_parkRun = 0;                            // 1 = jobs queued
 int   g_parkJobsB = 0, g_parkJobsP = 0;
@@ -47,7 +52,7 @@ float SegDist(const PathSeg& s, float u, float v, float* pu = nullptr, float* pv
 void GenPark() {
     Park& p = g_park;
     Area& a = p.a;
-    p.paths.clear(); p.links.clear(); p.items.clear(); p.edge.clear();
+    p.paths.clear(); p.links.clear(); p.items.clear(); p.edge.clear(); p.trees.clear();
     // existing lines in the park frame: roads (kept 7 m away) and footpaths (4 m)
     std::vector<PathSeg> roads, foot;
     {   std::vector<std::vector<V3>> L;
@@ -241,11 +246,28 @@ void GenPark() {
         look(foot, false); look(planFoot, false); look(roads, true); look(planRoads, true);
         if (found) { p.links.push_back(best); ++linked; }
     }
+    // trees: a jittered grid over the free ground, 3 m clear of paths and links, 3 m clear of decorations
+    if (g_parkTrees) {
+        unsigned seed = 12345u;
+        auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+        const float ts = g_parkTreeStep;
+        for (float v = a.minV + ts / 2; v < a.maxV; v += ts) for (float u = a.minU + ts / 2; u < a.maxU; u += ts) {
+            float tu = u + (rnd() - 0.5f) * ts * 0.6f, tv = v + (rnd() - 0.5f) * ts * 0.6f;
+            if (!ParkFree(tu, tv) || !ParkFree(tu + 2, tv) || !ParkFree(tu - 2, tv) || !ParkFree(tu, tv + 2) || !ParkFree(tu, tv - 2)) continue;
+            bool bad = false;
+            for (auto& s : p.paths) if (SegDist(s, tu, tv) < 3) { bad = true; break; }
+            for (auto& s : p.links) if (!bad && SegDist(s, tu, tv) < 3) bad = true;
+            for (auto& it : p.items) if (!bad && fabsf(tu - it.u) < it.w / 2 + 3 && fabsf(tv - it.v) < it.d / 2 + 3) bad = true;
+            if (bad) continue;
+            p.trees.push_back({ { tu, tv }, (int)(rnd() * (sizeof(kParkTrees) / sizeof(kParkTrees[0]))) % (int)(sizeof(kParkTrees) / sizeof(kParkTrees[0])) });
+        }
+    }
     char b[200];
     snprintf(b, sizeof(b), T("%.2f га свободно (обрезано %.2f га), дорожек %d, украшений %d, выходов к дорогам %d"),
              p.cells * kPC * kPC / 10000.0f, p.cutCells * kPC * kPC / 10000.0f, (int)p.paths.size(), (int)p.items.size(), linked);
     g_parkNote = b;
-    Log("park: %d cells (cut %d), paths %d, items %d, links %d, water %d", p.cells, p.cutCells, (int)p.paths.size(), (int)p.items.size(), (int)p.links.size(), (int)p.water);
+    if (!p.trees.empty()) { char tb[80]; snprintf(tb, sizeof(tb), T(", деревьев %d"), (int)p.trees.size()); g_parkNote += tb; }
+    Log("park: %d cells (cut %d), paths %d, items %d, links %d, trees %d, water %d", p.cells, p.cutCells, (int)p.paths.size(), (int)p.items.size(), (int)p.links.size(), (int)p.trees.size(), (int)p.water);
 }
 
 void SetParkArea(const std::vector<V3>& pts) {
@@ -281,24 +303,42 @@ void ParkBuild() {
         jobs.push_back(j);
     }
     g_parkJobsP = (int)jobs.size() - g_parkJobsB;
+    for (auto& t : p.trees) {           // trees last: the game plants saplings that grow over time
+        eng::InstantJob j; j.kind = 6; j.type = kParkTrees[t.second]; j.a = LocalToWorld(p.a, t.first.u, t.first.v, 0);
+        jobs.push_back(j);
+    }
+    g_parkJobsT = (int)p.trees.size();
     eng::QueueInstant(jobs);
     g_parkRun = 1;
-    Log("park build: %d decorations, %d footpath pieces queued", g_parkJobsB, g_parkJobsP);
+    Log("park build: %d decorations, %d footpath pieces, %d trees queued", g_parkJobsB, g_parkJobsP, g_parkJobsT);
 }
 
 void ParkTick() {
     if (g_parkRun == 1 && !eng::InstantBusy()) {
         std::vector<int> c; eng::InstantResults(c);
-        int b = 0, l = 0;
-        for (size_t i = 0; i < c.size(); ++i) { if ((int)i < g_parkJobsB) b += c[i] == -1; else l += c[i] == 1; }
-        char t[200]; snprintf(t, sizeof(t), T("Построено: украшений %d/%d, дорожек %d/%d"), b, g_parkJobsB, l, g_parkJobsP);
+        int b = 0, l = 0, tr = 0;
+        for (size_t i = 0; i < c.size(); ++i) { if ((int)i < g_parkJobsB) b += c[i] == -1; else if ((int)i < g_parkJobsB + g_parkJobsP) l += c[i] == 1; else tr += c[i] == 1; }
+        char t[200]; snprintf(t, sizeof(t), T("Построено: украшений %d/%d, дорожек %d/%d, деревьев %d/%d"), b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
         g_parkNote = t; g_parkRun = 0;
-        Log("park summary: decorations %d/%d, footpaths %d/%d", b, g_parkJobsB, l, g_parkJobsP);
+        Log("park summary: decorations %d/%d, footpaths %d/%d, trees %d/%d", b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
+        diag::Count("park.trees_all_ok", tr == g_parkJobsT);
     }
     // test: DistrictPlanner.parktest = a 160 x 110 m park in the middle of the screen, generated and built
     static DWORD last = 0;
     if (GetTickCount() - last > 1000 && eng::Ready()) {
         last = GetTickCount();
+        if (DeleteFileW((GameDir() + L"DistrictPlanner.treetest").c_str())) {   // test: list tree types, plant one row of each
+            auto types = eng::TreeTypes(); std::string all;
+            for (auto& t : types) all += " " + t;
+            Log("tree types (%d):%s", (int)types.size(), all.c_str());
+            V3 c; if (ViewCentre(c) && !eng::InstantBusy()) {
+                std::vector<eng::InstantJob> jobs;
+                for (size_t k = 0; k < types.size() && k < 12; ++k) for (int i = 0; i < 3; ++i) {
+                    eng::InstantJob j; j.kind = 6; j.type = types[k]; j.a = { c.x - 60 + 10.0f * k, 0, c.z + 8.0f * i }; jobs.push_back(j);
+                }
+                eng::QueueInstant(jobs);
+            }
+        }
         if (DeleteFileW((GameDir() + L"DistrictPlanner.parktest").c_str())) {
             V3 c; if (ViewCentre(c)) {
                 std::vector<V3> pts = { { c.x - 80, 0, c.z - 55 }, { c.x + 80, 0, c.z - 55 }, { c.x + 80, 0, c.z + 55 }, { c.x - 80, 0, c.z + 55 } };
@@ -318,6 +358,7 @@ void DrawPark() {
     for (auto& s : g_park.paths) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(225, 200, 150, 240), 3.0f);
     for (auto& s : g_park.links) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(255, 170, 60, 240), 3.0f);
     const auto& all = catalog::All();
+    for (auto& t : g_park.trees) { ImVec2 sp; if (Proj(LocalToWorld(g_park.a, t.first.u, t.first.v), sp)) dl->AddCircleFilled(sp, 3.5f, IM_COL32(30, 120, 40, 230)); }
     for (auto& it : g_park.items) {
         V3 c[4] = { LocalToWorld(g_park.a, it.u - it.w / 2, it.v - it.d / 2), LocalToWorld(g_park.a, it.u + it.w / 2, it.v - it.d / 2),
                     LocalToWorld(g_park.a, it.u + it.w / 2, it.v + it.d / 2), LocalToWorld(g_park.a, it.u - it.w / 2, it.v + it.d / 2) };
@@ -369,6 +410,8 @@ void ParkPanel() {
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
     if (g_park.ok) { ImGui::SameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }
     re |= ImGui::Checkbox(T("памятники и статуи"), &g_parkStatues);
+    re |= ImGui::Checkbox(T("деревья"), &g_parkTrees);
+    if (g_parkTrees) { ImGui::SameLine(); ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("шаг деревьев, м"), &g_parkTreeStep, 5, 20, "%.0f"); }
     if (re && g_park.ok && !ImGui::IsMouseDown(0)) GenPark();
     else if (re && g_park.ok) g_parkDirty = true;
     if (g_parkDirty && g_park.ok && !ImGui::IsMouseDown(0)) { g_parkDirty = false; GenPark(); }
