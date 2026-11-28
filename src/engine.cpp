@@ -1301,6 +1301,13 @@ static void GameThreadTick() {
                             best = std::min(best, hypotf(l[k].x + dx * t - pp.x, l[k].z + dz * t - pp.z)); }
                     }
                     if (best < 20) { char b[48]; snprintf(b, sizeof(b), " mgr+0x%x %.1fm", mo, best); what += b; }
+                    if (best < 20) {   // the nearest piece of this network, whole
+                        float bd2 = 1e9f; const std::vector<V3>* bl = nullptr;
+                        for (auto& l : M) for (auto& p2 : l) { float d2 = hypotf(p2.x - m.x, p2.z - m.z); if (d2 < bd2) { bd2 = d2; bl = &l; } }
+                        if (bl) { std::string pts2; char b2[40]; for (size_t k = 0; k < bl->size(); k += std::max<size_t>(1, bl->size() / 6)) { snprintf(b2, sizeof(b2), " (%.0f %.0f %.1f)", (*bl)[k].x, (*bl)[k].z, (*bl)[k].y); pts2 += b2; }
+                            snprintf(b2, sizeof(b2), " (%.0f %.0f %.1f)", bl->back().x, bl->back().z, bl->back().y); pts2 += b2;
+                            Log("XPROBE: mgr+0x%x nearest piece (%zu pts, %zu pieces in the network):%s", mo, bl->size(), M.size(), pts2.c_str()); }
+                    }
                 }
                 std::string occ; for (int q = 0; q <= 10; ++q) occ += (char)('0' + Occupied(j.a.x + (j.b.x - j.a.x) * q / 10, j.a.z + (j.b.z - j.a.z) * q / 10));
                 Log("XPROBE: lines within 20 m:%s | occupied along %s | heights %.1f %.1f %.1f", what.empty() ? " none" : what.c_str(), occ.c_str(), TerrainHeight(j.a.x, j.a.z), TerrainHeight(m.x, m.z), TerrainHeight(j.b.x, j.b.z));
