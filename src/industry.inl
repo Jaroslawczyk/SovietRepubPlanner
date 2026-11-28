@@ -126,7 +126,7 @@ void GenIndustry() {
     const float rowStart = crossU + kIndRoadHalf + g_indSetback;
     std::vector<float> bandRoadV;
     std::vector<std::vector<float>> cutsAt;                    // per band: driveway points along its street
-    std::vector<float> bandEndU;
+    std::vector<float> bandEndU, uLimitOf;
     float vStart = a.minV + 4;
     size_t next = 0;
     while (next < todo.size() && vStart < a.maxV - 20) {
@@ -174,7 +174,7 @@ void GenIndustry() {
             if (placed) { todo.erase(todo.begin() + k); continue; }
             ++k;                                                    // does not fit in this band: try the next building
         }
-        if (any) { bandRoadV.push_back(roadV); cutsAt.push_back(cuts); bandEndU.push_back(endU); }
+        if (any) { bandRoadV.push_back(roadV); cutsAt.push_back(cuts); bandEndU.push_back(endU); uLimitOf.push_back(uLimit + 4); }
         vStart = roadV + kIndRoadHalf + g_indSetback + D + 10;
         if (!any && next >= todo.size()) break;
     }
@@ -194,7 +194,7 @@ void GenIndustry() {
             }
         }
     };
-    for (size_t b = 0; b < bandRoadV.size(); ++b) addCut(true, bandRoadV[b], crossU, bandEndU[b] + 5, cutsAt[b]);
+    for (size_t b = 0; b < bandRoadV.size(); ++b) addCut(true, bandRoadV[b], crossU, std::min(bandEndU[b] + 25, uLimitOf[b]), cutsAt[b]);   // 25 m past the last building: the access street starts clear of the construction sites
     if (bandRoadV.size() > 1) {
         if (corridorClear(false, crossU, bandRoadV.front(), bandRoadV.back())) addCut(false, crossU, bandRoadV.front(), bandRoadV.back(), bandRoadV);
         else Log("industry zone: the cross street would cross a game line - the bands stay apart");
