@@ -13,6 +13,10 @@ namespace eng {
 
 bool g_hideMouse = false;
 bool g_blockMouseButtons = false, g_blockMouseMove = false, g_blockKeys = false;
+// The game reads the wheel only as its ZOOM axis (-120 a notch) - no wheel message reaches our window, so the vehicle
+// cards could not be scrolled (user, 2026-11-28). Over the panel the axis value is handed to ImGui instead.
+int g_frame = 0; static std::atomic<float> g_wheelPending{ 0 }; static int g_wheelFrame = -1;
+float TakeWheel() { return g_wheelPending.exchange(0); }
 
 static void* g_camera = nullptr;
 static void* g_terrain = nullptr;
@@ -160,6 +164,9 @@ static V3* h_MouseRel(void* s, V3* out) {
     if (r && !g_abActive) { t_rel[0] = r->x; t_rel[1] = r->y; t_rel[2] = r->z; }
     // Zeroing this while the cursor is over the panel made the camera drift; only the auto-builder needs it.
     if (Spoof() && r) { r->x = r->y = r->z = 0; }
+    // the wheel over our panel (user, 2026-11-28: scrolling the vehicle cards zoomed the map): only the movement is
+    // left to the game (zeroing it made the camera drift), the wheel is ours
+    if (r && g_blockMouseMove) r->z = 0;
     return r;
 }
 
@@ -187,6 +194,11 @@ static float h_AxisValue(void* s, char* name, int* a, float b, float c) {
     if (g_abActive) {
         if (name && strcmp(name, "BUILDING_ROTATE") == 0) { float v = g_abAxis; if (v != 0) g_abAxisSent = true; return v; }
         return 0.0f;                         // no zoom / camera motion while the mod is placing buildings
+    }
+    if (g_blockMouseMove && name && strcmp(name, "ZOOM") == 0 && g_wheelFrame != g_frame) {
+        g_wheelFrame = g_frame;
+        float v = o_AxisValue(s, name, a, b, c);
+        if (v != 0) { float cur = g_wheelPending.load(); g_wheelPending.store(cur + v / 120.0f); }
     }
     return g_blockMouseMove ? 0.0f : o_AxisValue(s, name, a, b, c);   // camera zoom / rotation axes
 }

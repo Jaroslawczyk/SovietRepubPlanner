@@ -82,6 +82,8 @@ namespace eng {
     extern char g_scriptButton[64];
     extern bool g_blockMouseButtons;                // game sees no mouse buttons
     extern bool g_blockMouseMove;                   // game sees no wheel / relative motion
+    float TakeWheel();                              // wheel notches the game read while the cursor was over our panel
+    extern int g_frame;                             // our frame counter (the wheel is taken once a frame)
     extern bool g_hideMouse;                        // game sees the cursor tooFar off-screen
     extern bool g_blockKeys;                        // game sees no keyboard
 }
