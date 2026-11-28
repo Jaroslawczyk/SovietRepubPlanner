@@ -517,17 +517,79 @@ struct IatHook { const char* name; void* hook; void** orig; };
 // The addresses are for game build 1.1.1.13 only and are checked before use.
 namespace gx {
 static BYTE* Base() { return (BYTE*)GetModuleHandleW(nullptr); }
-static BYTE* Game() { return Base() + 0x9d4f10; }                 // the game state object (a global)
+// Addresses differ between game builds. Function RVAs and the offsets of fields in the game object G are listed for
+// 1.1.1.13 (the build the mod was written on, SizeOfImage 0xa9d000) and the 2026-11-25 Steam update (Steam build
+// 26898154, SizeOfImage 0xae9000). The code everywhere uses the 1.1.1.13 numbers; R() and F() translate them.
+// How the 2026-11-25 numbers were found is in docs/internals.md ("Порт на сборку 26898154").
+struct FnMap { DWORD oldRva, newRva; };
+struct FieldShift { int from, shift; };       // fields of G at offset >= from move by shift (pieces, ascending)
+struct GameBuild {
+    const char* name; DWORD sizeOfImage, gRva;
+    const FnMap* fns; int nFns;
+    const FieldShift* fields; int nFields;
+};
+static const FnMap kFns26898154[] = {
+    { 0x2bad60, 0x2d77c0 },   // building tool update
+    { 0x21ba40, 0x236b20 },   // line snap dispatcher
+    { 0x3d4a80, 0x3f3ba0 },   // footpath snap
+    { 0x3c4790, 0x3e38b0 },   // road snap
+    { 0x3b8b20, 0x3d7c40 },   // wire snap (comments only)
+    { 0x3bce90, 0x3dbfb0 },   // line capacity (leaf function, no .pdata entry)
+    { 0x4fbfd0, 0x522630 },   // line start
+    { 0x4fca80, 0x5230e0 },   // line update
+    { 0x518a10, 0x53f070 },   // line commit
+    { 0x520530, 0x547ad0 },   // line cancel
+};
+static const FieldShift kFields26898154[] = {
+    { 0x0, 0x28 },            // (only the living x2 flag G+0x5c4 is used here, debug log only; NOT verified)
+    { 0xe00, 0x2c },          // camera G+0xe3c / +0xe48 (checked live), darkness G+0xe74 (debug only, not verified)
+    { 0xf00, 0x30 },          // cursor G+0xf6c, rotation G+0xf94 (building tool code + live)
+    { 0xd000, 0xa0 },         // tool vector, current tool, snap objects, network managers, result code
+    { 0x11b00, 0xb0 },        // vector of all buildings (exe 0x9e6a18 = G+0x11b08; live: element +0x318 = type name)
+    { 0x11d00, 0xb8 },        // mirror flag, snap candidate list, pollution grid (G+0x120a8; live: 20000 m, 100 cells)
+};
+static const GameBuild kBuilds[] = {
+    { "1.1.1.13", 0xa9d000, 0x9d4f10, nullptr, 0, nullptr, 0 },
+    { "Steam build 26898154 (2026-11-25)", 0xae9000, 0xa1ef20, kFns26898154, (int)(sizeof(kFns26898154) / sizeof(kFns26898154[0])),
+      kFields26898154, (int)(sizeof(kFields26898154) / sizeof(kFields26898154[0])) },
+};
+static const GameBuild* Build() {
+    static const GameBuild* g = (const GameBuild*)-1;
+    if (g == (const GameBuild*)-1) {
+        g = nullptr;
+        BYTE* b = Base();
+        auto* nt = (IMAGE_NT_HEADERS*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
+        for (auto& k : kBuilds) if (k.sizeOfImage == nt->OptionalHeader.SizeOfImage) g = &k;
+    }
+    return g;
+}
+static DWORD R(DWORD oldRva) {              // function RVA of the running build
+    const GameBuild* g = Build();
+    if (g) for (int i = 0; i < g->nFns; ++i) if (g->fns[i].oldRva == oldRva) return g->fns[i].newRva;
+    return oldRva;
+}
+static int F(int oldOff) {                  // field offset in G of the running build
+    const GameBuild* g = Build(); int sh = 0;
+    if (g) for (int i = 0; i < g->nFields; ++i) if (oldOff >= g->fields[i].from) sh = g->fields[i].shift;
+    return oldOff + sh;
+}
+static BYTE* Game() { const GameBuild* g = Build(); return Base() + (g ? g->gRva : 0x9d4f10); }   // the game state object (a global)
 static const BYTE kSigBuild[16] = { 0x40,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xac };
-static const BYTE kSigFind[16]  = { 0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x48,0x89,0x7c,0x24,0x18,0x4c };
+// prologues the detours / calls rely on (first bytes of start, update, commit) - same in both builds
+static const BYTE kSigStart[5]  = { 0x48,0x89,0x5c,0x24,0x08 };
+static const BYTE kSigCommit[5] = { 0x48,0x8b,0xc4,0x55,0x41 };
 static bool Supported() {
     static int ok = -1;
     if (ok < 0) {
         BYTE* b = Base();
         auto* nt = (IMAGE_NT_HEADERS*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
-        ok = nt->OptionalHeader.SizeOfImage == 0xa9d000 && memcmp(b + 0x2bad60, kSigBuild, 16) == 0 && memcmp(b + 0x3aaa0, kSigFind, 16) == 0;
-        Log("direct build calls: %s", ok ? "available" : "this game build is not supported");
-        if (!ok) diag::Fail("game.version", "SOVIET64.exe SizeOfImage 0x%lx, mod was made for 0xa9d000 - direct build calls off", (unsigned long)nt->OptionalHeader.SizeOfImage);
+        const GameBuild* g = Build();
+        ok = g && memcmp(b + R(0x2bad60), kSigBuild, 16) == 0 && memcmp(b + R(0x4fca80), kSigBuild, 16) == 0 &&
+             memcmp(b + R(0x4fbfd0), kSigStart, 5) == 0 && memcmp(b + R(0x518a10), kSigCommit, 5) == 0;
+        Log("direct build calls: %s (game %s, SizeOfImage 0x%lx)", ok ? "available" : "this game build is not supported",
+            g ? g->name : "unknown", (unsigned long)nt->OptionalHeader.SizeOfImage);
+        if (!ok) diag::Fail("game.version", "SOVIET64.exe SizeOfImage 0x%lx (%s): no address table / signature mismatch - direct build calls off",
+                            (unsigned long)nt->OptionalHeader.SizeOfImage, g ? g->name : "unknown build");
         else diag::Count("game.version", true);
     }
     return ok == 1;
@@ -537,13 +599,13 @@ typedef void (*BuildTool_t)(void*, const char*, unsigned char, unsigned char, UI
 // tools: vector at game+0xd280 of 0x2d0-byte records, the name is at the start of a record
 static const char* FindTool(const char* name, void** tool) {
     BYTE* G = Game();
-    BYTE* b = *(BYTE**)(G + 0xd280); BYTE* e = *(BYTE**)(G + 0xd288);
+    BYTE* b = *(BYTE**)(G + F(0xd280)); BYTE* e = *(BYTE**)(G + F(0xd288));
     for (; b && b < e; b += 0x2d0) if (_stricmp((const char*)b, name) == 0) { *tool = b; return (const char*)b; }
     return nullptr;
 }
 static void DumpTools() {
     BYTE* G = Game();
-    BYTE* b = *(BYTE**)(G + 0xd280); BYTE* e = *(BYTE**)(G + 0xd288);
+    BYTE* b = *(BYTE**)(G + F(0xd280)); BYTE* e = *(BYTE**)(G + F(0xd288));
     int n = 0, shown = 0;
     for (; b && b < e; b += 0x2d0, ++n) {
         const char* nm = (const char*)b;
@@ -557,14 +619,14 @@ static void DumpTools() {
 }
 static int PlaceRaw(const char* nm, void* tool, const V3& pos, float rot, int step) {
     BYTE* G = Game();
-    V3 sp = *(V3*)(G + 0xf6c); float sr = *(float*)(G + 0xf94); void* st = *(void**)(G + 0xd428); BYTE sm = G[0x11db0];
+    V3 sp = *(V3*)(G + F(0xf6c)); float sr = *(float*)(G + F(0xf94)); void* st = *(void**)(G + F(0xd428)); BYTE sm = G[F(0x11db0)];
     int code = -200;
     __try {
-        *(V3*)(G + 0xf6c) = pos; *(float*)(G + 0xf94) = rot; G[0x11db0] = 0; *(void**)(G + 0xd428) = tool;
-        ((BuildTool_t)(Base() + 0x2bad60))(G, nm, 0, 1, 0, step, 0, 0);
-        code = *(int*)(G + 0x11a10);
+        *(V3*)(G + F(0xf6c)) = pos; *(float*)(G + F(0xf94)) = rot; G[F(0x11db0)] = 0; *(void**)(G + F(0xd428)) = tool;
+        ((BuildTool_t)(Base() + R(0x2bad60)))(G, nm, 0, 1, 0, step, 0, 0);
+        code = *(int*)(G + F(0x11a10));
     } __except (EXCEPTION_EXECUTE_HANDLER) { code = -300; }
-    *(V3*)(G + 0xf6c) = sp; *(float*)(G + 0xf94) = sr; *(void**)(G + 0xd428) = st; G[0x11db0] = sm;
+    *(V3*)(G + F(0xf6c)) = sp; *(float*)(G + F(0xf94)) = sr; *(void**)(G + F(0xd428)) = st; G[F(0x11db0)] = sm;
     return code;
 }
 
@@ -602,7 +664,7 @@ static int NearBuildings(const V3& p, float radius) {
     static NodeVec2_t gp = nullptr;
     if (!gp) gp = (NodeVec2_t)GetProcAddress(GetModuleHandleW(L"C3DDLL64.dll"), "?GetPosition@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ");
     if (!gp) return 0;
-    BYTE** v = *(BYTE***)(Base() + 0x9e6a18); BYTE** e = *(BYTE***)(Base() + 0x9e6a20);
+    BYTE** v = *(BYTE***)(Game() + F(0x11b08)); BYTE** e = *(BYTE***)(Game() + F(0x11b10));
     int n = 0;
     for (BYTE** it = v; it && it < e && n < 2048; ++it) {
         if (!*it || !*(BYTE**)(*it + 0x318)) continue;
@@ -613,9 +675,9 @@ static int NearBuildings(const V3& p, float radius) {
 }
 static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub);
 static void SnapAt(BYTE* G, void* m, int mgrOffset, int type, int sub) {
-    if (mgrOffset == 0xf968 && g_pathSnapMode == 1) ((PathSnap_t)(Base() + 0x3d4a80))(G, 0, 1, 0, 0, 0);
-    else if (mgrOffset == 0xf7a0 && g_pathSnapMode == 1) ((RoadSnap_t)(Base() + 0x3c4790))(G, 0, 1, 0, 0, 0, 0, 1.0f, 0, 0);
-    else ((Snap_t)(Base() + 0x21ba40))(G, m, type, sub);
+    if (mgrOffset == 0xf968 && g_pathSnapMode == 1) ((PathSnap_t)(Base() + R(0x3d4a80)))(G, 0, 1, 0, 0, 0);
+    else if (mgrOffset == 0xf7a0 && g_pathSnapMode == 1) ((RoadSnap_t)(Base() + R(0x3c4790)))(G, 0, 1, 0, 0, 0, 0, 1.0f, 0, 0);
+    else ((Snap_t)(Base() + R(0x21ba40)))(G, m, type, sub);
 }
 static void SnapNearRaw(BYTE* G, void* m, int mgrOffset, int type, int sub);
 // A snap may pull an end several metres onto something else (a pavement end onto the street axis, a driveway corner
@@ -628,23 +690,23 @@ static size_t NetSize(void* m) {
     return n;
 }
 static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub) {
-    V3 want = *(V3*)(G + 0xf6c);
+    V3 want = *(V3*)(G + F(0xf6c));
     SnapNearRaw(G, m, mgrOffset, type, sub);
-    V3 got = *(V3*)(G + 0xf6c);
+    V3 got = *(V3*)(G + F(0xf6c));
     if (mgrOffset == 0xf7a0 && fabsf(got.x - want.x) + fabsf(got.z - want.z) > 1.5f) {
-        *(V3*)(G + 0xf6c) = want;
-        *(void**)(G + 0xf648) = nullptr; *(void**)(G + 0xf650) = nullptr; *(void**)(G + 0xf680) = nullptr;
-        *(void**)(G + 0xf690) = nullptr; *(void**)(G + 0xf6a0) = nullptr;
+        *(V3*)(G + F(0xf6c)) = want;
+        *(void**)(G + F(0xf648)) = nullptr; *(void**)(G + F(0xf650)) = nullptr; *(void**)(G + F(0xf680)) = nullptr;
+        *(void**)(G + F(0xf690)) = nullptr; *(void**)(G + F(0xf6a0)) = nullptr;
     }
 }
 static void SnapNearRaw(BYTE* G, void* m, int mgrOffset, int type, int sub) {
-    int n = NearBuildings(*(V3*)(G + 0xf6c), 80.0f);
-    BYTE** lst = (BYTE**)(G + 0x11dc0);
+    int n = NearBuildings(*(V3*)(G + F(0xf6c)), 80.0f);
+    BYTE** lst = (BYTE**)(G + F(0x11dc0));
     BYTE* save0 = lst[0]; BYTE* save1 = lst[1]; BYTE* save2 = lst[2];
     if (n > 0) { lst[0] = (BYTE*)g_near; lst[1] = (BYTE*)(g_near + n); lst[2] = (BYTE*)(g_near + n); }
     if (mgrOffset == 0xfa20 || mgrOffset == 0xfa18) {   // what the wire snap (0x3b8b20) checks: +0x5d0 == 0, conn kind 8 free (+0x28 == 0)
         static int nl = 0;
-        V3 p = *(V3*)(G + 0xf6c);
+        V3 p = *(V3*)(G + F(0xf6c));
         for (int i = 0; i < n && nl < 60; ++i) {
             BYTE* b = g_near[i]; char kinds[160] = ""; int len = 0;
             __try {
@@ -671,61 +733,61 @@ static void DumpPrev(int r, int mgr, const BYTE* p, size_t n) {
 }
 static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
     BYTE* G = Game();
-    void* m = *(void**)(G + mgrOffset);
+    void* m = *(void**)(G + F(mgrOffset));
     if (!m) return -100;
-    V3 sp = *(V3*)(G + 0xf6c);
+    V3 sp = *(V3*)(G + F(0xf6c));
     // the snap reads the current tool when it meets a building connection (a null tool faults at exe+0x3c7712)
-    void* st = *(void**)(G + 0xd428); void* tool = nullptr;
-    if (toolName && FindTool(toolName, &tool)) *(void**)(G + 0xd428) = tool;
+    void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
+    if (toolName && FindTool(toolName, &tool)) *(void**)(G + F(0xd428)) = tool;
     int r = -200; volatile int stage = 0; V3 a0{}, b0{};
     __try {
         a0 = a; b0 = b;
-        *(V3*)(G + 0xf6c) = a; SnapNear(G, m, mgrOffset, type, sub); a = *(V3*)(G + 0xf6c);
+        *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mgrOffset, type, sub); a = *(V3*)(G + F(0xf6c));
         // connections taken by this attempt (+0x28 of a building's connection record, 0x30 bytes each from +0xa10):
         // a cancelled or refused attempt left them marked as used, and later wires to that port were all refused
-        BYTE* snapB[2] = { *(BYTE**)(G + 0xf6a0), nullptr }; void* save28[2][16] = {}; int nsave[2] = { 0, 0 };
+        BYTE* snapB[2] = { *(BYTE**)(G + F(0xf6a0)), nullptr }; void* save28[2][16] = {}; int nsave[2] = { 0, 0 };
         auto keep = [&](int k) {
             BYTE* bl = snapB[k]; if (!bl) return;
             BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
             for (BYTE* c = c0; c && c < c1 && nsave[k] < 16; c += 0x30) save28[k][nsave[k]++] = *(void**)(c + 0x28);
         };
         keep(0);
-        void* sa[4] = { *(void**)(G + 0xf648), *(void**)(G + 0xf650), *(void**)(G + 0xf6a0), *(void**)(G + 0xf690) };
+        void* sa[4] = { *(void**)(G + F(0xf648)), *(void**)(G + F(0xf650)), *(void**)(G + F(0xf6a0)), *(void**)(G + F(0xf690)) };
         V3 out{}; stage = 1;
-        ((PStart_t)(Base() + 0x4fbfd0))(m, &a, (UINT64)(unsigned)sub, 0, arg, 0, &out);
+        ((PStart_t)(Base() + R(0x4fbfd0)))(m, &a, (UINT64)(unsigned)sub, 0, arg, 0, &out);
         // start tangent: start (0x4fbfd0, 0x4fc350) copies the direction of the existing piece it attaches to into
         // mgr+0x328, and the update bends the new piece to continue it - that is what made arcs and loops. A zero
         // vector there (what start writes when nothing is attached) gives a straight piece.
         if (g_straightLines && !g_curveNow) *(V3*)((BYTE*)m + 0x328) = V3{ 0, 0, 0 };
-        stage = 2; *(V3*)(G + 0xf6c) = b; SnapNear(G, m, mgrOffset, type, sub); b = *(V3*)(G + 0xf6c);
-        snapB[1] = *(BYTE**)(G + 0xf6a0); if (snapB[1] == snapB[0]) snapB[1] = nullptr; keep(1);
+        stage = 2; *(V3*)(G + F(0xf6c)) = b; SnapNear(G, m, mgrOffset, type, sub); b = *(V3*)(G + F(0xf6c));
+        snapB[1] = *(BYTE**)(G + F(0xf6a0)); if (snapB[1] == snapB[0]) snapB[1] = nullptr; keep(1);
         // a short piece out of an entrance: the end snaps back onto the same connection and the piece has no length
         // (the game refuses it). Then the end stays where the plan put it, on the footpath / street.
         if (fabsf(b.x - a.x) + fabsf(b.z - a.z) < 1.0f && fabsf(b0.x - a.x) + fabsf(b0.z - a.z) > 1.5f) {
             b = b0;
-            *(void**)(G + 0xf648) = nullptr; *(void**)(G + 0xf650) = nullptr; *(void**)(G + 0xf680) = nullptr;
-            *(void**)(G + 0xf690) = nullptr; *(void**)(G + 0xf6a0) = nullptr;
+            *(void**)(G + F(0xf648)) = nullptr; *(void**)(G + F(0xf650)) = nullptr; *(void**)(G + F(0xf680)) = nullptr;
+            *(void**)(G + F(0xf690)) = nullptr; *(void**)(G + F(0xf6a0)) = nullptr;
         }
-        stage = 3; ((PUpdate_t)(Base() + 0x4fca80))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
+        stage = 3; ((PUpdate_t)(Base() + R(0x4fca80)))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
         void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
         {   static int nl2 = 0, nl2p = 0;
             if ((mgrOffset == 0xf7a0 && nl2++ < 400) || (mgrOffset == 0xf968 && nl2p++ < 30))
                 Log("SNAP mgr+0x%x a(%.1f %.1f)->(%.1f %.1f) objs %p %p %p %p | b(%.1f %.1f)->(%.1f %.1f) objs %p %p %p %p", mgrOffset, a0.x, a0.z, a.x, a.z, sa[0], sa[1], sa[2], sa[3],
-                    b0.x, b0.z, b.x, b.z, *(void**)(G + 0xf648), *(void**)(G + 0xf650), *(void**)(G + 0xf6a0), *(void**)(G + 0xf690)); }
+                    b0.x, b0.z, b.x, b.z, *(void**)(G + F(0xf648)), *(void**)(G + F(0xf650)), *(void**)(G + F(0xf6a0)), *(void**)(G + F(0xf690))); }
         if (mgrOffset != 0xf7a0 && mgrOffset != 0xf968) {
             static int nlog = 0;
             if (nlog++ < 40) Log("LINE mgr+0x%x type %d sub %d arg %d: a %.1f %.1f %.1f -> %.1f %.1f %.1f, b %.1f %.1f %.1f -> %.1f %.1f %.1f, preview %p %p, snap objs %p %p %p %p",
                 mgrOffset, type, sub, arg, a0.x, a0.y, a0.z, a.x, a.y, a.z, b0.x, b0.y, b0.z, b.x, b.y, b.z, p428, p430,
-                *(void**)(G + 0xf648), *(void**)(G + 0xf650), *(void**)(G + 0xf6a0), *(void**)(G + 0xf690));
+                *(void**)(G + F(0xf648)), *(void**)(G + F(0xf650)), *(void**)(G + F(0xf6a0)), *(void**)(G + F(0xf690)));
         }
         stage = 4;
         if (g_probe && g_probeLog > 0) { --g_probeLog;
-            Log("PROBE a(%.1f %.1f)->(%.1f %.1f %.1f) bld %p | b(%.1f %.1f)->(%.1f %.1f) bld %p | valid %d preview %p %p", a0.x, a0.z, a.x, a.y, a.z, snapB[0], b0.x, b0.z, b.x, b.z, *(void**)(G + 0xf6a0), (int)((BYTE*)m)[0x315], p428, p430); }
+            Log("PROBE a(%.1f %.1f)->(%.1f %.1f %.1f) bld %p | b(%.1f %.1f)->(%.1f %.1f) bld %p | valid %d preview %p %p", a0.x, a0.z, a.x, a.y, a.z, snapB[0], b0.x, b0.z, b.x, b.z, *(void**)(G + F(0xf6a0)), (int)((BYTE*)m)[0x315], p428, p430); }
         if (g_probe) {
             // probe only: mgr+0x315 is the preview's validity (1 = the game would take the piece; found by comparing the
             // manager after 400 previews with their commit results - no exception on roads, footpaths and wires)
             r = ((BYTE*)m)[0x315] ? 1 : 0;
-            ((PCancel_t)(Base() + 0x520530))(m);
+            ((PCancel_t)(Base() + R(0x520530)))(m);
         }
         else if (p430 && p428 != p430) {
             // the real test: the manager's node list (mgr+0x298..0x2a0) grows when the game accepts the piece
@@ -734,9 +796,9 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
             // +0x298/+0x2b0 for a free-standing piece, +0x260/+0x278/+0x2d0 when it joins existing ends). A refused
             // piece only clears the preview (+0x410, +0x638) - the node count alone missed joined pieces.
             size_t c0 = NetSize(m);
-            void* rm = *(void**)(G + 0xf7a0);
+            void* rm = *(void**)(G + F(0xf7a0));
             size_t rr0 = mgrOffset == 0xf968 && rm ? NetSize(rm) : 0;
-            ((PCommit_t)(Base() + 0x518a10))(m, 0, 0, 0, 0, 0, 0);
+            ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0);
             size_t c1 = NetSize(m);
             if (mgrOffset == 0xf968 && rm) { size_t rr1 = NetSize(rm); if (rr1 != rr0) Log("FOOTPATH JOINED THE ROAD: road lists %zu -> %zu", rr0, rr1); }
             r = c1 > c0 ? 1 : 0;
@@ -744,14 +806,14 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
             static int nl3 = 0, nl3p = 0;
             if ((mgrOffset == 0xf968 ? nl3p++ : nl3++) < 400) Log("COMMIT mgr+0x%x lists %zu -> %zu (%s) %.1f %.1f -> %.1f %.1f", mgrOffset, c0, c1, r == 1 ? "built" : "REFUSED", a.x, a.z, b.x, b.z);
         }
-        else { static int nc = 0, ncp = 0; if ((mgrOffset == 0xf968 ? ncp++ : nc++) < 30) Log("NO PREVIEW mgr+0x%x p428 %p p430 %p a %.1f %.1f b %.1f %.1f", mgrOffset, p428, p430, a.x, a.z, b.x, b.z); ((PCancel_t)(Base() + 0x520530))(m); r = 0; }
+        else { static int nc = 0, ncp = 0; if ((mgrOffset == 0xf968 ? ncp++ : nc++) < 30) Log("NO PREVIEW mgr+0x%x p428 %p p430 %p a %.1f %.1f b %.1f %.1f", mgrOffset, p428, p430, a.x, a.z, b.x, b.z); ((PCancel_t)(Base() + R(0x520530)))(m); r = 0; }
         if (r != 1 || g_probe)          // nothing was built (refused or only a probe): give the connections back
             for (int k = 0; k < 2; ++k) if (snapB[k]) {
                 BYTE* c0 = *(BYTE**)(snapB[k] + 0xa10); BYTE* c1 = *(BYTE**)(snapB[k] + 0xa18); int i2 = 0;
                 for (BYTE* c = c0; c && c < c1 && i2 < nsave[k]; c += 0x30, ++i2) *(void**)(c + 0x28) = save28[k][i2];
             }
     } __except (CrashInfo(GetExceptionInformation(), "line", stage)) { r = -300; }
-    *(V3*)(G + 0xf6c) = sp; *(void**)(G + 0xd428) = st;
+    *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
     return r;
 }
 
@@ -761,7 +823,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
 // r8d variant 0..3 = eletric_low0..3, r9d 9, [rsp+20] 1, [rsp+28] 0; constants only)
 typedef float (*LineCap_t)(void*, int, int, int, unsigned char, unsigned char, unsigned char);
 static float LineCapacity(int type, int sub) {
-    __try { return ((LineCap_t)(Base() + 0x3bce90))(Game(), type, sub, 9, 1, 0, 0); } __except (1) { return -1; }
+    __try { return ((LineCap_t)(Base() + R(0x3bce90)))(Game(), type, sub, 9, 1, 0, 0); } __except (1) { return -1; }
 }
 static bool LineProbe(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
     g_probe = true; int r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b); g_probe = false;
@@ -840,9 +902,9 @@ static void InstallPathLogging() {
     static bool done = false;
     if (done || !Supported()) return;
     done = true;
-    t_PathUpdate = (P10)Detour(0x4fca80, 21, d_PathUpdate);
-    t_PathStart  = (P10)Detour(0x4fbfd0, 15, d_PathStart);
-    t_PathCommit = (P10)Detour(0x518a10, 19, d_PathCommit);
+    t_PathUpdate = (P10)Detour(R(0x4fca80), 21, d_PathUpdate);
+    t_PathStart  = (P10)Detour(R(0x4fbfd0), 15, d_PathStart);
+    t_PathCommit = (P10)Detour(R(0x518a10), 19, d_PathCommit);
     Log("path logging detours: %p %p %p", t_PathUpdate, t_PathStart, t_PathCommit);
 }
 } // namespace gx
@@ -860,7 +922,7 @@ bool InstantSupported() { return gx::Supported(); }
 static bool ReadToolNames(std::vector<std::string>& out) {
     __try {
         BYTE* G = gx::Game();
-        BYTE* b = *(BYTE**)(G + 0xd280); BYTE* e = *(BYTE**)(G + 0xd288);
+        BYTE* b = *(BYTE**)(G + gx::F(0xd280)); BYTE* e = *(BYTE**)(G + gx::F(0xd288));
         if (!b || e <= b || (e - b) / 0x2d0 > 20000) return false;
         for (; b < e; b += 0x2d0) { char nm[64]; strncpy(nm, (const char*)b, 63); nm[63] = 0; out.emplace_back(nm); }
         return true;
@@ -896,7 +958,7 @@ static void GameThreadTick() {
     if (g_camMove.exchange(false)) CamMoveNow();
     if (g_dbgToolSet.exchange(false)) {
         void* tool = nullptr; const char* nm = gx::FindTool(g_dbgTool, &tool);
-        if (nm) *(void**)(gx::Game() + 0xd428) = tool;
+        if (nm) *(void**)(gx::Game() + gx::F(0xd428)) = tool;
         Log("debug: current tool set to '%s' -> %p", g_dbgTool, tool);
     }
     if (!g_instBusy) return;
@@ -1228,8 +1290,8 @@ static void GameThreadTick() {
                 if (code != 1) {
                     std::string occ; char t2[8];
                     for (int k = 0; k <= 10; ++k) { snprintf(t2, sizeof(t2), "%d", Occupied(a.x + dx * k / 10, a.z + dz * k / 10)); occ += t2; }
-                    void* rm = *(void**)(gx::Game() + 0xf7a0);
-                    Log("street piece %.0f %.0f -> %.0f %.0f: none of %d variants accepted; occupied along it: %s; result code %d", a.x, a.z, b.x, b.z, tried, occ.c_str(), *(int*)(gx::Game() + 0x11a10)); (void)rm;
+                    void* rm = *(void**)(gx::Game() + gx::F(0xf7a0));
+                    Log("street piece %.0f %.0f -> %.0f %.0f: none of %d variants accepted; occupied along it: %s; result code %d", a.x, a.z, b.x, b.z, tried, occ.c_str(), *(int*)(gx::Game() + gx::F(0x11a10))); (void)rm;
                 }
             }
             if (j.curve) Log("arc piece %.0f %.0f -> %.0f %.0f: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
@@ -1274,7 +1336,7 @@ static bool ReadPiece(BYTE* e, std::vector<V3>& pts) {
 void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out) {
     out.clear();
     if (!gx::Supported()) return;
-    BYTE* m = *(BYTE**)(gx::Game() + mgrOffset);
+    BYTE* m = *(BYTE**)(gx::Game() + gx::F(mgrOffset));
     if (!m) return;
     BYTE* v[2]; if (!ReadMem(m + 0x2b0, v, 16) || !v[0] || v[1] <= v[0]) return;
     for (BYTE* it = v[0]; it < v[1]; it += 8) {
@@ -1339,7 +1401,7 @@ void ListBuildings(std::vector<WorldBld>& out) {
         gr = (NodeVec_t)GetProcAddress(c3d, "?GetRotation@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ");
         if (!gp || !gr) { Log("ListBuildings: C3D_NODE getters not found"); return; }
     }
-    BYTE** v = *(BYTE***)(gx::Base() + 0x9e6a18); BYTE** e = *(BYTE***)(gx::Base() + 0x9e6a20);
+    BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10));
     for (BYTE** it = v; it && it < e; ++it) {
         char nm[64]; WorldBld w;
         if (!*it || !ReadWorldBld(*it, gp, gr, nm, w.pos, w.yaw)) continue;
@@ -1368,7 +1430,7 @@ static void DumpRoadsNow() {
         Log("NETSCAN G+0x%x: pieces %d, nodes %d", mo, pieces, nodes);
     }
     {   // first (old) and last (newest) road piece, raw: looking for a "still a construction site" field
-        BYTE* m = *(BYTE**)(G + 0xf7a0); BYTE* v[2];
+        BYTE* m = *(BYTE**)(G + gx::F(0xf7a0)); BYTE* v[2];
         if (m && ReadMem(m + 0x2b0, v, 16) && v[0] && v[1] > v[0]) {
             BYTE* first; BYTE* last;
             if (ReadMem(v[0], &first, 8) && ReadMem(v[1] - 8, &last, 8)) for (int w = 0; w < 2; ++w) {
@@ -1412,7 +1474,7 @@ void LogDarkness() {
     static DWORD last = 0; DWORD now = GetTickCount();
     if (now - last < 20000) return;
     last = now;
-    Log("DARK %g", *(float*)(gx::Base() + 0x9d5d84));
+    Log("DARK %g", *(float*)(gx::Game() + gx::F(0xe74)));
 }
 struct BldRaw { char name[64]; int id; float p, h; long long pr, hr; int lp, lh; };
 static bool ReadBld(BYTE* b, BldRaw& o) {
@@ -1478,7 +1540,7 @@ static void StorageList(const char* tag, BYTE* b) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("STOR %s fault", tag); }
 }
 static void DumpLoadNow() {
-    BYTE** v = *(BYTE***)(gx::Base() + 0x9e6a18); BYTE** e = *(BYTE***)(gx::Base() + 0x9e6a20);
+    BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10));
     struct Agg { int id = 0, n = 0; float p = 0, h = 0, pmin = 1e9f, pmax = -1e9f, hmin = 1e9f, hmax = -1e9f; long long pr = 0, hr = 0; int lp = 0, lh = 0; };
     std::map<std::string, Agg> m;
     for (BYTE** it = v; it && it < e; ++it) {
@@ -1489,7 +1551,7 @@ static void DumpLoadNow() {
         if (a.n == 1 && (r.id == 2 || r.id == 0x12 || r.id == 0x47)) { HexAround(r.name, *it, 0x10f8); HexAround(r.name, *it, 0x1060); }
         if (a.n == 1) StorageList(r.name, *it);
     }
-    Log("LOAD globals: darkness exe+0x9d5d84 = %g, living x2 flag exe+0x9d54d4 = %d", *(float*)(gx::Base() + 0x9d5d84), *(int*)(gx::Base() + 0x9d54d4));
+    Log("LOAD globals: darkness exe+0x9d5d84 = %g, living x2 flag exe+0x9d54d4 = %d", *(float*)(gx::Game() + gx::F(0xe74)), *(int*)(gx::Game() + gx::F(0x5c4)));
     Log("LOAD dump: %d buildings, %d types (name id count | power +0x10f8 avg min max ptr-type | heat +0x1060 avg min max ptr-type | list sizes)", (int)(e - v), (int)m.size());
     for (auto& kv : m) {
         const Agg& a = kv.second;
@@ -1517,7 +1579,7 @@ void MoveCamera(float dx, float dy, float dz) {
 }
 static void CamMoveNow() {
     BYTE* G = gx::Game(); V3 d = g_camDelta;
-    V3 L = *(V3*)(G + 0xe48), P = *(V3*)(G + 0xe3c);     // where the view is now
+    V3 L = *(V3*)(G + gx::F(0xe48)), P = *(V3*)(G + gx::F(0xe3c));     // where the view is now
     if (g_camAbs.exchange(false)) d = { g_camGoalX - L.x, 0, g_camGoalZ - L.z };   // (unused now: G+0xe48 is the eye, not the centre)
     std::vector<int> hit;
     for (int o = 0; o < 0x30000; o += 4) {
@@ -1528,7 +1590,7 @@ static void CamMoveNow() {
     for (int o : hit) { V3* p = (V3*)(G + o); p->x += d.x; p->y += d.y; p->z += d.z; }
     // the next press before a new frame would move again from the old point: keep the last look-at in step
     g_lastLook.x += d.x; g_lastLook.z += d.z; g_lastPos.x += d.x; g_lastPos.z += d.z;
-    Log("camera: view target was %.0f %.0f, now %.0f %.0f", L.x, L.z, ((V3*)(G + 0xe48))->x, ((V3*)(G + 0xe48))->z);
+    Log("camera: view target was %.0f %.0f, now %.0f %.0f", L.x, L.z, ((V3*)(G + gx::F(0xe48)))->x, ((V3*)(G + gx::F(0xe48)))->z);
     std::string offs; char b[16]; for (int o : hit) { snprintf(b, sizeof(b), " 0x%x", o); offs += b; }
     Log("camera moved by %.0f %.0f %.0f, copies:%s", d.x, d.y, d.z, offs.c_str());
 }
@@ -1752,9 +1814,9 @@ void LogPollutionGrid() {
     if (!gx::Supported()) return;
     BYTE* B = gx::Base();
     __try {
-        BYTE* grid = *(BYTE**)(B + 0x9e6fb8);
-        int nx = *(int*)(B + 0x9e6fc8), nz = *(int*)(B + 0x9e6fcc);
-        float sx = *(float*)(B + 0x9e6fc0), sz = *(float*)(B + 0x9e6fc4);
+        BYTE* grid = *(BYTE**)(gx::Game() + gx::F(0x120a8));
+        int nx = *(int*)(gx::Game() + gx::F(0x120b8)), nz = *(int*)(gx::Game() + gx::F(0x120bc));
+        float sx = *(float*)(gx::Game() + gx::F(0x120b0)), sz = *(float*)(gx::Game() + gx::F(0x120b4));
         if (!grid) { Log("pollution grid: none"); return; }
         float ma = 0, mb = 0; int na = 0, nb = 0, ia = -1;
         for (int i = 0; i < nx * nz; ++i) {
@@ -1771,9 +1833,9 @@ bool PollutionAt(float x, float z, float& a, float& b) {
     if (!gx::Supported()) return false;
     BYTE* B = gx::Base();
     __try {
-        BYTE* grid = *(BYTE**)(B + 0x9e6fb8);
-        float sx = *(float*)(B + 0x9e6fc0), sz = *(float*)(B + 0x9e6fc4);
-        int nx = *(int*)(B + 0x9e6fc8), nz = *(int*)(B + 0x9e6fcc);
+        BYTE* grid = *(BYTE**)(gx::Game() + gx::F(0x120a8));
+        float sx = *(float*)(gx::Game() + gx::F(0x120b0)), sz = *(float*)(gx::Game() + gx::F(0x120b4));
+        int nx = *(int*)(gx::Game() + gx::F(0x120b8)), nz = *(int*)(gx::Game() + gx::F(0x120bc));
         if (!grid || nx <= 0 || nz <= 0) return false;
         int row = (int)floorf((x + sx / 2) / 200.0f), col = (int)floorf((z + sz / 2) / 200.0f);
         if (row < 0 || col < 0 || row >= nz || col >= nx) return false;
