@@ -2,6 +2,7 @@
 // (slopes, levelling, street, stops, footpaths, buildings) drawn over the terrain.
 #include <map>
 #include <set>
+#include <queue>
 #include "common.h"
 #include "imgui.h"
 #include <cfloat>
