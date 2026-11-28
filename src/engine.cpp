@@ -1780,6 +1780,8 @@ static void NetReport(V3 c, float r) {
                 BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
                 BYTE* en[2]; if (!ReadMem(e + 0x20, en, 16)) continue;
                 pieceSet.push_back({ e, ni });
+                { V3 p1{}, p2{}; if (ReadMem(en[0] + 4, &p1, 12) && ReadMem(en[1] + 4, &p2, 12) && (in(p1) || in(p2)))
+                    fprintf(f, "PIECE %s %.1f %.1f -> %.1f %.1f\n", ni ? "footpath" : "road", p1.x, p1.z, p2.x, p2.z); }
                 for (auto& nd : nodes) if (nd.p == en[0] || nd.p == en[1]) ++nd.deg;
             }
     }
