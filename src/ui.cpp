@@ -1613,14 +1613,28 @@ void CheckGaps(const InstantRun& r) {
                 const float tol = 4.0f;
                 joined = onSeg(segs[b], segs[a].a.x, segs[a].a.z, tol) || onSeg(segs[b], segs[a].b.x, segs[a].b.z, tol) ||
                          onSeg(segs[a], segs[b].a.x, segs[b].a.z, tol) || onSeg(segs[a], segs[b].b.x, segs[b].b.z, tol);
+                // a crossing (zebra) runs across the street: its ends lie ~6 m off the axis, but the pieces cross
+                if (!joined) {
+                    const V3 &p = segs[a].a, &q = segs[a].b, &r2 = segs[b].a, &t = segs[b].b;
+                    auto cr = [](float ax, float az, float bx, float bz, float cx, float cz) { return (bx - ax) * (cz - az) - (bz - az) * (cx - ax); };
+                    float d1 = cr(p.x, p.z, q.x, q.z, r2.x, r2.z), d2 = cr(p.x, p.z, q.x, q.z, t.x, t.z);
+                    float d3 = cr(r2.x, r2.z, t.x, t.z, p.x, p.z), d4 = cr(r2.x, r2.z, t.x, t.z, q.x, q.z);
+                    joined = ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0)) && d1 != 0 && d2 != 0 && d3 != 0 && d4 != 0;
+                }
             } else {                                    // footpaths join end to end only (the game's own rule)
                 auto closeTo = [](const V3& p, const V3& q) { return hypotf(p.x - q.x, p.z - q.z) < 1.5f; };
                 joined = closeTo(segs[a].a, segs[b].a) || closeTo(segs[a].a, segs[b].b) || closeTo(segs[a].b, segs[b].a) || closeTo(segs[a].b, segs[b].b);
             }
             if (joined) par[root((int)a)] = root((int)b);
         }
+    // the street's net = the component with the most street pieces (taking the first street piece picked a lone stub
+    // whenever one came first, and then every entrance of the district was reported as a gap - selftest 2026-11-28)
     int mainRoot = -1;
-    for (size_t k = 0; k < segs.size(); ++k) if (segs[k].road) { mainRoot = root((int)k); break; }
+    {   std::vector<int> roadCnt(segs.size(), 0); int nets = 0;
+        for (size_t k = 0; k < segs.size(); ++k) if (segs[k].road && roadCnt[root((int)k)]++ == 0) ++nets;
+        for (size_t k = 0; k < segs.size(); ++k) if (roadCnt[k] && (mainRoot < 0 || roadCnt[k] > roadCnt[mainRoot])) mainRoot = (int)k;
+        if (nets > 1) Log("gap check: %d separate street nets, the largest has %d pieces", nets, mainRoot >= 0 ? roadCnt[mainRoot] : 0);
+    }
     if (mainRoot < 0) {
         std::vector<int> cnt(segs.size(), 0); for (size_t k = 0; k < segs.size(); ++k) ++cnt[root((int)k)];
         for (size_t k = 0; k < segs.size(); ++k) if (mainRoot < 0 || cnt[root((int)k)] > cnt[mainRoot]) mainRoot = root((int)k);
@@ -1643,7 +1657,18 @@ void CheckGaps(const InstantRun& r) {
         }
         if (!has) continue;
         ++checked;
-        if (!ok) { g_gapPts.push_back(first); Log("gap: no entrance of '%s' at %.1f %.1f is joined to the street", all[b.type].id.c_str(), first.x, first.z); }
+        if (!ok) {
+            g_gapPts.push_back(first);
+            // why: the nearest built piece, whether it belongs to the street's net, how far its ends are from a street
+            float best = 1e9f; int bk = -1;
+            for (size_t k = 0; k < segs.size(); ++k) for (float d = 0.5f; d < 60; d += 0.5f) if (onSeg(segs[k], first.x, first.z, d)) { if (d < best) { best = d; bk = (int)k; } break; }
+            float endRoad = 1e9f;
+            if (bk >= 0) for (size_t k = 0; k < segs.size(); ++k) if (segs[k].road) for (float d = 0.5f; d < 40; d += 0.5f)
+                if (onSeg(segs[k], segs[bk].a.x, segs[bk].a.z, d) || onSeg(segs[k], segs[bk].b.x, segs[bk].b.z, d)) { endRoad = std::min(endRoad, d); break; }
+            Log("gap: no entrance of '%s' at %.1f %.1f is joined to the street; nearest piece %.1f m (%s, in street net %d), its ends %.1f m from a street centre line",
+                all[b.type].id.c_str(), first.x, first.z, best, bk < 0 ? "-" : segs[bk].road ? "street" : "footpath", bk >= 0 && root(bk) == mainRoot, endRoad);
+            diag::Count("gap.nearest_piece_in_net", bk >= 0 && root(bk) == mainRoot);
+        }
     }
     Log("gap check: %d entrances checked, %d not joined, %d built pieces", checked, (int)g_gapPts.size(), (int)segs.size());
     {   // debug: how the built net falls apart
