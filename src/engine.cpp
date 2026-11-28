@@ -122,7 +122,7 @@ MB_HOOK(h_MDown, o_MDown)
 typedef bool (*InName_t)(void*, char*);
 static InName_t o_BtnDown, o_BtnPress;
 char g_scriptButton[64] = "MOUSEDRAG";   // the named button the line tools read while the left button is held
-static bool ReadMem(const void* p, void* out, size_t n); static void GameThreadTick(); static void CamMoveNow(); static std::atomic<bool> g_camMove{ false }; static V3 g_camDelta{}; static void DumpLoadNow(); static void DumpRoadsNow(); extern std::atomic<bool> g_dumpRoads; static std::atomic<bool> g_dumpLoad{ false };
+static bool ReadMem(const void* p, void* out, size_t n); static void NetReport(V3 c, float r); static void GameThreadTick(); static void CamMoveNow(); static std::atomic<bool> g_camMove{ false }; static V3 g_camDelta{}; static void DumpLoadNow(); static void DumpRoadsNow(); extern std::atomic<bool> g_dumpRoads; static std::atomic<bool> g_dumpLoad{ false };
 static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
     bool v = orig(s, name);
     if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) DIAG_GUARD("game.tick", GameThreadTick());
@@ -618,6 +618,9 @@ static int F(int oldOff) {                  // field offset in G of the running 
     if (g) for (int i = 0; i < g->nFields; ++i) if (oldOff >= g->fields[i].from) sh = g->fields[i].shift;
     return oldOff + sh;
 }
+// a building's connection records (from +0xa10): 0x30 bytes in 1.1.1.13, 0x60 in build 26898154 (net report 2026-11-28:
+// every second 0x30 block was a zero record with kind garbage); kind 0 road, 2 pedestrian, 8 power low, 19 water, 20 sewage
+static int CS() { const GameBuild* g = Build(); return g && g->gRva == 0xa1ef20 ? 0x60 : 0x30; }
 static BYTE* Game() { const GameBuild* g = Build(); return Base() + (g ? g->gRva : 0x9d4f10); }   // the game state object (a global)
 static const BYTE kSigBuild[16] = { 0x40,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xac };
 // prologues the detours / calls rely on (first bytes of start, update, commit) - same in both builds
@@ -745,7 +748,9 @@ static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub) {
     }
 }
 static void SnapNearRaw(BYTE* G, void* m, int mgrOffset, int type, int sub) {
-    int n = NearBuildings(*(V3*)(G + F(0xf6c)), 80.0f);
+    // by building origin: a big building's connection can be 90+ m from its origin (steel mill 175 m long, net report
+    // 2026-11-28: its driveway was built to the exit but not attached), so the square is 200 m
+    int n = NearBuildings(*(V3*)(G + F(0xf6c)), 200.0f);
     BYTE** lst = (BYTE**)(G + F(0x11dc0));
     BYTE* save0 = lst[0]; BYTE* save1 = lst[1]; BYTE* save2 = lst[2];
     if (n > 0) { lst[0] = (BYTE*)g_near; lst[1] = (BYTE*)(g_near + n); lst[2] = (BYTE*)(g_near + n); }
@@ -756,7 +761,7 @@ static void SnapNearRaw(BYTE* G, void* m, int mgrOffset, int type, int sub) {
             BYTE* b = g_near[i]; char kinds[160] = ""; int len = 0;
             __try {
                 BYTE* c0 = *(BYTE**)(b + 0xa10); BYTE* c1 = *(BYTE**)(b + 0xa18);
-                for (BYTE* c = c0; c && c < c1 && len < 140; c += 0x30) {
+                for (BYTE* c = c0; c && c < c1 && len < 140; c += gx::CS()) {
                     V3 cp = *(V3*)(c + 8);
                     if (fabsf(cp.x - p.x) < 25 && fabsf(cp.z - p.z) < 25) len += snprintf(kinds + len, sizeof(kinds) - len, " k%d%s(%.0f,%.0f)", *(int*)c, *(void**)(c + 0x28) ? "used" : "", cp.x, cp.z);
                 }
@@ -794,7 +799,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         auto keep = [&](int k) {
             BYTE* bl = snapB[k]; if (!bl) return;
             BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
-            for (BYTE* c = c0; c && c < c1 && nsave[k] < 16; c += 0x30) save28[k][nsave[k]++] = *(void**)(c + 0x28);
+            for (BYTE* c = c0; c && c < c1 && nsave[k] < 16; c += gx::CS()) save28[k][nsave[k]++] = *(void**)(c + 0x28);
         };
         keep(0);
         void* sa[4] = { *(void**)(G + F(0xf648)), *(void**)(G + F(0xf650)), *(void**)(G + F(0xf6a0)), *(void**)(G + F(0xf690)) };
@@ -855,7 +860,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         if (r != 1 || g_probe)          // nothing was built (refused or only a probe): give the connections back
             for (int k = 0; k < 2; ++k) if (snapB[k]) {
                 BYTE* c0 = *(BYTE**)(snapB[k] + 0xa10); BYTE* c1 = *(BYTE**)(snapB[k] + 0xa18); int i2 = 0;
-                for (BYTE* c = c0; c && c < c1 && i2 < nsave[k]; c += 0x30, ++i2) *(void**)(c + 0x28) = save28[k][i2];
+                for (BYTE* c = c0; c && c < c1 && i2 < nsave[k]; c += gx::CS(), ++i2) *(void**)(c + 0x28) = save28[k][i2];
             }
     } __except (CrashInfo(GetExceptionInformation(), "line", stage)) { r = -300; }
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
@@ -1296,13 +1301,18 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done"); return; } at = g_instAt++; j = g_inst[at]; }
         int code;
+        if (j.kind == 14) {     // network report of the square j.a +- j.ha into DistrictPlanner.report.txt (and a summary in the log)
+            NetReport(j.a, j.ha > 0 ? j.ha : 300);
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = 1; }
+            continue;
+        }
         if (j.kind == 13) {     // debug: the connection records of the building standing at j.a (0x30 bytes from +0xa10)
             int n = gx::NearBuildings(j.a, 6.0f); code = 0;
             for (int q = 0; q < n && q < 3; ++q) {
                 BYTE* bl = gx::g_near[q]; const char* nm = *(const char**)(bl + 0x318);
                 BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
-                Log("CONN '%s' at %p: %d records", nm ? nm : "?", bl, (int)((c1 - c0) / 0x30));
-                for (BYTE* c = c0; c && c < c1; c += 0x30) {
+                Log("CONN '%s' at %p: %d records", nm ? nm : "?", bl, (int)((c1 - c0) / gx::CS()));
+                for (BYTE* c = c0; c && c < c1; c += gx::CS()) {
                     const int* ii = (const int*)c; const float* f = (const float*)(c + 8);
                     Log("CONN   kind %d (+4 %d) pos %.2f %.2f %.2f | %.2f %.2f %.2f | +0x20 %d +0x28 %p", ii[0], ii[1], f[0], f[1], f[2], f[3], f[4], f[5], *(int*)(c + 0x20), *(void**)(c + 0x28));
                 }
@@ -1495,11 +1505,11 @@ static void GameThreadTick() {
                     int n = gx::NearBuildings(p, 60.0f); BYTE* owner = nullptr;
                     for (int q = 0; q < n && !owner; ++q) {
                         BYTE* bl = gx::g_near[q]; BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
-                        for (BYTE* c = c0; c && c < c1; c += 0x30) { V3 cp = *(V3*)(c + 8); if (*(int*)c == 8 && hypotf(cp.x - p.x, cp.z - p.z) < 4) { owner = bl; break; } }
+                        for (BYTE* c = c0; c && c < c1; c += gx::CS()) { V3 cp = *(V3*)(c + 8); if (*(int*)c == 8 && hypotf(cp.x - p.x, cp.z - p.z) < 4) { owner = bl; break; } }
                     }
                     if (!owner) { out.push_back(p); return; }
                     BYTE* c0 = *(BYTE**)(owner + 0xa10); BYTE* c1 = *(BYTE**)(owner + 0xa18);
-                    for (BYTE* c = c0; c && c < c1; c += 0x30) if (*(int*)c == 8 && !*(void**)(c + 0x28)) { V3 cp = *(V3*)(c + 8); out.push_back(cp); }
+                    for (BYTE* c = c0; c && c < c1; c += gx::CS()) if (*(int*)c == 8 && !*(void**)(c + 0x28)) { V3 cp = *(V3*)(c + 8); out.push_back(cp); }
                     if (out.empty()) out.push_back(p);
                 };
                 std::vector<V3> SA, SB; freePorts(a, SA); freePorts(B, SB);
@@ -1533,7 +1543,7 @@ static void GameThreadTick() {
                     int nb = gx::NearBuildings(mid, std::max(fabsf(a.x - B.x), fabsf(a.z - B.z)) / 2 + 160);
                     std::vector<V3> exits;
                     for (int q = 0; q < nb; ++q) { BYTE* bl = gx::g_near[q]; BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
-                        for (BYTE* c = c0; c && c < c1; c += 0x30) if (*(int*)c == 0) exits.push_back(*(V3*)(c + 8)); }
+                        for (BYTE* c = c0; c && c < c1; c += gx::CS()) if (*(int*)c == 0) exits.push_back(*(V3*)(c + 8)); }
                     int dropped = 0;
                     for (auto& n2 : nd) if (n2.kind == 2) for (auto& x : exits) if (hypotf(n2.p.x - x.x, n2.p.z - x.z) < 14) { n2.kind = 3; ++dropped; break; }
                     Log("wire: %zu road exits nearby, %d pole spots in front of them dropped", exits.size(), dropped);
@@ -1746,6 +1756,67 @@ static void GameThreadTick() {
     }
 }
 void DebugDumpTools() { g_dumpTools = true; }
+// ---- network report (read from the game, not from screenshots) ----
+// Every building in the square: its connection records (0x30 bytes from +0xa10: int kind, world position at +8,
+// +0x28 = what is attached, null = nothing) and every road / footpath node in the square with the number of pieces
+// ending there; a node with one piece that no building connection points to is a dead end.
+static void NetReport(V3 c, float r) {
+    std::wstring fn = GameDir() + L"DistrictPlanner.report.txt";
+    FILE* f = _wfopen(fn.c_str(), L"w");
+    if (!f) return;
+    auto in = [&](V3 p) { return fabsf(p.x - c.x) < r && fabsf(p.z - c.z) < r; };
+    typedef V3* (*NV_t)(void*, V3*); static NV_t gp = (NV_t)GetProcAddress(GetModuleHandleW(L"C3DDLL64.dll"), "?GetPosition@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ");
+    fprintf(f, "report of %.0f %.0f +- %.0f\n", c.x, c.z, r);
+    // nodes and pieces of both networks
+    struct NodeInfo { BYTE* p; V3 pos; int deg = 0; int net; bool bld = false; };
+    std::vector<NodeInfo> nodes; std::vector<std::pair<BYTE*, int>> pieceSet;
+    const int mgrs[2] = { 0xf7a0, 0xf968 };
+    for (int ni = 0; ni < 2; ++ni) {
+        BYTE* m = *(BYTE**)(gx::Game() + gx::F(mgrs[ni])); if (!m) continue;
+        BYTE* nv[2]; if (ReadMem(m + 0x298, nv, 16) && nv[0] && nv[1] > nv[0])
+            for (BYTE* it = nv[0]; it < nv[1]; it += 8) { BYTE* n; V3 p; if (!ReadMem(it, &n, 8) || !n || !ReadMem(n + 4, &p, 12)) continue; if (in(p)) nodes.push_back({ n, p, 0, ni }); }
+        BYTE* pv[2]; if (ReadMem(m + 0x2b0, pv, 16) && pv[0] && pv[1] > pv[0])
+            for (BYTE* it = pv[0]; it < pv[1]; it += 8) {
+                BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
+                BYTE* en[2]; if (!ReadMem(e + 0x20, en, 16)) continue;
+                pieceSet.push_back({ e, ni });
+                for (auto& nd : nodes) if (nd.p == en[0] || nd.p == en[1]) ++nd.deg;
+            }
+    }
+    // buildings
+    int nb = 0, cTot[2] = {}, cFree[2] = {};          // [0] road connections (kind 0), [1] pedestrian (kind 2)
+    BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10));
+    for (BYTE** it = v; it && it < e; ++it) {
+        BYTE* b = nullptr; if (!ReadMem(it, &b, 8) || !b) continue;
+        const char* nm = nullptr; if (!ReadMem(b + 0x318, &nm, 8) || !nm) continue;
+        V3 q{}; gp(b + 0x320, &q); if (!in(q)) continue;
+        char name[64] = ""; ReadMem(nm, name, 63); name[63] = 0;
+        BYTE* cv[2]; if (!ReadMem(b + 0xa10, cv, 16)) continue;
+        ++nb;
+        fprintf(f, "B '%s' at %.1f %.1f\n", name, q.x, q.z);
+        for (BYTE* cp = cv[0]; cp && cp < cv[1]; cp += gx::CS()) {
+            int kind = 0; V3 p{}; BYTE* att = nullptr;
+            if (!ReadMem(cp, &kind, 4) || !ReadMem(cp + 8, &p, 12) || !ReadMem(cp + 0x28, &att, 8)) continue;
+            const char* what = "-";
+            if (att) {
+                what = "other";
+                for (auto& nd : nodes) if (nd.p == att) { nd.bld = true; what = nd.net ? "path node" : "road node"; }
+                if (!strcmp(what, "other")) for (auto& pc : pieceSet) if (pc.first == att) { what = pc.second ? "path piece" : "road piece"; break; }
+            }
+            if (kind == 0 || kind == 2) { ++cTot[kind / 2]; if (!att) ++cFree[kind / 2]; if (att) for (auto& nd : nodes) if (nd.net == kind / 2 && hypotf(nd.pos.x - p.x, nd.pos.z - p.z) < 2.5f) nd.bld = true; }
+            fprintf(f, "  conn kind %d at %.1f %.1f h %.1f: %s\n", kind, p.x, p.z, p.y - TerrainHeight(p.x, p.z), att ? what : "NOT JOINED");
+        }
+    }
+    int dead[2] = {};
+    for (auto& nd : nodes) if (nd.deg == 1 && !nd.bld) { ++dead[nd.net]; fprintf(f, "DEAD END %s at %.1f %.1f\n", nd.net ? "footpath" : "road", nd.pos.x, nd.pos.z); }
+    for (auto& nd : nodes) if (nd.deg >= 3) fprintf(f, "JUNCTION %s at %.1f %.1f, %d pieces\n", nd.net ? "footpath" : "road", nd.pos.x, nd.pos.z, nd.deg);
+    fprintf(f, "SUMMARY buildings %d, road conns %d (%d not joined), pedestrian conns %d (%d not joined), road dead ends %d, footpath dead ends %d\n",
+            nb, cTot[0], cFree[0], cTot[1], cFree[1], dead[0], dead[1]);
+    fclose(f);
+    Log("net report %.0f %.0f +- %.0f: buildings %d, road conns %d (%d not joined), pedestrian %d (%d not joined), dead ends road %d footpath %d",
+        c.x, c.z, r, nb, cTot[0], cFree[0], cTot[1], cFree[1], dead[0], dead[1]);
+}
+
 typedef V3* (*NodeVec_t)(void*, V3*);
 static bool ReadWorldBld(BYTE* b, NodeVec_t gp, NodeVec_t gr, char* nm, V3& pos, float& yaw) {
     __try {
@@ -1788,6 +1859,16 @@ void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out) {
 // A building's road exit not joined to a road (connection kind 0, +0x28 null): the game itself is asked (probe) for a
 // driveway - one straight piece to any point of a road within 70 m, else two pieces through a spot round the exit
 // (bend <= 60 deg). Only what the game accepts is built.
+// read back from the game: the road connection record at ex has something attached (+0x28)
+static bool ExitJoined(BYTE* bl, V3 ex) {
+    BYTE* cv[2]; if (!ReadMem(bl + 0xa10, cv, 16)) return false;
+    for (BYTE* c = cv[0]; c && c < cv[1]; c += gx::CS()) {
+        int kind; V3 p; void* att;
+        if (!ReadMem(c, &kind, 4) || !ReadMem(c + 8, &p, 12) || !ReadMem(c + 0x28, &att, 8)) continue;
+        if (kind == 0 && hypotf(p.x - ex.x, p.z - ex.z) < 1.0f) return att != nullptr;
+    }
+    return false;
+}
 static bool RoadRepair(V3 at, int roadType) {
     int n = gx::NearBuildings(at, 4.0f);
     BYTE* bl = nullptr;
@@ -1796,7 +1877,7 @@ static bool RoadRepair(V3 at, int roadType) {
     const char* nm = *(const char**)(bl + 0x318);
     std::vector<V3> exits; bool joined = false;
     {   BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
-        for (BYTE* c = c0; c && c < c1; c += 0x30) if (*(int*)c == 0) { if (*(void**)(c + 0x28)) joined = true; else exits.push_back(*(V3*)(c + 8)); } }
+        for (BYTE* c = c0; c && c < c1; c += gx::CS()) if (*(int*)c == 0) { if (*(void**)(c + 0x28)) joined = true; else exits.push_back(*(V3*)(c + 8)); } }
     if (joined || exits.empty()) return true;
     const char* tn = roadType < 0 ? "road_mud" : roadType == 0 ? "road_gravel" : roadType == 2 ? "road_asphaltside" : "road_asphalt";
     std::vector<std::vector<V3>> L; ListNetLines(0xf7a0, L);
@@ -1810,7 +1891,12 @@ static bool RoadRepair(V3 at, int roadType) {
             for (float t = 0; t <= len; t += 4) { V3 p{ l[k].x + dx * t / std::max(len, 0.01f), 0, l[k].z + dz * t / std::max(len, 0.01f) }; float d = hypotf(p.x - ex.x, p.z - ex.z); if (d >= 9 && d <= 70) { p.y = TerrainHeight(p.x, p.z); T.push_back(p); } }
         }
         std::sort(T.begin(), T.end(), [&](const V3& p, const V3& q) { return hypotf(p.x - ex.x, p.z - ex.z) < hypotf(q.x - ex.x, q.z - ex.z); });
-        for (size_t k = 0; k < T.size() && k < 80; ++k) if (P(ex, T[k]) && Bd(ex, T[k])) { Log("road repair: '%s' joined straight, %.0f m (%d probes)", nm, hypotf(T[k].x - ex.x, T[k].z - ex.z), probes); return true; }
+        for (size_t k = 0; k < T.size() && k < 80; ++k) if (P(ex, T[k]) && Bd(ex, T[k])) {
+            bool att = ExitJoined(bl, ex);
+            Log("road repair: '%s' straight driveway %.0f m built, exit %s (%d probes)", nm, hypotf(T[k].x - ex.x, T[k].z - ex.z), att ? "attached" : "NOT ATTACHED - dead end", probes);
+            diag::Count("road.exit_attached", att);
+            return att;
+        }
         for (float rad : { 12.0f, 18.0f, 25.0f }) for (int a2 = 0; a2 < 24; ++a2) {
             float an = a2 * 0.2618f; V3 m{ ex.x + cosf(an) * rad, 0, ex.z + sinf(an) * rad }; m.y = TerrainHeight(m.x, m.z);
             if (!P(ex, m)) continue;
@@ -1821,7 +1907,8 @@ static bool RoadRepair(V3 at, int roadType) {
                 if (++tried > 20) break;
                 if (!P(m, t)) continue;
                 if (!Bd(ex, m)) break;
-                bool ok2 = Bd(m, t);
+                bool ok2 = Bd(m, t) && ExitJoined(bl, ex);
+                diag::Count("road.exit_attached", ok2);
                 Log("road repair: '%s' joined through a bend, %.0f + %.0f m: %s (%d probes)", nm, rad, l2, ok2 ? "built" : "second piece REFUSED", probes);
                 return ok2;
             }
