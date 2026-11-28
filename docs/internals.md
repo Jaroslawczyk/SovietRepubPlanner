@@ -393,3 +393,16 @@ exe+0x9e6fb8 видны только создание (0x4d5470), загрузк
 G+0x11bb8), с 0x11d00 +0xb8 (зеркало G+0x11e68, кандидаты привязки G+0x11e78, сетка загрязнения G+0x12160).
 НЕ проверены (только отладочный журнал): темнота G+0xea0, флаг «жильё ×2» G+0x5ec.
 Поля объекта здания (+0x318 имя типа) и менеджера сети (+0x260…+0x2d0, +0x410, +0x428, +0x430, +0x638) не сдвинулись.
+
+## Деревья (C3D_FOREST)
+
+- Объект леса мод берёт из перехвата `?Refresh@C3D_FOREST@@QEAAXPEAVC3D_CAMERA@@PEAUENDNODEVISIBLE_LIST@@IMH_N@Z`
+  (каждый кадр, не зависит от сборки exe).
+- Посадка: экспорт `C3D_FOREST::EditorAddCursorTreesSoviet(C3DVECTOR3* pos, char* имя_типа) -> bool`; так сажает сама
+  игра (exe 0x31745f в сборке 26898154, цикл по списку записей 0x34 байта: имя в начале, позиция +0x28, рост +0x20).
+  Сажается саженец, он растёт со временем. Вызов на игровом потоке (задание InstantJob kind 6). Проверено: 36/36 и
+  146/146 в тесте парка.
+- Типы (41, `EditorGetNumTypes` / `EditorGetTypeIndexIdentifier`): afghan_*, pine1–4, topol, strom, kriak, kriak2,
+  kriak3, broadbush*, bananabush*, bananapalm*, cocoapalm*, jungletree*, oldpine1–3, palma*, tallkriak1–2,
+  leafkriak_green. Для парков мод берёт strom, topol, pine2, pine3, kriak, kriak2.
+- Не проверено: сохраняются ли деревья в сохранении (лес сохраняет `C3D_FOREST::Export`).

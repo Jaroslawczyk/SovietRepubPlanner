@@ -389,6 +389,37 @@ static BldVoid_t o_BldRenderSel;
 typedef void (*PathRefresh_t)(void*, void*, void*, unsigned, float, float);
 static PathRefresh_t o_PathRefresh;
 static void h_BldRenderSel(void* s) { if (g_bld != s) { g_bld = s; Log("buildings = %p", s); } o_BldRenderSel(s); }
+// Trees: the engine's forest object is caught from its per-frame Refresh; planting goes through the exported
+// C3D_FOREST::EditorAddCursorTreesSoviet(&pos, type name) - the call the game itself makes (exe 0x31745f in build
+// 26898154) when it plants trees from its list. Type names come from EditorGetTypeIndexIdentifier.
+typedef void (*ForestRefresh_t)(void*, void*, void*, unsigned, float, int, bool);
+static ForestRefresh_t o_ForestRefresh; static void* g_forest = nullptr;
+static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a, int b, bool c) { if (g_forest != s) { g_forest = s; Log("forest = %p", s); } o_ForestRefresh(s, cam, list, n, a, b, c); }
+typedef bool (*ForestAdd_t)(void*, V3*, const char*);
+typedef unsigned (*ForestNum_t)(void*);
+typedef char* (*ForestId_t)(void*, int);
+static FARPROC C3D(const char* n) { static HMODULE m = GetModuleHandleW(L"C3DDLL64.dll"); return m ? GetProcAddress(m, n) : nullptr; }
+static int TreeTypesRaw(char** out, int max) {
+    auto num = (ForestNum_t)C3D("?EditorGetNumTypes@C3D_FOREST@@QEAAIXZ");
+    auto id = (ForestId_t)C3D("?EditorGetTypeIndexIdentifier@C3D_FOREST@@QEAAPEADH@Z");
+    if (!g_forest || !num || !id) return 0;
+    __try { int n = (int)num(g_forest); if (n > max) n = max; for (int i = 0; i < n; ++i) out[i] = id(g_forest, i); return n; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
+std::vector<std::string> TreeTypes() {
+    char* raw[200] = {}; int n = TreeTypesRaw(raw, 200);
+    if (n < 0) { diag::Fail("tree.types", "fault reading forest types"); n = 0; }
+    std::vector<std::string> r;
+    for (int i = 0; i < n; ++i) r.push_back(raw[i] ? raw[i] : "");
+    return r;
+}
+static int PlantTree(const char* type, V3 p) {     // game thread
+    auto add = (ForestAdd_t)C3D("?EditorAddCursorTreesSoviet@C3D_FOREST@@QEAA_NVC3DVECTOR3@@PEAD@Z");
+    if (!g_forest || !add) return -100;
+    p.y = TerrainHeight(p.x, p.z);
+    char nm[64]; strncpy(nm, type, 63); nm[63] = 0;
+    __try { return add(g_forest, &p, nm) ? 1 : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return -300; }
+}
 static void h_PathRefresh(void* s, void* cam, void* list, unsigned n, float a, float b) { if (g_path != s) { g_path = s; Log("paths = %p", s); } o_PathRefresh(s, cam, list, n, a, b); }
 typedef bool (*BldHit_t)(void*, V3*, int, int);
 typedef bool (*PathHit_t)(void*, V3*, void**, bool);
@@ -976,6 +1007,13 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done"); return; } at = g_instAt++; j = g_inst[at]; }
         int code;
+        if (j.kind == 6) {      // tree of type j.type at j.a
+            code = PlantTree(j.type.c_str(), j.a);
+            diag::Count("build.tree", code == 1);
+            if (code != 1) { static int nl = 0; if (nl++ < 20) Log("tree '%s' at %.0f %.0f: %s (code %d)", j.type.c_str(), j.a.x, j.a.z, code == -100 ? "no forest object" : code == -300 ? "CRASH caught" : "refused", code); }
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
         if (j.kind == 5) {      // driveway check / repair for the building standing at j.a
             code = RoadRepair(j.a, j.lineType) ? 1 : 0;
             diag::Count("build.driveway", code == 1);
@@ -1653,6 +1691,7 @@ static IatHook g_hooks[] = {
     { "?GetMouseRelative@C3D_INPUT@@QEAA?AVC3DVECTOR3@@XZ", h_MouseRel, (void**)&o_MouseRel },
     { "?RenderSelection@C3D_BUILDING@@QEAAXXZ", h_BldRenderSel, (void**)&o_BldRenderSel },
     { "?Refresh@C3D_PATH@@QEAAXPEAVC3D_CAMERA@@PEAUENDNODEVISIBLE_LIST@@IMM@Z", h_PathRefresh, (void**)&o_PathRefresh },
+    { "?Refresh@C3D_FOREST@@QEAAXPEAVC3D_CAMERA@@PEAUENDNODEVISIBLE_LIST@@IMH_N@Z", h_ForestRefresh, (void**)&o_ForestRefresh },
 };
 
 void InstallIatHooks() {

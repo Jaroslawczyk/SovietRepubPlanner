@@ -52,6 +52,7 @@ namespace eng {
     struct InstantJob { int kind = 0; std::string type; V3 a{}, b{}; float rot = 0; int lineType = 0; int mgr = 0, sub = 0, arg = -20; float ha = 0, hb = 0; bool curve = false; int chain = -1; };   // chain: pieces of one utility line, built in order, the rest skipped after a refusal
     void QueueInstant(const std::vector<InstantJob>& jobs);
     bool InstantBusy();
+    std::vector<std::string> TreeTypes();           // forest type names (InstantJob kind 6 plants j.type at j.a)
     void InstantResults(std::vector<int>& codes);   // building: -1 placed, 10 ground too uneven; line: 1 placed
     void DebugDumpTools();
     void DebugDumpLoad();
