@@ -12,6 +12,11 @@ $ms = "$root\media_soviet"
 $p = Get-Process SOVIET64 -ErrorAction SilentlyContinue
 if ($p -and -not $Restart) { "already running"; exit }
 if ($p) { $p | Stop-Process -Force; Start-Sleep 3 }
+# the fresh build into the game folder (build.bat does not copy it: the running game locks the file)
+$dll = "$root\DistrictPlanner\build\dinput8.dll"
+if ((Test-Path $dll) -and (-not (Test-Path "$root\dinput8.dll") -or (Get-Item $dll).LastWriteTime -gt (Get-Item "$root\dinput8.dll").LastWriteTime)) {
+    Copy-Item $dll "$root\dinput8.dll" -Force; "dinput8.dll updated from build"
+}
 if ($Save -and (Test-Path "$ms\save\$Save\header.bin")) {
   Remove-Item "$ms\saved_last" -Recurse -Force -EA 0
   Copy-Item "$ms\save\$Save" "$ms\saved_last" -Recurse; "saved_last from save\$Save"
