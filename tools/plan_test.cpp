@@ -28,6 +28,7 @@ int main(int argc, char** argv) {
     in.population = argc > 3 ? atoi(argv[3]) : 9500;
     in.fillAll = true;
     if (getenv("LAYOUT")) in.layout = atoi(getenv("LAYOUT"));
+    if (getenv("SEED")) in.seed = (unsigned)atoi(getenv("SEED"));
     if (getenv("POP")) in.fillAll = false;
     if (getenv("RING")) in.ringRoad = true;
     if (getenv("AUTOSTOPS")) { in.autoStops = true; in.stopsU.clear(); in.stopType = Find("busstop"); }

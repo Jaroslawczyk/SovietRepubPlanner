@@ -148,6 +148,7 @@ struct PlanInput {
     float gap = 8.0f;
     float band = 7.0f;                              // strip of a footpath between two rows of buildings, m
     bool  fillAll = false;
+    unsigned seed = 0;                              // H-<n>: 0 = plain order, otherwise the houses (and services) are shuffled
     int   servicePop = 0;                           // residents the services are counted for (0 = population)
     float linkEndOff = 2.0f;                        // village link end: metres beyond the planned road edge
     bool  straightLinks = true;
