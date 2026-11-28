@@ -682,6 +682,14 @@ void GenIndustry() {
                     for (float d = 0; d < 60 && best < 0; d += 4) for (int sg = -1; sg <= 1; sg += 2) {
                         float u = su + sg * d; bool bad = u < L || u > R;
                         for (float cu : cutsAt[b]) if (fabsf(cu - u) < hl + 8) bad = true;
+                        // nor in front of a driveway of a supplier placed later, nor where a spur street leaves (user, 2026-11-28:
+                        // "the stop stands in front of the entrance")
+                        for (auto& pd : predictedDrives) for (V2 e : { V2{ pd.u1, pd.v1 }, V2{ pd.u2, pd.v2 } })
+                            if (fabsf(e.v - bandRoadV[b]) < kIndRoadHalf + 4 && fabsf(e.u - u) < hl + 12) bad = true;
+                        for (auto& sp : z.spurs) if (fabsf(sp.v1 - bandRoadV[b]) < kIndRoadHalf + 4 && fabsf(sp.u1 - u) < hl + 12) bad = true;
+                        for (auto& it2 : z.items) { const BuildingType& t2 = all[it2.type];
+                            for (auto& cn : t2.conns) if (cn.kind == 1) { V2 o = ParkTurn(it2.rot, cn.x, cn.z); float eu = it2.ou + o.u, ev = it2.ov + o.v;
+                                if (fabsf(ev - bandRoadV[b]) < 40 && fabsf(eu - u) < hl + 12) bad = true; } }
                         if (!bad) { best = u; break; }
                     }
                     if (best < 0) continue;
@@ -699,7 +707,7 @@ void GenIndustry() {
                 }
             }
         }
-        // footpaths: from a pedestrian entrance that looks towards its street, 3 m out, then straight to 2 m past the
+        // footpaths: from a pedestrian entrance that looks towards its street, 6 m out, then straight to 2 m past the
         // street's edge; and a crossing over the street (the game joins a footpath to a road only by a crossing)
         for (auto& it : z.items) {
             const BuildingType& t = all[it.type];
@@ -713,11 +721,16 @@ void GenIndustry() {
                 n.u /= nl; n.v /= nl;
                 float toward = it.rv > o.v ? 1.0f : -1.0f;
                 if (n.v * toward < 0.3f) continue;               // the entrance looks away from the street
-                V2 P{ o.u + n.u * 3, o.v + n.v * 3 };
+                V2 P{ o.u + n.u * 6, o.v + n.v * 6 };   // 6 m: the game refuses footpath pieces under ~5.5 m, and a start 3 m from the entrance snapped back onto it
                 float edge = it.rv - toward * (kIndRoadHalf + 2), farV = it.rv + toward * (kIndRoadHalf + 2);
                 bool clash = false;                                 // not onto a driveway point
                 for (auto& o2 : z.items) if (fabsf(o2.cu - P.u) < 4 && fabsf(o2.rv - it.rv) < 0.5f) clash = true;
                 for (auto& sp : z.stops) if (fabsf(sp.ou - P.u) < 12 && fabsf(sp.rv - it.rv) < 0.5f) clash = true;
+                // a car driveway has the way: no footpath along or across it (user, 2026-11-28: roads first, footpaths in what is left)
+                for (auto& pd : predictedDrives) for (int q = 0; q <= 6 && !clash; ++q) { float vv = P.v + (edge - P.v) * q / 6; if (SegDist(pd, P.u, vv) < 5) clash = true; }
+                for (auto& e : z.engines) for (int q = 0; q <= 8 && !clash; ++q) { float vv = P.v + (edge - P.v) * q / 8; if (fabsf(e.o.u - P.u) < 11 && fabsf(e.o.v - vv) < 11) clash = true; }
+                for (auto& e : z.engines) if (fabsf(e.o.u - (o.u + P.u) / 2) < 11 && fabsf(e.o.v - (o.v + P.v) / 2) < 11) clash = true;
+                for (auto& sp : z.spurs) for (int q = 0; q <= 6 && !clash; ++q) { float vv = P.v + (edge - P.v) * q / 6; if (SegDist(sp, P.u, vv) < kIndRoadHalf + 3) clash = true; }
                 if (clash || fabsf(edge - o.v) < 5) continue;
                 {   bool belt = false;              // a belt crosses it: no footpath there (the game refuses one or the other)
                     for (auto& cv2 : z.convs) for (int q = 0; q <= 20 && !belt; ++q) {
@@ -933,6 +946,10 @@ void IndTick() {
         diag::Count("industry.buildings_all_ok", g_indOkB == g_indJobsB);
         diag::Count("industry.driveways_all_ok", g_indOkD >= g_indJobsD);
         diag::DumpNow("industry build finished");
+        {   // the network report of the zone, read back from the game (DistrictPlanner.report.txt, summary in the log)
+            V3 c = LocalToWorld(z.a, (z.a.minU + z.a.maxU) / 2, (z.a.minV + z.a.maxV) / 2, 0);
+            eng::InstantJob d; d.kind = 14; d.a = c; d.ha = std::max(z.a.maxU - z.a.minU, z.a.maxV - z.a.minV) / 2 + 30; eng::QueueInstant({ d });
+        }
     }
     // test: DistrictPlanner.indtest = a 400 x 260 m zone at the view centre for the current chain, laid out and built
     static DWORD last = 0;
@@ -953,6 +970,10 @@ void IndTick() {
                 j.ha = c6[2] - eng::TerrainHeight(c6[0], c6[1]); j.hb = c6[5] - eng::TerrainHeight(c6[3], c6[4]);
                 eng::QueueInstant({ j });
             }
+        }
+        {   std::wstring xf = GameDir() + L"DistrictPlanner.netreport"; // debug: "x z [r]" - network report into DistrictPlanner.report.txt
+            float c3[3] = { 0, 0, 300 }; FILE* f = _wfopen(xf.c_str(), L"r"); int got = f ? fscanf(f, "%f %f %f", &c3[0], &c3[1], &c3[2]) : 0; if (f) fclose(f);
+            if (got >= 2 && !eng::InstantBusy() && DeleteFileW(xf.c_str())) { eng::InstantJob d; d.kind = 14; d.a = { c3[0], 0, c3[1] }; d.ha = c3[2]; eng::QueueInstant({ d }); }
         }
         {   std::wstring xf = GameDir() + L"DistrictPlanner.conndump";  // debug: "x z" - log the connections of the building there
             float c2[2]; FILE* f = _wfopen(xf.c_str(), L"r"); int got = f ? fscanf(f, "%f %f", &c2[0], &c2[1]) : 0; if (f) fclose(f);
