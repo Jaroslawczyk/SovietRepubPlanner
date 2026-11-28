@@ -171,6 +171,7 @@ void Load() {
             }
             else if (key == "CONSUMPTION_PER_SECOND") { std::string res; float v = 0; ls >> res >> v; if (res == "eletric") b.powerPerWorker = v; }
             else if (key == "WORKERS_NEEDED") ls >> b.workers;
+            else if (key == "VEHICLE_STATION") ++b.vehStations;
             else if (key == "PROFESORS_NEEDED") ls >> b.profs;
             else if (key == "CITIZEN_ABLE_SERVE") ls >> b.serve;
             else if (key == "ELETRIC_CONSUMPTION_LIVING_WORKER_FACTOR") ls >> b.fLive;
