@@ -259,8 +259,15 @@ void GenIndustry() {
         return true;
     };
     std::vector<PathSeg> predictedDrives;         // driveways the road check will build (building road connection -> street)
+    auto segsCross = [](V2 p, V2 q, V2 r, V2 t) {
+        auto cr = [](V2 a, V2 b, V2 c) { return (b.u - a.u) * (c.v - a.v) - (b.v - a.v) * (c.u - a.u); };
+        float d1 = cr(p, q, r), d2 = cr(p, q, t), d3 = cr(r, t, p), d4 = cr(r, t, q);
+        return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0)) && fabsf(d1) > 1e-3f && fabsf(d2) > 1e-3f && fabsf(d3) > 1e-3f && fabsf(d4) > 1e-3f;
+    };
     auto clearSeg = [&](V2 a, V2 b, int skipA, int skipB, V2 extraC, float extraW, float extraD) {
         float L = hypotf(b.u - a.u, b.v - a.v);
+        for (auto& cv2 : z.convs) if (segsCross(a, b, cv2.a, cv2.b)) return false;      // belts do not cross belts
+        for (auto& dv : predictedDrives) if (segsCross(a, b, V2{ dv.u1, dv.v1 }, V2{ dv.u2, dv.v2 })) return false;
         for (float t = 4; t < L - 4; t += 3) {
             float u = a.u + (b.u - a.u) * t / L, v = a.v + (b.v - a.v) * t / L;
             for (size_t k = 0; k < z.items.size(); ++k) { if ((int)k == skipA || (int)k == skipB) continue; const IndItem& o = z.items[k]; if (fabsf(u - o.u) < o.w / 2 + 1 && fabsf(v - o.v) < o.d / 2 + 1) return false; }
@@ -282,6 +289,18 @@ void GenIndustry() {
         }
     };
     for (auto& it : z.items) addDrive(it);
+    auto driveOk = [&](int type, int rot, float ou, float ov) {   // its future driveway crosses no belt and no engine
+        if (!IndNeedsDrive(all[type])) return true;
+        for (auto& cn : all[type].conns) if (cn.kind == 1) {
+            V2 o = ParkTurn(rot, cn.x, cn.z); V2 P{ ou + o.u, ov + o.v };
+            float bd = 1e9f; V2 Q{};
+            for (auto& rd : z.roads) { float qu, qv, d = SegDist(rd, P.u, P.v, &qu, &qv); if (d < bd) { bd = d; Q = { qu, qv }; } }
+            for (auto& cv2 : z.convs) if (segsCross(P, Q, cv2.a, cv2.b)) return false;
+            for (auto& e : z.engines) if (SegDist(PathSeg{ P.u, P.v, Q.u, Q.v }, e.o.u, e.o.v) < 9) return false;
+            return true;
+        }
+        return true;
+    };
     struct EngFit { float len = 1e9f; IndZone::Engine e{}; V2 in{}, out{}; float inH = 0, outH = 0; };
     // the engine between output port P (axis pAx) and input port C (axis cAx); skipP / skipC: the two buildings
     auto findEngine = [&](const Port& Pp, const Port& Cp, int skipP, int skipC, V2 extraC, float extraW, float extraD) {
@@ -310,6 +329,68 @@ void GenIndustry() {
                 if (ang(v, oAx) > 35 || ang(V2{ -v.u, -v.v }, Cp.axis) > 35) continue;
                 if (!clearSeg(Eo, C, -1, skipC, extraC, skipC < 0 ? 0 : extraW, extraD)) continue;
                 if (L1 + L2 < best.len) { best.len = L1 + L2; best.e = { engType, O, phi }; best.in = Ein; best.out = Eo; best.inH = ci->y; best.outH = co->y; }
+            }
+        }
+        return best;
+    };
+    // Engine chains (user, 2026-11-28): when no single engine joins the ports, a second engine turns the belt - an engine's
+    // side outputs leave at 90 deg, so a belt can go round a building: output -> engine 1 -> engine 2 -> input.
+    struct EngOpt { IndZone::Engine e; V2 in; float inH, len; Port outs[3]; int nOuts; };
+    struct Chain { float len = 1e9f; std::vector<IndZone::Engine> engines; std::vector<IndZone::Conv> belts; };
+    auto engineOptions = [&](const Port& P, V2 avoid, float avoidR, V2 extraC, float extraW, float extraD, int skipSrc) {
+        std::vector<EngOpt> v;
+        if (engType < 0) return v;
+        const BuildingType& et = all[engType];
+        const Conn* ci = nullptr; std::vector<const Conn*> cos;
+        for (auto& c : et.conns) { if (c.kind == 12 && !ci) ci = &c; if (c.kind == 13) cos.push_back(&c); }
+        if (!ci) return v;
+        float baseA = atan2f(P.axis.v, P.axis.u), minL = std::max(12.0f, (ci->y - P.second) / 0.6f);
+        for (float da = -30; da <= 30.01f; da += 10) for (float L = minL; L <= minL + 40; L += 8) {
+            float a2 = baseA + da / 57.3f; V2 d{ cosf(a2), sinf(a2) };
+            V2 Ein{ P.first.u + d.u * L, P.first.v + d.v * L };
+            float phi = atan2f(-d.u, d.v);
+            V2 O{ Ein.u - (ci->x * cosf(phi) - ci->z * sinf(phi)), Ein.v - (ci->x * sinf(phi) + ci->z * cosf(phi)) };
+            if (!boxFree(O.u, O.v, 12, 12, 4, -1)) continue;
+            if (avoidR > 0 && hypotf(O.u - avoid.u, O.v - avoid.v) < avoidR) continue;
+            if (extraW > 0 && fabsf(O.u - extraC.u) < extraW / 2 + 8 && fabsf(O.v - extraC.v) < extraD / 2 + 8) continue;
+            if (!clearSeg(P.first, Ein, skipSrc, -1, extraC, skipSrc < 0 ? 0 : extraW, extraD)) continue;
+            if (avoidR > 0) { bool hit = false; for (int q = 1; q < 10; ++q) { float u = P.first.u + (Ein.u - P.first.u) * q / 10, w2 = P.first.v + (Ein.v - P.first.v) * q / 10; if (hypotf(u - avoid.u, w2 - avoid.v) < 8 && q > 2) hit = true; } if (hit) continue; }
+            EngOpt o{ { engType, O, phi }, Ein, ci->y, L, {}, 0 };
+            for (const Conn* co : cos) if (o.nOuts < 3) {
+                V2 oAx{ co->dx * cosf(phi) - co->dz * sinf(phi), co->dx * sinf(phi) + co->dz * cosf(phi) };
+                float al = std::max(1e-3f, hypotf(oAx.u, oAx.v));
+                o.outs[o.nOuts++] = { { O.u + co->x * cosf(phi) - co->z * sinf(phi), O.v + co->x * sinf(phi) + co->z * cosf(phi) }, co->y, { oAx.u / al, oAx.v / al } };
+            }
+            v.push_back(o);
+        }
+        return v;
+    };
+    auto direct = [&](const Port& from, const Port& C, int skipC, V2 extraC, float extraW, float extraD, V2 avoid, float avoidR) {
+        V2 v{ C.first.u - from.first.u, C.first.v - from.first.v }; float L = hypotf(v.u, v.v);
+        if (L < 10 || L > 140) return -1.0f;
+        if (ang(v, from.axis) > 35 || ang(V2{ -v.u, -v.v }, C.axis) > 35) return -1.0f;
+        if (!clearSeg(from.first, C.first, -1, skipC, extraC, skipC < 0 ? 0 : extraW, extraD)) return -1.0f;
+        if (avoidR > 0) for (int q = 1; q < 10; ++q) { float u = from.first.u + v.u * q / 10, w2 = from.first.v + v.v * q / 10; if (q > 2 && hypotf(u - avoid.u, w2 - avoid.v) < 8) return -1.0f; }
+        return L;
+    };
+    auto findChain2 = [&](const Port& Pp, const Port& Cp, int skipC, V2 extraC, float extraW, float extraD) {
+        Chain best;
+        auto o1s = engineOptions(Pp, {}, 0, extraC, extraW, extraD, -1);
+        // the first engines whose outputs get nearest the input first
+        std::sort(o1s.begin(), o1s.end(), [&](const EngOpt& x, const EngOpt& y) {
+            auto dmin = [&](const EngOpt& o) { float d = 1e9f; for (int k = 0; k < o.nOuts; ++k) d = std::min(d, hypotf(o.outs[k].first.u - Cp.first.u, o.outs[k].first.v - Cp.first.v)); return d; };
+            return dmin(x) < dmin(y); });
+        if (o1s.size() > 12) o1s.resize(12);
+        for (auto& o1 : o1s) for (int k1 = 0; k1 < o1.nOuts; ++k1) {
+            auto o2s = engineOptions(o1.outs[k1], o1.e.o, 16, extraC, extraW, extraD, -1);
+            for (auto& o2 : o2s) for (int k2 = 0; k2 < o2.nOuts; ++k2) {
+                float L3 = direct(o2.outs[k2], Cp, skipC, extraC, extraW, extraD, o1.e.o, 10);
+                if (L3 < 0) continue;
+                float tot = o1.len + o2.len + L3;
+                if (tot < best.len) {
+                    best.len = tot; best.engines = { o1.e, o2.e };
+                    best.belts = { { Pp.first, o1.in, Pp.second, o1.inH, "" }, { o1.outs[k1].first, o2.in, o1.outs[k1].second, o2.inH, "" }, { o2.outs[k2].first, Cp.first, o2.outs[k2].second, Cp.second, "" } };
+                }
             }
         }
         return best;
@@ -356,6 +437,7 @@ void GenIndustry() {
                         float roadD = 1e9f;
                         for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, cu.u - off.u + o.u, cu.v - off.v + o.v)); }
                         if (roadD > 70) continue;                   // the road check reaches 70 m with a straight driveway
+                        if (!driveOk(st, rot, cu.u - off.u, cu.v - off.v)) continue;
                         auto outs = portsOf(st, rot, cu.u - off.u, cu.v - off.v, 13);
                         for (auto& Pp : outs) {
                             if (ang(V2{ C.first.u - Pp.first.u, C.first.v - Pp.first.v }, Pp.axis) > 100) continue;   // faces away: no use
@@ -368,7 +450,51 @@ void GenIndustry() {
                 }
             }
         }
-        if (bestCons < 0) { ++clusterMiss; Log("industry zone: '%s' - no spot round a consumer where a conveyor with an engine works", all[st].id.c_str()); continue; }
+        Chain chain2;
+        if (bestCons < 0) {                                     // no single engine works anywhere: two engines (the belt turns)
+            for (size_t ci2 = 0; ci2 < z.items.size() && chain2.len > 1e8f; ++ci2) {
+                const IndItem& cons = z.items[ci2];
+                bool takes = false; for (auto& pr : all[st].prod) for (auto& cs : all[cons.type].cons) if (pr.first == cs.first) takes = true;
+                if (!takes) continue;
+                auto ins = portsOf(cons.type, cons.rot, cons.ou, cons.ov, 12);
+                for (size_t k = 0; k < ins.size() && chain2.len > 1e8f; ++k) {
+                    if (usedIn[ci2][k]) continue;
+                    const Port& C = ins[k];
+                    for (float r = 40; r <= 220 && chain2.len > 1e8f; r += 20) for (float da = -120; da <= 120.01f && chain2.len > 1e8f; da += 20) {
+                        float a2 = atan2f(C.axis.v, C.axis.u) + da / 57.3f;
+                        V2 cu{ C.first.u + cosf(a2) * r, C.first.v + sinf(a2) * r };
+                        for (int rot = 0; rot < 4 && chain2.len > 1e8f; ++rot) {
+                            float w = (rot & 1) ? all[st].sz : all[st].sx, d = (rot & 1) ? all[st].sx : all[st].sz;
+                            V2 off = ParkTurn(rot, all[st].cx, all[st].cz);
+                            if (!boxFree(cu.u, cu.v, w, d, 6, -1)) continue;
+                            float roadD = 1e9f;
+                            for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, cu.u - off.u + o.u, cu.v - off.v + o.v)); }
+                            if (roadD > 70) continue;
+                            if (!driveOk(st, rot, cu.u - off.u, cu.v - off.v)) continue;
+                            for (auto& Pp : portsOf(st, rot, cu.u - off.u, cu.v - off.v, 13)) {
+                                Chain c = findChain2(Pp, C, (int)ci2, cu, w, d);
+                                if (c.len > 1e8f) continue;
+                                chain2 = c; bestIt = { st, cu.u, cu.v, w, d, rot, cu.u - off.u, cu.v - off.v, cu.u, cu.v, 0 }; bestCons = (int)ci2; bestIn = (int)k;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (bestCons < 0) { ++clusterMiss; Log("industry zone: '%s' - no spot round a consumer where a conveyor with one or two engines works", all[st].id.c_str()); continue; }
+        if (chain2.len < 1e8f) {
+            float rv = bestIt.v, bd = 1e9f; for (float v : bandRoadV) if (fabsf(v - bestIt.v) < bd) { bd = fabsf(v - bestIt.v); rv = v; }
+            bestIt.rv = rv;
+            z.items.push_back(bestIt); syncUsed(); addDrive(bestIt);
+            usedIn[bestCons][bestIn] = 1;
+            for (auto& e : chain2.engines) z.engines.push_back(e);
+            for (auto& b : chain2.belts) z.convs.push_back(b);
+            ++clusterPlaced;
+            V3 wp = LocalToWorld(a, bestIt.ou, bestIt.ov, 0);
+            Log("industry zone: '%s' placed by '%s' at %.0f %.0f rot %d, %.0f m of belt via TWO engines", all[st].id.c_str(), all[z.items[bestCons].type].id.c_str(), wp.x, wp.z, bestIt.rot, chain2.len);
+            continue;
+        }
         // its street (for the footpath): the nearest band street
         float rv = bestIt.v, bd = 1e9f; for (float v : bandRoadV) if (fabsf(v - bestIt.v) < bd) { bd = fabsf(v - bestIt.v); rv = v; }
         bestIt.rv = rv;
