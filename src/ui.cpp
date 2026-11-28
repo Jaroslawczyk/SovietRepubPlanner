@@ -419,6 +419,7 @@ void Regenerate() {
         { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.linkoff").c_str(), L"r"); if (f) { fscanf(f, "%f", &in.linkEndOff); fclose(f); } }
         in.straightLinks = GetFileAttributesW((GameDir() + L"DistrictPlanner.nostraight").c_str()) == INVALID_FILE_ATTRIBUTES;
         in.crossLinks = GetFileAttributesW((GameDir() + L"DistrictPlanner.nocross").c_str()) == INVALID_FILE_ATTRIBUTES;
+        in.pairCrossings = GetFileAttributesW((GameDir() + L"DistrictPlanner.paircross").c_str()) != INVALID_FILE_ATTRIBUTES;
     }
     in.roadType = g_roadType; in.roadV = g_roadV; in.stopsU = g_stops; in.crossRoad = g_crossRoad;
     for (size_t t = 0; t < catalog::All().size(); ++t) if (kStopIds[g_stopKind][0] && catalog::All()[t].id == kStopIds[g_stopKind]) in.stopType = (int)t; in.walkRadius = g_walk; in.maxDiff = g_maxDiff; in.streetSpacing = g_streetGap;
@@ -1767,6 +1768,13 @@ void InstantStart() {
             V2 di{ (fi.u - n.u) / li, (fi.v - n.v) / li }, dj{ (fj.u - n.u) / lj, (fj.v - n.v) / lj };
             if (di.u * dj.u + di.v * dj.v < -0.9f) continue;        // nearly straight: no corner
             float r = std::min({ 12.0f, li - 10, lj - 10 });
+            // a driveway bend: one straight piece from the street to the building when it passes clear of the buildings
+            // (in-game 2026-11-28: both legs and the arc of an L driveway refused, a dead-end stub stayed at the house)
+            const bool driveL = i >= nS && j >= nS;   // both legs are driveway pieces
+            if (driveL && hypotf(fj.u - fi.u, fj.v - fi.v) >= 10 && !crossesBuilding(fi, fj)) {
+                *all[i] = { fi.u, fi.v, fj.u, fj.v }; dead[j] = 1; ++chords;
+                continue;
+            }
             if (r >= 8) {
                 V2 pi{ n.u + di.u * r, n.v + di.v * r }, pj{ n.u + dj.u * r, n.v + dj.v * r };
                 PathSeg& A = *all[i]; PathSeg& B = *all[j];
@@ -1815,7 +1823,16 @@ void InstantStart() {
     }
     for (auto& c : corners) if (!c.drive && (c.main != 0) == (pass == 0)) InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true);   // the arcs, once both pieces stand
     }
-    for (auto& d : drivePieces) InstantLine(1, g_roadKind, d.u1, d.v1, d.u2, d.v2);
+    // driveways are drawn from the street: a road piece that starts on a built road joins it, one that ends on it was
+    // refused (v0.91 joins, in-game 2026-11-28: a driveway ending on the ring road refused)
+    for (auto d : drivePieces) {
+        auto onStreet = [&](float u, float v) {
+            for (auto& sp : streetPieces) if (hypotf(sp.u1 - u, sp.v1 - v) < 0.6f || hypotf(sp.u2 - u, sp.v2 - v) < 0.6f) return true;
+            return false;
+        };
+        if (!onStreet(d.u1, d.v1) && onStreet(d.u2, d.v2)) { std::swap(d.u1, d.u2); std::swap(d.v1, d.v2); }
+        InstantLine(1, g_roadKind, d.u1, d.v1, d.u2, d.v2);
+    }
     for (auto& c : corners) if (c.drive) InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true);
     // footpaths: the lines that run along a street at the pavement distance are the street's own pavements when the
     // street has them; the rest is built
@@ -1839,6 +1856,7 @@ void InstantStart() {
             if (k >= g_plan.pathBuild.size() || g_plan.pathBuild[k]) { built.push_back(g_plan.paths[k]); srcOf.push_back((int)k); }
         auto pieces = Noded(built);
         for (auto& pc : pieces) pc.second = srcOf[pc.second];
+        std::vector<eng::InstantJob> kerbJobs;   // pieces along the far kerb of a paired crossing: queued after the crossings
         auto isLink = [&](int src) {
             const auto& p = g_plan.paths[src];
             for (auto& q : g_plan.pedPts) if (fabsf(q.u - p.u1) + fabsf(q.v - p.v1) < 0.5f || fabsf(q.u - p.u2) + fabsf(q.v - p.v2) < 0.5f) return true;
@@ -1863,8 +1881,15 @@ void InstantStart() {
                         continue;
                     }
                 }
+                if (pc.second < (int)g_plan.pathBuild.size() && g_plan.pathBuild[pc.second] == 2) {   // after its crossing
+                    eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
+                    j.a = LocalToWorld(g_area, pc.first.u1, pc.first.v1, 0); j.b = LocalToWorld(g_area, pc.first.u2, pc.first.v2, 0);
+                    kerbJobs.push_back(j);
+                    continue;
+                }
                 InstantLine(2, g_pathKind - 1, pc.first.u1, pc.first.v1, pc.first.u2, pc.first.v2);
             }
+        g_crossPending.insert(g_crossPending.end(), kerbJobs.begin(), kerbJobs.end());
     }
     // every building that needs a road: check its road exit in the game and find a driveway the game accepts if the
     // planned one did not join (after streets, driveways and footpaths, before the power lines and their poles)
@@ -2850,6 +2875,26 @@ void Draw() {
     if (g_open && !eng::ScriptActive()) Panel();        // the line script needs the real mouse over the map
     if (g_dirty && (eng::Ready() || !g_area.ok) && !ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive()) {
         Regenerate();
+        {   // debug: DistrictPlanner.plandump -> the plan in plan_draw.py format (local u, v), DistrictPlanner.plan.txt
+            std::wstring df = GameDir() + L"DistrictPlanner.plandump";
+            if (GetFileAttributesW(df.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                FILE* f = _wfopen((GameDir() + L"DistrictPlanner.plan.txt").c_str(), L"w");
+                if (f) {
+                    float mu = 0, mv = 0;
+                    for (auto& q : g_area.local) { mu = std::max(mu, q.u); mv = std::max(mv, q.v); }
+                    fprintf(f, "A %g %g\n", mu, mv);
+                    fprintf(f, "X %g %g %g %g %g %g\n", g_area.o.x, g_area.o.z, g_area.ux, g_area.uz, g_area.vx, g_area.vz);
+                    const auto& all = catalog::All();
+                    for (auto& b : g_plan.buildings) fprintf(f, "B %g %g %g %g %d %d %s %s\n", b.u, b.v, b.w, b.d, b.rot, b.net, all[b.type].category.c_str(), all[b.type].id.c_str());
+                    for (size_t k = 0; k < g_plan.paths.size(); ++k) { auto& p = g_plan.paths[k]; fprintf(f, "P %g %g %g %g %d\n", p.u1, p.v1, p.u2, p.v2, k < g_plan.pathBuild.size() ? (int)g_plan.pathBuild[k] : 1); }
+                    for (auto& p : g_plan.roads) fprintf(f, "R %g %g %g %g %g %d\n", p.u1, p.v1, p.u2, p.v2, p.width, (int)p.curve);
+                    for (auto& p : g_plan.drives) fprintf(f, "D %g %g %g %g\n", p.u1, p.v1, p.u2, p.v2);
+                    for (auto& p : g_plan.pedPts) fprintf(f, "E %g %g\n", p.u, p.v);
+                    fclose(f);
+                }
+                Log("plan dump: %d buildings, %d roads, %d paths", (int)g_plan.buildings.size(), (int)g_plan.roads.size(), (int)g_plan.paths.size());
+            }
+        }
         // automatic stops: one more while houses are out of walking reach, all of them spread evenly along the main
         // street (each serves an equal stretch, not 2 houses on one and 20 on the other)
         if (g_autoStops && g_layout != 1 && g_area.ok && g_roadType > 0 && g_plan.farHouses > 0 && g_stops.size() < 8) {   // the village layout spreads its own stops

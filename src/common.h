@@ -158,6 +158,7 @@ struct PlanInput {
     float linkEndOff = 2.0f;                        // village link end: metres beyond the planned road edge
     bool  straightLinks = true;
     bool  crossLinks = true;                        // village: each entrance link also crosses its street - the only way the game joins a footpath to a road (finished roads only; the build retries these later)                     // village: entrance footpaths as one straight piece to the street
+    bool  pairCrossings = false;                    // village: opposite crossings share one (DistrictPlanner.paircross; off: half the crossings are refused and a pair then loses both houses)
     bool  ringRoad = false;
     bool  boiler = false;
     bool  autoStops = false;                        // village: the planner spreads the stops over all streets itself (stopsU ignored)                           // put a small boiler house (heating plant) far from the houses and feed the heat nodes from it                         // a street round the whole outline (village layout)
@@ -217,6 +218,7 @@ struct RoadSeg { float u1, v1, u2, v2, width; bool curve = false; };   // curve:
 struct PlanResult {
     std::vector<Placed>  buildings;
     std::vector<PathSeg> paths;
+    std::vector<PathSeg> kerbLinks;                 // paired crossings: pieces along the far kerb (pathBuild 2 = built after the crossings)
     std::vector<char>    pathBuild;                 // per path: 0 = only the walking line along a street (the street has pavements)
     std::vector<RoadSeg> roads;
     std::vector<V2>      stops, crossings;

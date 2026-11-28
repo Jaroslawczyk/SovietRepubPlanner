@@ -75,6 +75,21 @@ static void SetOrigin(Placed& pb, const PlanInput& in, size_t idx) {
     V2 off = PlacedTurn(pb, t.cx, t.cz);
     pb.ou = pb.u - off.u; pb.ov = pb.v - off.v;
 }
+// A pedestrian exit at the same point as a road exit (pool, school: one door for cars and people): the driveway takes
+// it and no footpath is led there (user, 2026-11-28: road first, footpaths to the other exits). Only when the building
+// has another pedestrian exit; a building with nothing else keeps it.
+static bool SharedWithRoad(const BuildingType& t, const Conn& c) {
+    if (c.kind != 0) return false;
+    bool shared = false, other = false;
+    for (auto& k : t.conns) if (k.kind == 1 && hypotf(k.x - c.x, k.z - c.z) < 3.0f) shared = true;
+    if (!shared) return false;
+    for (auto& k : t.conns) if (k.kind == 0 && &k != &c) {
+        bool ks = false;
+        for (auto& q : t.conns) if (q.kind == 1 && hypotf(q.x - k.x, q.z - k.z) < 3.0f) ks = true;
+        if (!ks) other = true;
+    }
+    return other;
+}
 // Quarter turns that make the entrance (the first footpath connection, else the first road one) face +v.
 int EntranceTurn(const BuildingType& b) {
     const Conn* c = nullptr;
@@ -1347,6 +1362,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             return price;
         };
         std::vector<PathSeg> extra;
+        std::vector<PathSeg> noCross;           // links that may not cross (too near a junction): the crossing they would have had
+        std::vector<size_t> crossAt;            // village crossings in extra: link end (near kerb) -> just past the far kerb
         for (auto& b : r.buildings) {
             const BuildingType& t = all[b.type];
             for (int mode = 0; mode < 2; ++mode) {
@@ -1356,7 +1373,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     // to just inside the road's edge (the game joins a footpath that touches the road)
                     bool done = false;
                     for (auto& c : t.conns) {
-                        if (c.kind != 0) continue;
+                        if (c.kind != 0 || SharedWithRoad(t, c)) continue;
                         V2 o = PlacedTurn(b, c.x, c.z); o.u += b.ou; o.v += b.ov;
                         V2 n = PlacedTurn(b, c.dx, c.dz); float nl = hypotf(n.u, n.v);
                         if (nl < 0.01f) continue;
@@ -1384,10 +1401,11 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                     float along = fabsf(du * n.u + dv * n.v) / sqrtf(l2);   // ~1 = this street runs along the link: the cross street
                                     if (along < 0.7f) continue;
                                     float t = std::clamp(((cu - rd.u1) * du + (cv - rd.v1) * dv) / l2, 0.0f, 1.0f);
-                                    if (hypotf(rd.u1 + du * t - cu, rd.v1 + dv * t - cv) < 4 + rd.width / 2) nearJunction = true;
+                                    if (hypotf(rd.u1 + du * t - cu, rd.v1 + dv * t - cv) < 4 + rd.width / 2) nearJunction = true;   // 12 + w/2 tried 2026-11-28: unjoined entrances 12 -> 26 in game
                                 }
                             }
-                            if (in.crossLinks && !nearJunction) extra.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT });
+                            if (in.crossLinks && nearJunction) noCross.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT });
+                            if (in.crossLinks && !nearJunction) { crossAt.push_back(extra.size()); extra.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT }); }
                             r.pedPts.push_back(o); done = true; ++r.straightLinks; break;
                         }
                     }
@@ -1398,6 +1416,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 int tried = 0;
                 for (auto& c : t.conns) {
                     if (c.kind != mode) continue;
+                    if (mode == 0 && SharedWithRoad(t, c)) continue;   // the driveway takes this exit
                     has = true;
                     if (!gridOk || (mode == 1 && r.roads.empty()) || tried++ >= 4) continue;
                     V2 o = PlacedTurn(b, c.x, c.z), n = PlacedTurn(b, c.dx, c.dz);
@@ -1471,6 +1490,83 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     if (mode) r.drives.push_back(sg); else extra.push_back(sg);
                 }
             }
+        }
+        // Paired crossings (user, 2026-11-28: every entrance link crossed its street and ended past the far kerb in
+        // nothing - 61 dead ends in the net report). Two crossings of the same street from opposite sides, 5-14 m apart:
+        // the first one's far end is joined along the far kerb to the second one's link end, the second crossing is
+        // dropped. Both houses reach the street through one crossing, neither leaves a stub.
+        {
+            std::vector<char> gone(extra.size(), 0);
+            int paired = 0;
+            struct Cand { float d; size_t a, b; };
+            std::vector<Cand> cands;
+            const size_t nExtra = extra.size();
+            std::vector<size_t> bList = crossAt;    // partners: other crossings, or links near a junction that have none
+            for (size_t k = 0; k < noCross.size(); ++k) bList.push_back(nExtra + k);
+            auto seg = [&](size_t k) -> const PathSeg& { return k < nExtra ? extra[k] : noCross[k - nExtra]; };
+            if (in.pairCrossings) for (size_t i : crossAt) for (size_t j : bList) if (i != j) {
+                const PathSeg &A = extra[i], &B = seg(j);
+                float au = A.u2 - A.u1, av = A.v2 - A.v1, al = hypotf(au, av);
+                if (al < 1) continue;
+                au /= al; av /= al;
+                float bu = B.u2 - B.u1, bv = B.v2 - B.v1, bl = std::max(0.01f, hypotf(bu, bv));
+                if ((au * bu + av * bv) / bl > -0.95f) continue;                         // opposite directions only
+                // B's start (its link end) must lie on A's far side, on the line through A's far end along the street
+                float ru = B.u1 - A.u2, rv = B.v1 - A.v2;
+                float across = ru * au + rv * av, along = fabsf(ru * -av + rv * au);
+                // two houses straight opposite (<= 2 m): one crossing from link end to link end (in-game: both crossings on
+                // the same spot, the second refused); 5-14 m: a piece along the far kerb
+                if (fabsf(across) > 1.0f || (along > 2.0f && along < 5.0f) || along > 14.0f) continue;
+                cands.push_back({ along, i, j });
+            }
+            std::sort(cands.begin(), cands.end(), [](const Cand& x, const Cand& y) { return x.d < y.d; });
+            std::vector<char> used(nExtra + noCross.size(), 0);
+            int corner = 0, opposite = 0, sideJoin = 0;
+            for (auto& c : cands) {
+                if (used[c.a] || used[c.b]) continue;
+                const PathSeg A = extra[c.a], B = seg(c.b);
+                bool blocked = false;            // the joining piece must not run through a building
+                for (auto& bl : r.buildings) for (int q = 1; q < 10 && !blocked; ++q) {
+                    float u = A.u2 + (B.u1 - A.u2) * q / 10, v = A.v2 + (B.v1 - A.v2) * q / 10;
+                    if (fabsf(u - bl.u) < bl.w / 2 && fabsf(v - bl.v) < bl.d / 2) blocked = true;
+                }
+                if (blocked) continue;
+                used[c.a] = used[c.b] = 1; ++paired;
+                if (c.b < nExtra) gone[c.b] = 1; else ++corner;
+                if (c.d <= 2.0f) { extra[c.a].u2 = B.u1; extra[c.a].v2 = B.v1; ++opposite; continue; }
+                extra.push_back({ A.u2, A.v2, B.u1, B.v1 }); r.kerbLinks.push_back(extra.back());
+            }
+            // a link near a junction that found no partner across: joined along its own kerb to the nearest crossing of
+            // a neighbour on the same side (5-14 m)
+            for (size_t k = 0; k < noCross.size(); ++k) {
+                if (used[nExtra + k]) continue;
+                const PathSeg N = noCross[k];
+                float nu = N.u2 - N.u1, nv = N.v2 - N.v1, nl = hypotf(nu, nv);
+                if (nl < 1) continue;
+                nu /= nl; nv /= nl;
+                float bestD = 1e9f; V2 to{};
+                for (size_t i : crossAt) {
+                    if (gone[i]) continue;
+                    const PathSeg& A = extra[i];
+                    float au = A.u2 - A.u1, av = A.v2 - A.v1, al = std::max(0.01f, hypotf(au, av));
+                    if ((au * nu + av * nv) / al < 0.95f) continue;                      // same direction: same side
+                    float ru = A.u1 - N.u1, rv = A.v1 - N.v1;
+                    float across = ru * nu + rv * nv, along = fabsf(ru * -nv + rv * nu);
+                    if (fabsf(across) > 1.0f || along < 5.0f || along > 14.0f || along >= bestD) continue;
+                    bool blocked = false;
+                    for (auto& bl : r.buildings) for (int q = 1; q < 10 && !blocked; ++q) {
+                        float u = N.u1 + (A.u1 - N.u1) * q / 10, v = N.v1 + (A.v1 - N.v1) * q / 10;
+                        if (fabsf(u - bl.u) < bl.w / 2 && fabsf(v - bl.v) < bl.d / 2) blocked = true;
+                    }
+                    if (!blocked) { bestD = along; to = { A.u1, A.v1 }; }
+                }
+                if (bestD < 1e8f) { extra.push_back({ N.u1, N.v1, to.u, to.v }); r.kerbLinks.push_back(extra.back()); ++sideJoin; used[nExtra + k] = 1; }
+            }
+            std::vector<PathSeg> keep;
+            for (size_t k = 0; k < extra.size(); ++k) if (k >= gone.size() || !gone[k]) keep.push_back(extra[k]);
+            extra.swap(keep);
+            if (!crossAt.empty()) Log("plan: crossings %d, %d pairs share one crossing (%d straight opposite, %d for a link too near a junction), %d links near a junction joined to a neighbour's crossing, %d left without",
+                (int)crossAt.size(), paired, opposite, corner, sideJoin, (int)noCross.size() - corner - sideJoin);
         }
         r.paths.insert(r.paths.end(), extra.begin(), extra.end());
 
@@ -1751,6 +1847,9 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
     r.pathBuild.assign(r.paths.size(), 1);
     for (size_t k = 0; k < r.paths.size(); ++k) {
         const PathSeg& p = r.paths[k];
+        bool kerb = false;      // a paired crossing's piece along the far kerb: built, after its crossing (value 2)
+        for (auto& q : r.kerbLinks) if (fabsf(q.u1 - p.u1) + fabsf(q.v1 - p.v1) + fabsf(q.u2 - p.u2) + fabsf(q.v2 - p.v2) < 0.1f) kerb = true;
+        if (kerb) { r.pathBuild[k] = 2; continue; }
         for (auto& rd : r.roads) {
             bool horiz = fabsf(rd.v1 - rd.v2) < 0.01f, phoriz = fabsf(p.v1 - p.v2) < 0.01f;
             bool vert = fabsf(rd.u1 - rd.u2) < 0.01f, pvert = fabsf(p.u1 - p.u2) < 0.01f;
@@ -2269,7 +2368,8 @@ PlanResult MakePlan(const PlanInput& inRaw) {
         if (t.noPath <= r.noPath) r = t; else break;
     }
     if (!in.autoStops || in.stopType < 0) return r;
-    for (int round = 0; round < 3 && r.farHouses > 0; ++round) {
+    // only when many houses are out of reach: 9 far houses of 106 gave 3 stops for 600 residents (user: "very strange")
+    for (int round = 0; round < 3 && r.farHouses * 100 > std::max(1, r.houses) * 15; ++round) {
         in.stopCover -= 0.1f;
         PlanResult t = MakePlanOnce(in);
         Log("auto stops: %d houses farther than %.0f m on foot, cover %.1f -> %d stops, %d far", r.farHouses, in.walkRadius, in.stopCover, (int)t.stops.size(), t.farHouses);
