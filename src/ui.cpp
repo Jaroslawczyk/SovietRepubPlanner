@@ -2489,6 +2489,7 @@ void Draw() {
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) g_open = !g_open;
     ToggleButton();
     ParkToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 62));
+    IndToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 124));
 
     if (!g_inited) return;
     if (!eng::Ready()) { g_pick = false; g_dragStop = g_hoverStop = -1; }
@@ -2499,6 +2500,7 @@ void Draw() {
             if (DeleteFileW((GameDir() + L"DistrictPlanner.hide").c_str())) g_open = !g_open; }
     }
     if (g_parkOpen && !eng::ScriptActive()) ParkPanel();
+    if (g_indOpen && !eng::ScriptActive()) IndPanel();
     ParkTick();
     IndTick();
     if (g_open && !eng::ScriptActive()) Panel();        // the line script needs the real mouse over the map

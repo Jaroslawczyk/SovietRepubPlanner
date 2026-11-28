@@ -981,6 +981,67 @@ bool InstantBusy() { return g_instBusy; }
 void InstantResults(std::vector<int>& codes) { std::lock_guard<std::mutex> l(g_instMx); codes = g_instRes; }
 // Runs on the game's own update thread (from one of its per-frame input polls).
 static bool RoadRepair(V3 at, int roadType);
+// Access street (job kind 7): from a loose street end at `a` to the end of a game road within 400 m. The nearest
+// ends are tried in turn; every piece (<= 50 m) is asked of the game first (probe), and only a way the game accepts
+// as a whole is built - a half-built access would leave a dead stub.
+static int AccessRoad(V3 a, V3 back, int roadType) {
+    const char* tn = roadType < 0 ? "road_mud" : roadType == 0 ? "road_gravel" : roadType == 2 ? "road_asphaltside" : "road_asphalt";
+    std::vector<std::vector<V3>> L; ListNetLines(0xf7a0, L);
+    {   // the zone street end already shares a node with a game road (the snap joined them while building): done
+        int n = 0; V3 at{};
+        for (auto& l : L) for (int k = 0; k < 2 && l.size() >= 2; ++k) { const V3& p = k ? l.back() : l.front(); if (hypotf(p.x - a.x, p.z - a.z) < 3) { ++n; at = p; } }
+        if (n >= 2) { Log("access street from %.0f %.0f: already joined to a game road at %.0f %.0f (%d pieces meet there)", a.x, a.z, at.x, at.z, n); return 1; }
+    }
+    float dl = hypotf(a.x - back.x, a.z - back.z);
+    V3 dir0 = dl > 0.1f ? V3{ (a.x - back.x) / dl, 0, (a.z - back.z) / dl } : V3{ 1, 0, 0 };
+    // targets: points every 4 m on the game's roads, 12..400 m away and ahead of the street end (the zone's own streets
+    // lie behind it); the game makes a T-junction where a street meets the middle of a road (as the driveways do)
+    std::vector<std::pair<float, V3>> T;
+    for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
+        float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, len = hypotf(dx, dz);
+        for (float t = 0; t <= len; t += 4) {
+            V3 p{ l[k].x + dx * t / std::max(len, 0.01f), 0, l[k].z + dz * t / std::max(len, 0.01f) };
+            float d = hypotf(p.x - a.x, p.z - a.z);
+            if (d < 12 || d > 400) continue;
+            if (((p.x - a.x) * dir0.x + (p.z - a.z) * dir0.z) / d < -0.2f) continue;
+            T.push_back({ d, p });
+        }
+    }
+    std::sort(T.begin(), T.end(), [](auto& x, auto& y) { return x.first < y.first; });
+    const float maxTurn = 25.0f * 3.14159265f / 180.0f, step = 20;
+    auto angle = [](V3 u, V3 v) { return atan2f(u.x * v.z - u.z * v.x, u.x * v.x + u.z * v.z); };
+    int tried = 0, probes = 0;
+    std::vector<V3> done;                                     // targets already tried (skip neighbours within 15 m)
+    for (auto& tg : T) {
+        if (tried >= 30) break;
+        bool closeTo = false; for (auto& q : done) if (hypotf(q.x - tg.second.x, q.z - tg.second.z) < 15) closeTo = true;
+        if (closeTo) continue;
+        done.push_back(tg.second); ++tried;
+        V3 E = tg.second;
+        std::vector<V3> pts{ a }; V3 pos = a, dir = dir0;
+        for (int it = 0; it < 40; ++it) {                    // smooth: <= 25 deg per 20 m, the last joint left to the probe
+            V3 to{ E.x - pos.x, 0, E.z - pos.z }; float dist = hypotf(to.x, to.z);
+            if (dist < step * 1.5f && fabsf(angle(dir, to)) < 0.6f) break;
+            float t = std::clamp(angle(dir, to), -maxTurn, maxTurn), c = cosf(t), sn = sinf(t);
+            dir = { dir.x * c - dir.z * sn, 0, dir.x * sn + dir.z * c };
+            pos = { pos.x + dir.x * step, 0, pos.z + dir.z * step }; pts.push_back(pos);
+        }
+        pts.push_back(E);
+        if (hypotf(pts.back().x - pts[pts.size() - 2].x, pts.back().z - pts[pts.size() - 2].z) < 9.5f) { pts.erase(pts.end() - 2); }
+        if (pts.size() < 2 || pts.size() > 25) continue;
+        bool ok = true;
+        size_t badAt = 0;
+        for (size_t i = 0; i + 1 < pts.size() && ok; ++i) { ++probes; ok = gx::LineProbe(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]); if (!ok) badAt = i; }
+        if (!ok) { if (tried <= 4) Log("access street to road at %.0f %.0f (%.0f m): piece %d of %d refused (%.0f %.0f -> %.0f %.0f), result code %d", E.x, E.z, tg.first, (int)badAt + 1, (int)pts.size() - 1, pts[badAt].x, pts[badAt].z, pts[badAt + 1].x, pts[badAt + 1].z, *(int*)(gx::Game() + gx::F(0x11a10))); continue; }
+        int built = 0;
+        for (size_t i = 0; i + 1 < pts.size(); ++i) built += gx::LineRaw(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]) == 1;
+        Log("access street %.0f %.0f -> road at %.0f %.0f (%.0f m, %d pieces): %d built (%d probes)", a.x, a.z, E.x, E.z, tg.first, (int)pts.size() - 1, built, probes);
+        if (built == (int)pts.size() - 1) return 1;
+        break;
+    }
+    Log("access street from %.0f %.0f: no way the game accepts (%d targets tried, %d probes, %d road points within 400 m)", a.x, a.z, tried, probes, (int)T.size());
+    return 0;
+}
 static void GameThreadTick() {
     if (!gx::Supported()) return;
     if (g_dumpTools.exchange(false)) gx::DumpTools();
@@ -1007,6 +1068,14 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done"); return; } at = g_instAt++; j = g_inst[at]; }
         int code;
+        if (j.kind == 7) {      // access street from the loose street end at j.a to a game road
+            static int doneGroup = -1;           // one access per group (j.chain): the other zone ends are skipped once one is built
+            if (j.chain >= 0 && j.chain == doneGroup) { code = 1; Log("access street from %.0f %.0f: skipped, the zone already has one", j.a.x, j.a.z); }
+            else { code = AccessRoad(j.a, j.b, j.lineType); if (code == 1) doneGroup = j.chain; }
+            diag::Count("build.access", code == 1);
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
         if (j.kind == 6) {      // tree of type j.type at j.a
             code = PlantTree(j.type.c_str(), j.a);
             diag::Count("build.tree", code == 1);
