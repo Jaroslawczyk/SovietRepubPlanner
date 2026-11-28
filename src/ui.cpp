@@ -1069,16 +1069,14 @@ void TabParks() {
 void TabSettings() {
     if (ImGui::Checkbox(T("English interface"), &i18n::en)) { catalog::SetEnglish(i18n::en); g_dirty = true; }
     ImGui::SetItemTooltip(T("Язык интерфейса и названий зданий (названия берутся из файлов игры)."));
+    ImGui::SeparatorText(T("Жильё"));
     if (ImGui::Checkbox(T("расставлять остановки автоматически"), &g_autoStops) && g_autoStops) { g_stops.resize(1); g_dirty = true; }
-    if (ImGui::Checkbox(T("выровнять сетку по дорогам игры"), &g_alignRoads) && g_area.ok) { BuildFrame(g_area, true); g_dirty = g_areaChanged = true; }
-    if (ImGui::Checkbox(T("дорога по периметру зоны"), &g_ringRoad)) g_dirty = true;
+    ImGui::SeparatorText(T("Данные игры"));
     if (ImGui::Button(T("Перечитать местность и постройки игры"))) { g_rast.valid = false; g_dirty = true; }
     ImGui::SetItemTooltip(T("Мод читает рельеф, здания и дороги участка один раз; после своих построек нажмите это."));
 }
 
 void TabArea() {
-    if (ImGui::Checkbox(T("English interface"), &i18n::en)) { catalog::SetEnglish(i18n::en); g_dirty = true; }
-    ImGui::SetItemTooltip(T("Язык интерфейса и названий зданий (названия берутся из файлов игры)."));
     ImGui::SeparatorText(T("Территория"));
     ImGui::BeginDisabled(!eng::Ready());
     {   const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
@@ -1856,8 +1854,15 @@ void CrossTick() {
         g_crossPending.swap(left);
         return;
     }
-    if (g_crossPending.empty() || g_inst.phase != 0 || eng::InstantBusy() || GetTickCount() - g_crossLast < 30000) return;
+    static int tries = 0;
+    if (g_crossPending.empty()) { tries = 0; return; }
+    if (g_inst.phase != 0 || eng::InstantBusy() || GetTickCount() - g_crossLast < 30000) return;
     g_crossLast = GetTickCount();
+    if (++tries > 10) {                 // the roads are long finished: the game will not take these (it kept refusing every 30 s)
+        Log("crossings: %d refused 10 times - given up", (int)g_crossPending.size());
+        diag::Count("build.crossing_given_up", false);
+        g_crossPending.clear(); tries = 0; return;
+    }
     eng::QueueInstant(g_crossPending);
     g_crossRunning = true;
 }
@@ -2320,7 +2325,7 @@ void Panel() {
     // scrolling area, about 40 % of the window
     float footer = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.42f);
     if (ImGui::BeginTabBar("##tabs")) {
-        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks }, { T("Промышленность"), TabIndustry }, { T("Настройки"), TabSettings } };
+        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks }, { T("Промышленность"), TabIndustry } };   // settings: their own button (6th)
         for (auto& t : tabs) {
             if (!ImGui::BeginTabItem(t.name)) continue;
             ImGui::BeginChild("##body", ImVec2(0, std::max(120.0f, ImGui::GetContentRegionAvail().y - footer)));
@@ -2543,6 +2548,16 @@ void SelfTest() {
 
 #include "parks.inl"
 #include "industry.inl"
+#include "transport.inl"
+void SettingsPanel() {
+    ImGui::SetNextWindowSize(ImVec2(440, 300), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("##dp_settings", &g_setOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
+    ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Настройки"));
+    ImGui::Separator();
+    TabSettings();
+    ImGui::End();
+}
 
 } // namespace
 
@@ -2576,7 +2591,7 @@ void ApplyStyle() {
     c[ImGuiCol_NavCursor] = red;
 }
 
-bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0; }
+bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0 || g_infPick || g_trPick; }
 
 void Draw() {
     DIAG_SCOPE("ui.Draw.body");
@@ -2585,6 +2600,9 @@ void Draw() {
     ToggleButton();
     ParkToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 62));
     IndToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 124));
+    ToolButton("##dp_inftoggle", ImVec2(g_togglePos.x, g_togglePos.y + 186), g_infOpen, T("Инфраструктура: дороги по точкам"), 0);
+    ToolButton("##dp_trtoggle", ImVec2(g_togglePos.x, g_togglePos.y + 248), g_trOpen, T("Общественный транспорт: калькулятор"), 1);
+    ToolButton("##dp_settoggle", ImVec2(g_togglePos.x, g_togglePos.y + 310), g_setOpen, T("Настройки"), 2);
 
     if (!g_inited) return;
     if (!eng::Ready()) { g_pick = false; g_dragStop = g_hoverStop = -1; }
@@ -2596,6 +2614,10 @@ void Draw() {
     }
     if (g_parkOpen && !eng::ScriptActive()) ParkPanel();
     if (g_indOpen && !eng::ScriptActive()) IndPanel();
+    UiTestTick();
+    if (g_infOpen && !eng::ScriptActive()) InfPanel(); else g_infPick = false;
+    if (g_trOpen && !eng::ScriptActive()) TrPanel(); else g_trPick = false;
+    if (g_setOpen && !eng::ScriptActive()) SettingsPanel();
     ParkTick();
     IndTick();
     if (g_open && !eng::ScriptActive()) Panel();        // the line script needs the real mouse over the map
@@ -2624,6 +2646,7 @@ void Draw() {
         if (g_parkOpen || g_parkRun) DrawPark();
         DrawIndustry();
         if (g_pick) Picking();
+        InfPicking(); TrPicking(); InfDraw(); TrDraw();
     }
 }
 

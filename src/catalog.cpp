@@ -100,6 +100,7 @@ static void ComputeLoads(BuildingType& b) {
     if (b.powerNight < b.powerLoad) b.powerNight = b.powerLoad;
 }
 
+static std::map<int, std::wstring> g_namesRu, g_namesEn; static bool g_en = false;
 void Load() {
     DIAG_SCOPE("catalog.Load.body");
     g_types.clear();
@@ -107,6 +108,7 @@ void Load() {
     auto names = LoadNames(media + L"sovietRussian.btf");
     auto namesEn = LoadNames(media + L"sovietEnglish.btf");
     if (names.empty()) names = namesEn;
+    g_namesRu = names; g_namesEn = namesEn;
     std::wstring dir = media + L"buildings_types\\";
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + L"*.ini").c_str(), &fd);
@@ -243,6 +245,12 @@ void Load() {
         (int)g_types.size(), living, (int)names.size(), ped, road);
 }
 
-void SetEnglish(bool en) { for (auto& t : g_types) t.name = en ? t.nameEn : t.nameRu; }
+void SetEnglish(bool en) { g_en = en; for (auto& t : g_types) t.name = en ? t.nameEn : t.nameRu; }
+std::string GameText(int id) {
+    auto& m = g_en ? g_namesEn : g_namesRu;
+    auto it = m.find(id);
+    if (it == m.end()) { auto& o = g_en ? g_namesRu : g_namesEn; it = o.find(id); if (it == o.end()) return ""; }
+    return WideToUtf8(it->second);
+}
 
 } // namespace catalog

@@ -84,6 +84,30 @@ void* LoadIconTexture(const std::wstring& path) {
     return result;
 }
 
+// A DDS picture (DXT1 / DXT3 / DXT5, the game's vehicle previews): the top mip level as a BC texture; else PNG via WIC.
+void* LoadDdsTexture(const std::wstring& path) {
+    if (!g_dev) return nullptr;
+    FILE* f = _wfopen(path.c_str(), L"rb");
+    if (!f) { std::wstring png = path.substr(0, path.size() - 4) + L".png"; return LoadIconTexture(png); }
+    std::vector<BYTE> d; BYTE buf[65536]; size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) d.insert(d.end(), buf, buf + n);
+    fclose(f);
+    if (d.size() < 128 || memcmp(d.data(), "DDS ", 4)) return nullptr;
+    UINT h = *(UINT*)(d.data() + 12), w = *(UINT*)(d.data() + 16); char cc[5] = {}; memcpy(cc, d.data() + 84, 4);
+    DXGI_FORMAT fmt; UINT bb;
+    if (!strcmp(cc, "DXT1")) { fmt = DXGI_FORMAT_BC1_UNORM; bb = 8; } else if (!strcmp(cc, "DXT3")) { fmt = DXGI_FORMAT_BC2_UNORM; bb = 16; }
+    else if (!strcmp(cc, "DXT5")) { fmt = DXGI_FORMAT_BC3_UNORM; bb = 16; } else return nullptr;
+    UINT bw = std::max(1u, (w + 3) / 4), bh = std::max(1u, (h + 3) / 4);
+    if (d.size() < 128 + (size_t)bw * bh * bb || !w || !h) return nullptr;
+    D3D11_TEXTURE2D_DESC td{}; td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1; td.Format = fmt;
+    td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA sd{ d.data() + 128, bw * bb, 0 };
+    ID3D11Texture2D* tex = nullptr; ID3D11ShaderResourceView* srv = nullptr; void* result = nullptr;
+    if (SUCCEEDED(g_dev->CreateTexture2D(&td, &sd, &tex)) && SUCCEEDED(g_dev->CreateShaderResourceView(tex, nullptr, &srv))) result = srv;
+    if (tex) tex->Release();
+    return result;
+}
+
 // Input reaches ImGui through a WH_GETMESSAGE hook instead of subclassing the window: the game re-installs
 // its own window procedure during start-up, and a subclass set before that ends up in an endless call loop.
 static HHOOK g_msgHook = nullptr;
