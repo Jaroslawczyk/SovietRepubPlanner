@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <cmath>
 #include <functional>
 #include "diag.h"
 
@@ -183,6 +184,8 @@ struct PlanInput {
     // network within reach; a node is overloaded above 90 % of its capacity. Values read from a running game.
     float utilPerPerson[4] = { 0, 0, 0.7f, 0.002f };  // heat-tank units / MW per resident (50-resident brick house: 35 and 0.1)
     float utilNodeCap[4] = { 0, 0, 1000, 2.5f };      // small heat exchanger 1000, substation 2.5 MW; 0 = the game sets no limit
+    bool  houseMirror = false;                      // housing variety: mirror every other house (by the seed)
+    float houseTilt = 0;                            // housing variety: turn houses by up to this many degrees (lot permitting)
     float stopCover = 0.8f;                         // village auto stops: straight cover radius = walkRadius * this
     float walkRadius = 400;                         // how tooFar residents walk to a stop
     float maxDiff = 3.0f;                           // allowed height difference under one building
@@ -198,7 +201,15 @@ struct Placed {
     signed char net = -1, role = 0;                 // utility building: network 0..3; role 0 = node serving houses, 1 = switch / transformer
     short grp = 0;                                  // node and its switch share a number
     bool stop = false;                              // a stop the street runs through
+    bool mirror = false;                            // the game's mirror flag (model z negated before turning)
+    float tilt = 0;                                 // extra turn beyond the quarter turns, radians (housing variety)
 };
+// A model point (or direction) of a placed building in plan axes, relative to its origin: mirror, quarter turns, tilt.
+inline V2 PlacedTurn(const Placed& b, float x, float z) {
+    if (b.mirror) z = -z;
+    float a = (b.rot & 3) * 1.5707963f + b.tilt, c = cosf(a), s = sinf(a);
+    return { x * c - z * s, x * s + z * c };
+}
 struct UtilSeg { int net; float u1, v1, u2, v2; float h1 = 0, h2 = 0; };   // h: height of the end above the ground (connection point)
 struct PathSeg { float u1, v1, u2, v2; };
 struct RoadSeg { float u1, v1, u2, v2, width; bool curve = false; };   // curve: built as an arc continuing the previous piece (rounded corner)

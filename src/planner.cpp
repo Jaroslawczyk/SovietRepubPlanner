@@ -43,6 +43,32 @@ static Item PowerRoom(Item it) { it.w += 28.0f; return it; }   // extra depth / 
 V2 Turn(int rot, float x, float z) {
     switch (rot & 3) { case 0: return { x, z }; case 1: return { -z, x }; case 2: return { -x, -z }; default: return { z, -x }; }
 }
+// Where a house's origin goes so that its footprint centre stays at (pb.u, pb.v), after the optional housing variety:
+// mirrored houses (the game's mirror flag negates the model z; a half turn brings an entrance on the z side back to the
+// same row side, so the house is flipped left-right) and a small extra turn, as much as the lot leaves room for.
+static void SetOrigin(Placed& pb, const PlanInput& in, size_t idx) {
+    const BuildingType& t = catalog::All()[pb.type];
+    if (t.category == "LIVING" && !pb.stop && (in.houseMirror || in.houseTilt > 0)) {
+        unsigned h = (in.seed + 1) * 2654435761u ^ (unsigned)(idx * 40503u + 17); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+        if (in.houseMirror && (h & 1)) {
+            pb.mirror = true;
+            const Conn* c = nullptr;
+            for (auto& k : t.conns) if (k.kind == 0) { c = &k; break; }
+            if (c && fabsf(c->dz) >= fabsf(c->dx)) pb.rot = (pb.rot + 2) & 3;
+        }
+        if (in.houseTilt > 0) {
+            float a = ((h >> 8) % 2001 / 1000.0f - 1.0f) * in.houseTilt / 57.29578f;
+            for (int k = 0; k < 8 && fabsf(a) > 0.002f; ++k) {     // the turned model must stay within its lot
+                float c = cosf(a), s2 = fabsf(sinf(a));
+                if ((pb.w * c + pb.d * s2) / 2 <= pb.w / 2 + 0.7f && (pb.w * s2 + pb.d * c) / 2 <= pb.d / 2 + 2.5f) break;
+                a *= 0.6f;
+            }
+            pb.tilt = fabsf(a) > 0.002f ? a : 0.0f;
+        }
+    }
+    V2 off = PlacedTurn(pb, t.cx, t.cz);
+    pb.ou = pb.u - off.u; pb.ov = pb.v - off.v;
+}
 // Quarter turns that make the entrance (the first footpath connection, else the first road one) face +v.
 int EntranceTurn(const BuildingType& b) {
     const Conn* c = nullptr;
@@ -605,8 +631,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             Placed pb{ it.type, u, cv, w0, d0, it.rotated };
             pb.rot = side > 0 ? (it.rot + 2) & 3 : it.rot;
             if (roadRot >= 0) { pb.rot = roadRot; pb.rotated = (roadRot & 1) != 0; }
-            V2 off = Turn(pb.rot, all[it.type].cx, all[it.type].cz);
-            pb.ou = u - off.u; pb.ov = cv - off.v;
+            SetOrigin(pb, in, r.buildings.size());
             pb.net = (signed char)net; pb.role = (signed char)role; pb.grp = (short)grp;
             r.buildings.push_back(pb);
             return true;
@@ -767,8 +792,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     break;
                 }
             }
-            V2 off = Turn(pb.rot, all[it.type].cx, all[it.type].cz);
-            pb.ou = cu - off.u; pb.ov = cv - off.v;
+            SetOrigin(pb, in, r.buildings.size());
             if (util) { pb.net = pending.front().net; pb.role = pending.front().role; pb.grp = pending.front().grp; }
             r.buildings.push_back(pb);
             rowL = std::min(rowL, cu - it.w / 2 + 4); rowR = std::max(rowR, cu + it.w / 2 - 4);
@@ -1013,8 +1037,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (busy(cu, cv, w, d) || heightRange(cu, cv, w, d) > in.maxDiff) return -F;
             Placed pb{ it0.type, cu, cv, w, d, (rot & 1) != 0 };
             pb.rot = rot;
-            V2 off = Turn(rot, bt.cx, bt.cz);
-            pb.ou = cu - off.u; pb.ov = cv - off.v;
+            SetOrigin(pb, in, r.buildings.size());
             pb.net = (signed char)net; pb.role = (signed char)role; pb.grp = (short)grp;
             r.buildings.push_back(pb);
             lastDepth = std::max(lastDepth, D);
@@ -1118,8 +1141,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                 break;
                             }
                         }
-                        V2 off = Turn(pb.rot, all[it.type].cx, all[it.type].cz);
-                        pb.ou = cu - off.u; pb.ov = cv - off.v;
+                        SetOrigin(pb, in, r.buildings.size());
                         r.buildings.push_back(pb); ++placedHere;
                         if (isSvc) svcHere.erase(svcHere.begin()); else ++hi;
                         u += it.w + gap;
@@ -1329,8 +1351,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     bool done = false;
                     for (auto& c : t.conns) {
                         if (c.kind != 0) continue;
-                        V2 o = Turn(b.rot, c.x, c.z); o.u += b.ou; o.v += b.ov;
-                        V2 n = Turn(b.rot, c.dx, c.dz); float nl = hypotf(n.u, n.v);
+                        V2 o = PlacedTurn(b, c.x, c.z); o.u += b.ou; o.v += b.ov;
+                        V2 n = PlacedTurn(b, c.dx, c.dz); float nl = hypotf(n.u, n.v);
                         if (nl < 0.01f) continue;
                         n.u /= nl; n.v /= nl;
                         float bestT = 1e9f, crossT = 0;
@@ -1372,7 +1394,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     if (c.kind != mode) continue;
                     has = true;
                     if (!gridOk || (mode == 1 && r.roads.empty()) || tried++ >= 4) continue;
-                    V2 o = Turn(b.rot, c.x, c.z), n = Turn(b.rot, c.dx, c.dz);
+                    V2 o = PlacedTurn(b, c.x, c.z), n = PlacedTurn(b, c.dx, c.dz);
                     float price = route({ b.ou + o.u, b.ov + o.v }, n, mode, b, line);
                     if (price >= 0 && (best < 0 || price < best)) { best = price; bestLine = line; }
                 }
@@ -1384,8 +1406,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     // clear of the other buildings and meets the street at least 10 m from a junction.
                     for (auto& c : t.conns) {
                         if (c.kind != 1 || best >= 0) continue;
-                        V2 o = Turn(b.rot, c.x, c.z); o.u += b.ou; o.v += b.ov;
-                        V2 n = Turn(b.rot, c.dx, c.dz); float nl = hypotf(n.u, n.v);
+                        V2 o = PlacedTurn(b, c.x, c.z); o.u += b.ou; o.v += b.ov;
+                        V2 n = PlacedTurn(b, c.dx, c.dz); float nl = hypotf(n.u, n.v);
                         if (nl < 0.01f) continue;
                         n.u /= nl; n.v /= nl;
                         float bestT = 1e9f;
@@ -1492,7 +1514,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     for (auto& c : t.conns) {
                         if (c.kind != 0) continue;
                         hasPed = true;
-                        V2 o = Turn(b.rot, c.x, c.z); o.u += b.ou; o.v += b.ov;
+                        V2 o = PlacedTurn(b, c.x, c.z); o.u += b.ou; o.v += b.ov;
                         for (size_t k = 0; k < segs.size() && !ok; ++k) if (root((int)k) == mainRoot && onSeg(segs[k], o.u, o.v, 2.5f)) ok = true;
                     }
                     if (!hasPed || ok || b.stop || b.net >= 0) { keep.push_back(b); continue; }
@@ -1549,7 +1571,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                             if (c.kind != cx->kind) continue;
                             bool taken = false; for (auto& u : used) if (u.first == X && u.second == &c) taken = true;
                             if (taken) continue;
-                            V2 o = Turn(X->rot, c.x, c.z), n = Turn(X->rot, c.dx, c.dz);
+                            V2 o = PlacedTurn(*X, c.x, c.z), n = PlacedTurn(*X, c.dx, c.dz);
                             float tu = Y->ou - (X->ou + o.u), tv = Y->ov - (X->ov + o.v), tl = hypotf(tu, tv), nl = hypotf(n.u, n.v);
                             if (tl < 0.01f || nl < 0.01f) continue;
                             float d = (n.u * tu + n.v * tv) / (nl * tl);
@@ -1563,8 +1585,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     // building (in-game log: the pole 7 m from a house was refused, the line broke there). So a wire takes
                     // the straight way only when it is clear of buildings, else the pipe route round them (below).
                 }
-                V2 p = Turn(A->rot, ca->x, ca->z), pn = Turn(A->rot, ca->dx, ca->dz);
-                V2 q = Turn(B->rot, cb->x, cb->z), qn = Turn(B->rot, cb->dx, cb->dz);
+                V2 p = PlacedTurn(*A, ca->x, ca->z), pn = PlacedTurn(*A, ca->dx, ca->dz);
+                V2 q = PlacedTurn(*B, cb->x, cb->z), qn = PlacedTurn(*B, cb->dx, cb->dz);
                 p.u += A->ou; p.v += A->ov; q.u += B->ou; q.v += B->ov;
                 // the search ends at the first free spot straight out of the target's connection
                 int qd = fabsf(qn.u) >= fabsf(qn.v) ? (qn.u > 0 ? 0 : 2) : (qn.v > 0 ? 1 : 3);
@@ -1601,7 +1623,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         const Conn* best = cur; float bd = -2;
                         for (auto& c : all[X->type].conns) {
                             if (c.kind != cur->kind) continue;
-                            V2 o = Turn(X->rot, c.x, c.z), nn = Turn(X->rot, c.dx, c.dz);
+                            V2 o = PlacedTurn(*X, c.x, c.z), nn = PlacedTurn(*X, c.dx, c.dz);
                             float tu = from.u - (X->ou + o.u), tv = from.v - (X->ov + o.v), tl = hypotf(tu, tv), nl = hypotf(nn.u, nn.v);
                             if (tl < 0.01f || nl < 0.01f) continue;
                             float d = (nn.u * tu + nn.v * tv) / (nl * tl);
@@ -1610,7 +1632,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         return best;
                     };
                     cb = face(B, cb, line[line.size() - 2]);   // the target port faces the last span; the start port is never re-picked (that gave several lines one port)
-                    V2 o = Turn(B->rot, cb->x, cb->z); line.back() = { B->ou + o.u, B->ov + o.v };
+                    V2 o = PlacedTurn(*B, cb->x, cb->z); line.back() = { B->ou + o.u, B->ov + o.v };
                 }
                 for (size_t k = 0; k + 1 < line.size(); ++k) {
                     float len = hypotf(line[k + 1].u - line[k].u, line[k + 1].v - line[k].v);
@@ -1631,11 +1653,11 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         };
                         if (!helps.empty()) {
                             for (auto* h : helps) if (const Conn* hc = port(*h, 10, 0)) {
-                                V2 hp = Turn(h->rot, hc->x, hc->z); hp.u += h->ou; hp.v += h->ov; float d;
+                                V2 hp = PlacedTurn(*h, hc->x, hc->z); hp.u += h->ou; hp.v += h->ov; float d;
                                 if (auto* e = nearest(11, hp, d)) { float l; feed(4, { e->u, e->v }, e->h, hp, hc->y, l); r.utilFeed[3] = std::max(r.utilFeed[3], l); }
                             }
                         } else for (auto* n : nodes) if (const Conn* nc = port(*n, 8, 0)) {
-                            V2 np = Turn(n->rot, nc->x, nc->z); np.u += n->ou; np.v += n->ov; float d;
+                            V2 np = PlacedTurn(*n, nc->x, nc->z); np.u += n->ou; np.v += n->ov; float d;
                             if (auto* e = nearest(9, np, d)) { float l; feed(3, { e->u, e->v }, e->h, np, nc->y, l); r.utilFeed[3] = std::max(r.utilFeed[3], l); }
                         }
                     }
@@ -1661,13 +1683,13 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     const Placed* head = nodes[0]; int hk = nodeKind, hn = 0;
                     for (auto* h : helps) if (h->grp == nodes[0]->grp) { head = h; hk = upKind; hn = upNth; }
                     if (const Conn* hc = port(*head, hk, hn)) {
-                        V2 hp = Turn(head->rot, hc->x, hc->z); hp.u += head->ou; hp.v += head->ov;
+                        V2 hp = PlacedTurn(*head, hc->x, hc->z); hp.u += head->ou; hp.v += head->ov;
                         const int want = k == 0 ? 3 : k == 1 ? 4 : 6;
                         const PlanInput::ExtPort* best = nullptr; float bd = 1500;
                         PlanInput::ExtPort own{};
                         if (k == 2) for (auto& b : r.buildings) if (all[b.type].id == "heating_plant_small")      // the plan's own boiler house
                             for (auto& c : all[b.type].conns) if (c.kind == 6 || c.kind == 7) {
-                                V2 o = Turn(b.rot, c.x, c.z); own = { c.kind, b.ou + o.u, b.ov + o.v, c.y }; best = &own; bd = hypotf(own.u - hp.u, own.v - hp.v); break;
+                                V2 o = PlacedTurn(b, c.x, c.z); own = { c.kind, b.ou + o.u, b.ov + o.v, c.y }; best = &own; bd = hypotf(own.u - hp.u, own.v - hp.v); break;
                             }
                         if (!best) for (auto& e : in.extPorts) if ((e.kind == want || (k == 2 && e.kind == 7)) && hypotf(e.u - hp.u, e.v - hp.v) < bd) { bd = hypotf(e.u - hp.u, e.v - hp.v); best = &e; }
                         if (best) { float l; feed(k, { best->u, best->v }, best->h, hp, hc->y, l); r.utilLen[k] += l; r.utilFeed[k] = l; }

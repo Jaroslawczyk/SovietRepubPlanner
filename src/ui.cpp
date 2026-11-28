@@ -93,8 +93,20 @@ bool  g_autoHouse = true;          // the house ticked by default; the first man
 bool  g_fillAll = false;   // no empty corners: houses until nothing fits
 unsigned g_houseSeed = 0;  // H-<n>: 0 = the plain order, any other number shuffles which house stands where
 char  g_houseSeedText[32] = "";
-void HouseSeedCompose() { snprintf(g_houseSeedText, sizeof(g_houseSeedText), "H-%u", g_houseSeed); }
-bool HouseSeedParse(const char* s) { unsigned n; if (sscanf(s, " H-%u", &n) != 1) return false; g_houseSeed = n; return true; }
+bool  g_houseMirror = false;        // mirror every other house (chosen by the seed)
+int   g_houseTilt = 0;              // turn houses by up to this many degrees
+// H-<n>, or H-<n>-<mirror 0/1>-<tilt deg> when the variety options are on
+void HouseSeedCompose() {
+    if (!g_houseMirror && !g_houseTilt) snprintf(g_houseSeedText, sizeof(g_houseSeedText), "H-%u", g_houseSeed);
+    else snprintf(g_houseSeedText, sizeof(g_houseSeedText), "H-%u-%d-%d", g_houseSeed, g_houseMirror ? 1 : 0, g_houseTilt);
+}
+bool HouseSeedParse(const char* s) {
+    unsigned n; int m = 0, t = 0;
+    int k = sscanf(s, " H-%u-%d-%d", &n, &m, &t);
+    if (k < 1) return false;
+    g_houseSeed = n; g_houseMirror = k >= 3 && m != 0; g_houseTilt = k >= 3 ? std::clamp(t, 0, 5) : 0;
+    return true;
+}
 // A copyable seed (user, 2026-11-28: "each park its own seed, to copy it; the same for housing"): the text field
 // (Enter applies), copy, paste and "another variant". Returns true when the seed changed.
 bool SeedRow(const char* id, char* buf, int n, void (*compose)(), bool (*parse)(const char*), unsigned& num) {
@@ -388,7 +400,7 @@ void Regenerate() {
     in.gap = 10.0f - g_density * 0.095f;             // density 0 -> 10 m, 100 -> 0.5 m between building zones
     in.band = 8.0f - g_density * 0.035f;             // and 8 -> 4.5 m for the footpath strip between rows
     in.fillAll = g_fillAll;
-    in.seed = g_houseSeed;
+    in.seed = g_houseSeed; in.houseMirror = g_houseMirror; in.houseTilt = (float)g_houseTilt;
     if (g_autoHouse) AutoHouses(a, in);      // nothing picked by the player: the mod picks what fits the area and the population
     else for (size_t i = 0; i < g_houseSel.size(); ++i) if (g_houseSel[i]) { in.houseTypes.push_back((int)i); in.houseWeights.push_back((float)g_houseShare[i]); }
     in.services = &g_services;
@@ -495,7 +507,7 @@ void Regenerate() {
                     float c = cosf(w.yaw), sn = sinf(w.yaw);
                     for (auto& cn : t.conns) {
                         if (cn.kind < 2) continue;
-                        V2 pl = Turn2(b.rot, cn.x, cn.z);
+                        V2 pl = PlacedTurn(b, cn.x, cn.z);
                         V3 want = LocalToWorld(a, b.ou + pl.u, b.ov + pl.v, 0);
                         V3 f1{ w.pos.x + cn.x * c + cn.z * sn, 0, w.pos.z - cn.x * sn + cn.z * c };
                         V3 f2{ w.pos.x + cn.x * c - cn.z * sn, 0, w.pos.z + cn.x * sn + cn.z * c };
@@ -1340,6 +1352,11 @@ void TabArea() {
     ImGui::SetItemTooltip(T("Улица вдоль всей границы участка (режим «деревня»); улицы внутри примыкают к ней."));
     if (ImGui::Checkbox(T("застроить весь участок"), &g_fillAll)) g_dirty = true;
     ImGui::SetItemTooltip(T("Дома ставятся, пока помещаются, без оглядки на число жителей выше."));
+    if (ImGui::Checkbox(T("зеркалить часть домов"), &g_houseMirror)) { HouseSeedCompose(); g_dirty = true; }
+    ImGui::SetItemTooltip("%s", T("Примерно каждый второй дом (выбор по сиду) ставится зеркально — вход остаётся к дорожке, улица выглядит разнообразнее."));
+    ImGui::SetNextItemWidth(160);
+    if (ImGui::SliderInt(T("доворот домов, °"), &g_houseTilt, 0, 5)) { HouseSeedCompose(); g_dirty = true; }
+    ImGui::SetItemTooltip("%s", T("Каждый дом поворачивается на случайный угол до заданного (по сиду), насколько позволяет его участок. 0 — ровные ряды."));
     ImGui::TextUnformatted(T("сид застройки")); ImGui::SameLine();
     if (SeedRow("house", g_houseSeedText, sizeof(g_houseSeedText), HouseSeedCompose, HouseSeedParse, g_houseSeed)) g_dirty = true;
     ImGui::SetItemTooltip("%s", T("H-0 — обычный порядок. Другой номер перемешивает, какой дом и какая служба где стоит (при нескольких типах домов)."));
@@ -1611,7 +1628,7 @@ std::vector<std::pair<PathSeg, int>> Noded(const std::vector<PathSeg>& in) {
 eng::InstantJob InstantBuilding(const Placed& b) {
     eng::InstantJob j; j.kind = 0; j.type = catalog::All()[b.type].id;
     j.a = LocalToWorld(g_area, b.ou, b.ov, 0);
-    j.rot = g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2);
+    j.rot = g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2 + b.tilt); j.mirror = b.mirror;
     return j;
 }
 std::vector<eng::InstantJob> g_crossPending;     // footpath crossings waiting for their streets to be finished (CrossTick)
@@ -1940,7 +1957,7 @@ void CheckGaps(const InstantRun& r) {
         for (size_t k = 0; k < segs.size(); ++k) if (mainRoot < 0 || cnt[root((int)k)] > cnt[mainRoot]) mainRoot = root((int)k);
     }
     const auto& all = catalog::All();
-    int checked = 0;
+    int checked = 0, checkedMir = 0;
     for (auto& b : g_plan.buildings) {
         if (b.stop) continue;
         if (!(eng::Occupied(LocalToWorld(g_area, b.u, b.v, 0).x, LocalToWorld(g_area, b.u, b.v, 0).z) & 1)) continue;   // the building is not there
@@ -1949,14 +1966,14 @@ void CheckGaps(const InstantRun& r) {
         for (auto& c : all[b.type].conns) {
             if (c.kind != 0) continue;
             float cs[4][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };     // quarter turns, as the planner turns models
-            float cu = c.x * cs[b.rot & 3][0] - c.z * cs[b.rot & 3][1], cv = c.x * cs[b.rot & 3][1] + c.z * cs[b.rot & 3][0];
+            V2 pt = PlacedTurn(b, c.x, c.z); float cu = pt.u, cv = pt.v;
             V3 w = LocalToWorld(g_area, b.ou + cu, b.ov + cv, 0);
             if (!has) first = w;
             has = true;
             for (size_t k = 0; k < segs.size() && !ok; ++k) if (root((int)k) == mainRoot && onSeg(segs[k], w.x, w.z, 3.0f)) ok = true;
         }
         if (!has) continue;
-        ++checked;
+        ++checked; if (b.mirror) ++checkedMir;
         if (!ok) {
             g_gapPts.push_back(first);
             // why: the nearest built piece, whether it belongs to the street's net, how far its ends are from a street
@@ -1965,12 +1982,12 @@ void CheckGaps(const InstantRun& r) {
             float endRoad = 1e9f;
             if (bk >= 0) for (size_t k = 0; k < segs.size(); ++k) if (segs[k].road) for (float d = 0.5f; d < 40; d += 0.5f)
                 if (onSeg(segs[k], segs[bk].a.x, segs[bk].a.z, d) || onSeg(segs[k], segs[bk].b.x, segs[bk].b.z, d)) { endRoad = std::min(endRoad, d); break; }
-            Log("gap: no entrance of '%s' at %.1f %.1f is joined to the street; nearest piece %.1f m (%s, in street net %d), its ends %.1f m from a street centre line",
-                all[b.type].id.c_str(), first.x, first.z, best, bk < 0 ? "-" : segs[bk].road ? "street" : "footpath", bk >= 0 && root(bk) == mainRoot, endRoad);
+            Log("gap: no entrance of '%s' at %.1f %.1f is joined to the street; nearest piece %.1f m (%s, in street net %d), its ends %.1f m from a street centre line%s",
+                all[b.type].id.c_str(), first.x, first.z, best, bk < 0 ? "-" : segs[bk].road ? "street" : "footpath", bk >= 0 && root(bk) == mainRoot, endRoad, b.mirror ? " (mirrored)" : "");
             diag::Count("gap.nearest_piece_in_net", bk >= 0 && root(bk) == mainRoot);
         }
     }
-    Log("gap check: %d entrances checked, %d not joined, %d built pieces", checked, (int)g_gapPts.size(), (int)segs.size());
+    Log("gap check: %d entrances checked (%d mirrored), %d not joined, %d built pieces", checked, checkedMir, (int)g_gapPts.size(), (int)segs.size());
     {   // debug: how the built net falls apart
         std::map<int, int> sz, roads;
         for (size_t k = 0; k < segs.size(); ++k) { ++sz[root((int)k)]; if (segs[k].road) ++roads[root((int)k)]; }
@@ -2450,7 +2467,7 @@ void Footer() {
                 V3 w = LocalToWorld(g_area, b.u, b.v, 0);
                 if (eng::Occupied(w.x, w.z) & 1) continue;              // already built
                 pos.push_back(LocalToWorld(g_area, b.ou, b.ov, 0));     // the game's cursor holds the model origin
-                rot.push_back(g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2));
+                rot.push_back(g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2 + b.tilt));
             }
         };
         auto start = [&](int type) {
@@ -2688,7 +2705,7 @@ void SelfTest() {
         for (size_t i = 0; i < g_plan.buildings.size() && pos.size() < 3; i += 4) {
             const Placed& b = g_plan.buildings[i];
             pos.push_back(LocalToWorld(g_area, b.ou, b.ov, 0));
-            rot.push_back(g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2));
+            rot.push_back(g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2 + b.tilt));
         }
         Log("autobuild test: cursor active %d, type '%s', %d targets", (int)eng::CursorActive(), eng::CursorTypeName().c_str(), (int)pos.size());
         if (!pos.empty()) { ImVec2 d = ImGui::GetIO().DisplaySize; eng::StartAutoBuild(pos, rot, d.x, d.y); }
@@ -2742,6 +2759,8 @@ void SelfTest() {
     }
     g_population = stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
     { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.walk").c_str(), L"r"); if (f) { fscanf(f, "%f", &g_walk); fclose(f); Log("selftest: walk radius %.0f m", g_walk); } }
+    { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.houseseed").c_str(), L"r"); char sb[32] = {};
+      if (f) { fscanf(f, "%31s", sb); fclose(f); if (HouseSeedParse(sb)) { HouseSeedCompose(); Log("selftest: house seed %s", g_houseSeedText); } } }
     g_crossRoad = stMode == 3;
     {   // test district: only a building that is unlocked from the start, no services
         const auto& all = catalog::All();
