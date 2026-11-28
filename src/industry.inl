@@ -225,7 +225,7 @@ void GenIndustry() {
             }
         }
     };
-    for (size_t b = 0; b < bandRoadV.size(); ++b) addCut(true, bandRoadV[b], crossU, std::min(bandEndU[b] + 25, uLimitOf[b]), cutsAt[b]);   // 25 m past the last building: the access street starts clear of the construction sites
+    for (size_t b = 0; b < bandRoadV.size(); ++b) addCut(true, bandRoadV[b], crossU, suppliers.empty() ? std::min(bandEndU[b] + 25, uLimitOf[b]) : uLimitOf[b] - 4, cutsAt[b]);   // with conveyor suppliers: the whole free length, so they reach a street   // 25 m past the last building: the access street starts clear of the construction sites
     if (bandRoadV.size() > 1) {
         if (corridorClear(false, crossU, bandRoadV.front(), bandRoadV.back())) addCut(false, crossU, bandRoadV.front(), bandRoadV.back(), bandRoadV);
         else Log("industry zone: the cross street would cross a game line - the bands stay apart");
@@ -395,6 +395,78 @@ void GenIndustry() {
         }
         return best;
     };
+    // Best-first search for a belt route with up to 3 engines (user, 2026-11-28: "suppliers at the side and behind, the
+    // belt along the wall through 2-3 engines"). A state is an output port (position, axis, height); a step puts an engine
+    // whose top input faces that port (within 30 deg of the port's axis, a climb of at most 0.6) and goes on from one of
+    // its three ground outputs; the goal is an output that reaches the input port directly (35 deg at both ports). The
+    // cheapest-first queue is ordered by belt so far + distance left; at most 260 states are opened per search.
+    struct RNode { Port out; float g; int parent; IndZone::Engine e; V2 in; float inH; int depth; };
+    auto routeSearch = [&](const Port& Pp, const Port& Cp, int skipC, V2 extraC, float extraW, float extraD) {
+        Chain best;
+        if (engType < 0) return best;
+        const BuildingType& et = all[engType];
+        const Conn* ci = nullptr; std::vector<const Conn*> cos;
+        for (auto& c : et.conns) { if (c.kind == 12 && !ci) ci = &c; if (c.kind == 13) cos.push_back(&c); }
+        if (!ci) return best;
+        std::vector<RNode> nodes; nodes.push_back({ Pp, 0, -1, {}, {}, 0, 0 });
+        auto h = [&](const Port& o) { return hypotf(Cp.first.u - o.first.u, Cp.first.v - o.first.v); };
+        std::vector<std::pair<float, int>> open{ { h(Pp), 0 } };
+        auto pathEngines = [&](int n) { std::vector<V2> v; for (int k = n; k >= 0 && nodes[k].parent >= 0; k = nodes[k].parent) v.push_back(nodes[k].e.o); return v; };
+        auto nearAny = [](const std::vector<V2>& v, V2 p, float r) { for (auto& q : v) if (hypotf(q.u - p.u, q.v - p.v) < r) return true; return false; };
+        auto segAvoids = [&](V2 a, V2 b, const std::vector<V2>& avoid) {
+            float L = hypotf(b.u - a.u, b.v - a.v);
+            for (float t = 6; t < L - 6; t += 3) { V2 p{ a.u + (b.u - a.u) * t / L, a.v + (b.v - a.v) * t / L }; if (nearAny(avoid, p, 8)) return false; }
+            return true;
+        };
+        int opened = 0;
+        while (!open.empty() && opened < 260) {
+            auto itMin = std::min_element(open.begin(), open.end());
+            int n = itMin->second; open.erase(itMin); ++opened;
+            const RNode node = nodes[n];
+            if (node.g + h(node.out) >= best.len) continue;
+            auto avoid = pathEngines(n);
+            // direct to the input?
+            if (n != 0 || true) {
+                V2 v{ Cp.first.u - node.out.first.u, Cp.first.v - node.out.first.v }; float L = hypotf(v.u, v.v);
+                if (L >= 10 && L <= 130 && ang(v, node.out.axis) <= 35 && ang(V2{ -v.u, -v.v }, Cp.axis) <= 35 && n != 0 &&
+                    clearSeg(node.out.first, Cp.first, -1, skipC, extraC, skipC < 0 ? 0 : extraW, extraD) && segAvoids(node.out.first, Cp.first, avoid)) {
+                    float tot = node.g + L;
+                    if (tot < best.len) {
+                        best = Chain(); best.len = tot;
+                        std::vector<int> path; for (int k = n; k >= 0; k = nodes[k].parent) path.push_back(k);
+                        std::reverse(path.begin(), path.end());
+                        for (size_t q = 1; q < path.size(); ++q) {
+                            const RNode& pr = nodes[path[q - 1]]; const RNode& cu = nodes[path[q]];
+                            best.engines.push_back(cu.e);
+                            best.belts.push_back({ pr.out.first, cu.in, pr.out.second, cu.inH, "" });
+                        }
+                        best.belts.push_back({ node.out.first, Cp.first, node.out.second, Cp.second, "" });
+                    }
+                }
+            }
+            if (node.depth >= 3) continue;
+            float baseA = atan2f(node.out.axis.v, node.out.axis.u), minL = std::max(12.0f, (ci->y - node.out.second) / 0.6f);
+            for (float da = -30; da <= 30.01f; da += 15) for (float L = minL; L <= minL + 30; L += 15) {
+                float a2 = baseA + da / 57.3f; V2 d{ cosf(a2), sinf(a2) };
+                V2 Ein{ node.out.first.u + d.u * L, node.out.first.v + d.v * L };
+                float phi = atan2f(-d.u, d.v);
+                V2 O{ Ein.u - (ci->x * cosf(phi) - ci->z * sinf(phi)), Ein.v - (ci->x * sinf(phi) + ci->z * cosf(phi)) };
+                if (nearAny(avoid, O, 16)) continue;
+                if (!boxFree(O.u, O.v, 12, 12, 10, -1)) continue;   // a building's site is wider than its box (code 4 at 4 m)
+                if (extraW > 0 && fabsf(O.u - extraC.u) < extraW / 2 + 10 && fabsf(O.v - extraC.v) < extraD / 2 + 10) continue;
+                if (!clearSeg(node.out.first, Ein, -1, -1, extraC, n == 0 ? 0 : extraW, extraD) || !segAvoids(node.out.first, Ein, avoid)) continue;
+                for (const Conn* co : cos) {
+                    V2 oAx{ co->dx * cosf(phi) - co->dz * sinf(phi), co->dx * sinf(phi) + co->dz * cosf(phi) };
+                    float al = std::max(1e-3f, hypotf(oAx.u, oAx.v));
+                    Port o{ { O.u + co->x * cosf(phi) - co->z * sinf(phi), O.v + co->x * sinf(phi) + co->z * cosf(phi) }, co->y, { oAx.u / al, oAx.v / al } };
+                    nodes.push_back({ o, node.g + L, n, { engType, O, phi }, Ein, ci->y, node.depth + 1 });
+                    open.push_back({ node.g + L + h(o) + 20, (int)nodes.size() - 1 });
+                }
+            }
+        }
+        return best;
+    };
+
     std::vector<std::vector<char>> usedIn;                      // per item: its conveyor input ports taken
     auto syncUsed = [&]() { while (usedIn.size() < z.items.size()) usedIn.push_back(std::vector<char>(portsOf(z.items[usedIn.size()].type, 0, 0, 0, 12).size(), 0)); };
     int clusterPlaced = 0, clusterMiss = 0;
@@ -415,7 +487,10 @@ void GenIndustry() {
     for (int st : pending) order.push_back(st);
     for (int st : order) {
         syncUsed();
-        float bestCost = 1e9f; IndItem bestIt{}; EngFit bestFit; int bestCons = -1, bestIn = -1; Port bestOut{};
+        // spots all round every consumer of its product (side and behind too), cheap checks first, then the route search
+        // on the nearest 30 of them; the cheapest route (belt + half the driveway) wins
+        struct Cand { float d; IndItem it; int cons, in; float roadD; };
+        std::vector<Cand> cands;
         for (size_t ci2 = 0; ci2 < z.items.size(); ++ci2) {
             const IndItem& cons = z.items[ci2];
             bool takes = false; for (auto& pr : all[st].prod) for (auto& cs : all[cons.type].cons) if (pr.first == cs.first) takes = true;
@@ -424,89 +499,48 @@ void GenIndustry() {
             for (size_t k = 0; k < ins.size(); ++k) {
                 if (usedIn[ci2][k]) continue;
                 const Port& C = ins[k];
-                // spots in front of this input, where the belt can come from
-                for (float r = 30; r <= 200; r += 10) for (float da = -80; da <= 80.01f; da += 10) {
-                    float a = atan2f(C.axis.v, C.axis.u) + da / 57.3f;
-                    V2 c0{ C.first.u + cosf(a) * r, C.first.v + sinf(a) * r };
+                for (float r = 40; r <= 230; r += 15) for (float an = 0; an < 360; an += 20) {
+                    V2 cu{ C.first.u + cosf(an / 57.3f) * r, C.first.v + sinf(an / 57.3f) * r };
                     for (int rot = 0; rot < 4; ++rot) {
                         float w = (rot & 1) ? all[st].sz : all[st].sx, d = (rot & 1) ? all[st].sx : all[st].sz;
                         V2 off = ParkTurn(rot, all[st].cx, all[st].cz);
-                        V2 cu{ c0.u, c0.v };
                         if (!boxFree(cu.u, cu.v, w, d, 6, -1)) continue;
-                        // road reach: the supplier's road connection within 50 m of a zone street
                         float roadD = 1e9f;
                         for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, cu.u - off.u + o.u, cu.v - off.v + o.v)); }
-                        if (roadD > 70) continue;                   // the road check reaches 70 m with a straight driveway
-                        if (!driveOk(st, rot, cu.u - off.u, cu.v - off.v)) continue;
-                        auto outs = portsOf(st, rot, cu.u - off.u, cu.v - off.v, 13);
-                        for (auto& Pp : outs) {
-                            if (ang(V2{ C.first.u - Pp.first.u, C.first.v - Pp.first.v }, Pp.axis) > 100) continue;   // faces away: no use
-                            EngFit f = findEngine(Pp, C, -1, (int)ci2, cu, w, d);
-                            if (f.len > 1e8f) continue;
-                            float cost = f.len + roadD * 0.5f;
-                            if (cost < bestCost) { bestCost = cost; bestIt = { st, cu.u, cu.v, w, d, rot, cu.u - off.u, cu.v - off.v, cu.u, cu.v, 0 }; bestFit = f; bestCons = (int)ci2; bestIn = (int)k; bestOut = Pp; }
-                        }
+                        if (roadD > 70 || !driveOk(st, rot, cu.u - off.u, cu.v - off.v)) continue;
+                        cands.push_back({ hypotf(cu.u - C.first.u, cu.v - C.first.v) + roadD * 0.5f, { st, cu.u, cu.v, w, d, rot, cu.u - off.u, cu.v - off.v, cu.u, cu.v, 0 }, (int)ci2, (int)k, roadD });
                     }
                 }
             }
         }
-        Chain chain2;
-        if (bestCons < 0) {                                     // no single engine works anywhere: two engines (the belt turns)
-            for (size_t ci2 = 0; ci2 < z.items.size() && chain2.len > 1e8f; ++ci2) {
-                const IndItem& cons = z.items[ci2];
-                bool takes = false; for (auto& pr : all[st].prod) for (auto& cs : all[cons.type].cons) if (pr.first == cs.first) takes = true;
-                if (!takes) continue;
-                auto ins = portsOf(cons.type, cons.rot, cons.ou, cons.ov, 12);
-                for (size_t k = 0; k < ins.size() && chain2.len > 1e8f; ++k) {
-                    if (usedIn[ci2][k]) continue;
-                    const Port& C = ins[k];
-                    for (float r = 40; r <= 220 && chain2.len > 1e8f; r += 20) for (float da = -120; da <= 120.01f && chain2.len > 1e8f; da += 20) {
-                        float a2 = atan2f(C.axis.v, C.axis.u) + da / 57.3f;
-                        V2 cu{ C.first.u + cosf(a2) * r, C.first.v + sinf(a2) * r };
-                        for (int rot = 0; rot < 4 && chain2.len > 1e8f; ++rot) {
-                            float w = (rot & 1) ? all[st].sz : all[st].sx, d = (rot & 1) ? all[st].sx : all[st].sz;
-                            V2 off = ParkTurn(rot, all[st].cx, all[st].cz);
-                            if (!boxFree(cu.u, cu.v, w, d, 6, -1)) continue;
-                            float roadD = 1e9f;
-                            for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, cu.u - off.u + o.u, cu.v - off.v + o.v)); }
-                            if (roadD > 70) continue;
-                            if (!driveOk(st, rot, cu.u - off.u, cu.v - off.v)) continue;
-                            for (auto& Pp : portsOf(st, rot, cu.u - off.u, cu.v - off.v, 13)) {
-                                Chain c = findChain2(Pp, C, (int)ci2, cu, w, d);
-                                if (c.len > 1e8f) continue;
-                                chain2 = c; bestIt = { st, cu.u, cu.v, w, d, rot, cu.u - off.u, cu.v - off.v, cu.u, cu.v, 0 }; bestCons = (int)ci2; bestIn = (int)k;
-                                break;
-                            }
-                        }
-                    }
-                }
+        std::sort(cands.begin(), cands.end(), [](const Cand& x, const Cand& y) { return x.d < y.d; });
+        float bestCost = 1e9f; Chain bestCh; int bc = -1; int evaluated = 0, sinceFound = 0;
+        const DWORD t0 = GetTickCount();
+        for (auto& c : cands) {
+            if (evaluated >= 60 || (bc >= 0 && sinceFound >= 8) || GetTickCount() - t0 > 2500) break;
+            ++evaluated; if (bc >= 0) ++sinceFound;
+            const IndItem& cons = z.items[c.cons];
+            auto ins = portsOf(cons.type, cons.rot, cons.ou, cons.ov, 12);
+            for (auto& Pp : portsOf(st, c.it.rot, c.it.ou, c.it.ov, 13)) {
+                Chain ch = routeSearch(Pp, ins[c.in], c.cons, V2{ c.it.u, c.it.v }, c.it.w, c.it.d);
+                if (ch.len > 1e8f) continue;
+                float cost = ch.len + c.roadD * 0.5f + ch.engines.size() * 15.0f;
+                if (cost < bestCost) { bestCost = cost; bestCh = ch; bc = (int)(&c - &cands[0]); }
             }
         }
-        if (bestCons < 0) { ++clusterMiss; Log("industry zone: '%s' - no spot round a consumer where a conveyor with one or two engines works", all[st].id.c_str()); continue; }
-        if (chain2.len < 1e8f) {
-            float rv = bestIt.v, bd = 1e9f; for (float v : bandRoadV) if (fabsf(v - bestIt.v) < bd) { bd = fabsf(v - bestIt.v); rv = v; }
-            bestIt.rv = rv;
-            z.items.push_back(bestIt); syncUsed(); addDrive(bestIt);
-            usedIn[bestCons][bestIn] = 1;
-            for (auto& e : chain2.engines) z.engines.push_back(e);
-            for (auto& b : chain2.belts) z.convs.push_back(b);
-            ++clusterPlaced;
-            V3 wp = LocalToWorld(a, bestIt.ou, bestIt.ov, 0);
-            Log("industry zone: '%s' placed by '%s' at %.0f %.0f rot %d, %.0f m of belt via TWO engines", all[st].id.c_str(), all[z.items[bestCons].type].id.c_str(), wp.x, wp.z, bestIt.rot, chain2.len);
-            continue;
-        }
-        // its street (for the footpath): the nearest band street
-        float rv = bestIt.v, bd = 1e9f; for (float v : bandRoadV) if (fabsf(v - bestIt.v) < bd) { bd = fabsf(v - bestIt.v); rv = v; }
-        bestIt.rv = rv;
-        z.items.push_back(bestIt); syncUsed(); addDrive(bestIt);
-        usedIn[bestCons][bestIn] = 1;
-        z.engines.push_back(bestFit.e);
-        z.convs.push_back({ bestOut.first, bestFit.in, bestOut.second, bestFit.inH, all[st].prod.empty() ? "" : all[st].prod[0].first });
-        auto ins = portsOf(z.items[bestCons].type, z.items[bestCons].rot, z.items[bestCons].ou, z.items[bestCons].ov, 12);
-        z.convs.push_back({ bestFit.out, ins[bestIn].first, bestFit.outH, ins[bestIn].second, "" });
+        if (bc < 0) { ++clusterMiss; Log("industry zone: '%s' - no route with up to 3 engines from %d spots tried (%d candidates, %lu ms)", all[st].id.c_str(), evaluated, (int)cands.size(), GetTickCount() - t0); continue; }
+        Cand& c = cands[bc];
+        IndItem it = c.it;
+        float rv = it.v, bd = 1e9f; for (float v : bandRoadV) if (fabsf(v - it.v) < bd) { bd = fabsf(v - it.v); rv = v; }
+        it.rv = rv;
+        z.items.push_back(it); syncUsed(); addDrive(it);
+        usedIn[c.cons][c.in] = 1;
+        for (auto& e : bestCh.engines) z.engines.push_back(e);
+        for (auto& b : bestCh.belts) z.convs.push_back(b);
         ++clusterPlaced;
-        V3 wp = LocalToWorld(a, bestIt.ou, bestIt.ov, 0);
-        Log("industry zone: '%s' placed by '%s' at %.0f %.0f rot %d, %.0f m of belt via an engine", all[st].id.c_str(), all[z.items[bestCons].type].id.c_str(), wp.x, wp.z, bestIt.rot, bestFit.len);
+        V3 wp = LocalToWorld(a, it.ou, it.ov, 0);
+        Log("industry zone: '%s' placed by '%s' at %.0f %.0f rot %d, %.0f m of belt via %d engine(s) (%d spots tried, %lu ms)", all[st].id.c_str(), all[z.items[c.cons].type].id.c_str(),
+            wp.x, wp.z, it.rot, bestCh.len, (int)bestCh.engines.size(), evaluated, GetTickCount() - t0);
     }
     z.convMiss = clusterMiss;
     z.wanted += 0;
