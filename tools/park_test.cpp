@@ -57,6 +57,8 @@ bool Proj(const V3&, ImVec2&) { return false; }
 void DrawPolyline(ImDrawList*, const std::vector<V3>&, ImU32, float) {}
 bool ViewCentre(V3& out) { out = { 0, 0, 0 }; return false; }
 void FinishBrush() {}
+void* Icon(const std::string&) { return nullptr; }
+void ButtonGameIcon(ImDrawList*, ImVec2, float, const char*, bool, ImU32) {}
 bool SeedRow(const char*, char*, int, void (*)(), bool (*)(const char*), unsigned&) { return false; }
 #include "../build/noded.inl"
 #include "../src/parks.inl"
@@ -64,6 +66,14 @@ bool SeedRow(const char*, char*, int, void (*)(), bool (*)(const char*), unsigne
 
 int main(int argc, char** argv) {
     catalog::Load();
+    if (getenv("RAILDUMP")) {                  // buildings with rail connections: category and the connection points
+        for (auto& b : catalog::All()) if (!b.railConns.empty()) {
+            printf("%s [%s]:", b.id.c_str(), b.category.c_str());
+            for (auto& c : b.railConns) printf(" (%.1f %.1f)", c.x, c.z);
+            printf("\n");
+        }
+        return 0;
+    }
     for (auto id : { "co_ferris_wheel", "fountain1", "fountain2", "fountain3", "monument_statue_big", "monument_star", "playground_football", "playground_tenis", "warehouse_open", "storage_rumble_small", "garage_small" }) {
         int t = ParkType(id); if (t >= 0) printf("size %s %.0f x %.0f\n", id, catalog::All()[t].sx, catalog::All()[t].sz);
     }
