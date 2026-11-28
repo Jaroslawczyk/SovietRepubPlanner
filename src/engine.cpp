@@ -1858,6 +1858,8 @@ static void NetReport(V3 c, float r) {
         }
     }
     int dead[2] = {};
+    // a footpath end on a road node is the footpath joined to the street, not a dead end
+    for (auto& nd : nodes) if (nd.net == 1 && nd.deg == 1) for (auto& rn : nodes) if (rn.net == 0 && hypotf(rn.pos.x - nd.pos.x, rn.pos.z - nd.pos.z) < 1.0f) { nd.bld = true; break; }
     for (auto& nd : nodes) if (nd.deg == 1 && !nd.bld) { ++dead[nd.net]; fprintf(f, "DEAD END %s at %.1f %.1f\n", nd.net ? "footpath" : "road", nd.pos.x, nd.pos.z); }
     for (auto& nd : nodes) if (nd.deg >= 3) fprintf(f, "JUNCTION %s at %.1f %.1f, %d pieces\n", nd.net ? "footpath" : "road", nd.pos.x, nd.pos.z, nd.deg);
     fprintf(f, "SUMMARY buildings %d, road conns %d (%d not joined), pedestrian conns %d (%d not joined), road dead ends %d, footpath dead ends %d\n",

@@ -158,6 +158,7 @@ struct PlanInput {
     float linkEndOff = 2.0f;                        // village link end: metres beyond the planned road edge
     bool  straightLinks = true;
     bool  crossLinks = true;                        // village: each entrance link also crosses its street - the only way the game joins a footpath to a road (finished roads only; the build retries these later)                     // village: entrance footpaths as one straight piece to the street
+    bool  axisLinks = true;                         // village: entrance links end on the street axis (joined there), no crossing
     bool  pairCrossings = false;                    // village: opposite crossings share one (DistrictPlanner.paircross; off: half the crossings are refused and a pair then loses both houses)
     bool  ringRoad = false;
     bool  boiler = false;
@@ -229,6 +230,7 @@ struct PlanResult {
     std::vector<V2>      pedPts, roadPts;           // connection points that got a footpath / a driveway
     int noPath = 0, noRoad = 0;
     std::vector<V2> mirrorNoPath;                   // mirrored houses the plan found no footpath to
+    int axisLinks = 0;                              // entrance links ending on a street axis
     int walkUnjoined = 0;                           // houses with no planned way to any stop (distance estimated straight)
     int cutOff = 0, cutOffPaths = 0;                // buildings / footpaths dropped: not joined to the street net                     // buildings left without a footpath / without a needed road
     int capacity = 0, houses = 0, services = 0, unplaced = 0, farHouses = 0, steepSkipped = 0, jobs = 0, busySkipped = 0;

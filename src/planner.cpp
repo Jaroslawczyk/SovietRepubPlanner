@@ -1404,6 +1404,40 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                     if (hypotf(rd.u1 + du * t - cu, rd.v1 + dv * t - cv) < 4 + rd.width / 2) nearJunction = true;   // 12 + w/2 tried 2026-11-28: unjoined entrances 12 -> 26 in game
                                 }
                             }
+                            // v0.96: the link runs on to the street's axis and ends there - the game cuts the finished street
+                            // at that point and joins the footpath (the gap repair always did this; in-game 2026-11-28 the
+                            // crossings left ~75 dead ends past the far kerb and the game refused half of them). Not within
+                            // 12 m of a street piece end / junction or of a stop.
+                            if (in.axisLinks) {
+                              const float tt = (bestT + crossT) / 2;
+                              // the point straight ahead first, then shifted along the street up to 7 m either way (a house
+                              // next to a junction: a slanted link instead of a crossing the game refuses)
+                              for (float sh : { 0.0f, 3.5f, -3.5f, 7.0f, -7.0f }) {
+                                float au = o.u + n.u * tt - n.v * sh, av = o.v + n.v * tt + n.u * sh;
+                                bool okAxis = true;
+                                for (auto& rd : r.roads) {
+                                    if (hypotf(rd.u1 - au, rd.v1 - av) < 12 || hypotf(rd.u2 - au, rd.v2 - av) < 12) { okAxis = false; break; }
+                                    float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
+                                    if (l2 < 1) continue;
+                                    if (fabsf(du * n.u + dv * n.v) / sqrtf(l2) < 0.7f) continue;     // only cross streets
+                                    float t = std::clamp(((au - rd.u1) * du + (av - rd.v1) * dv) / l2, 0.0f, 1.0f);
+                                    if (hypotf(rd.u1 + du * t - au, rd.v1 + dv * t - av) < 12 + rd.width / 2) { okAxis = false; break; }
+                                }
+                                for (auto& dr : r.drives) if (hypotf(dr.u1 - au, dr.v1 - av) < 12 || hypotf(dr.u2 - au, dr.v2 - av) < 12) okAxis = false;
+                                for (auto& sb : r.buildings) if (sb.stop && fabsf(sb.u - au) < sb.w / 2 + 8 && fabsf(sb.v - av) < sb.d / 2 + 8) okAxis = false;
+                                if (sh != 0 && okAxis) {          // the slanted link must pass clear of the other buildings
+                                    for (auto& bl : r.buildings) for (int q = 2; q < 10 && okAxis; ++q) {
+                                        float u = o.u + (au - o.u) * q / 10, v = o.v + (av - o.v) * q / 10;
+                                        if (&bl != &b && fabsf(u - bl.u) < bl.w / 2 + 1 && fabsf(v - bl.v) < bl.d / 2 + 1) okAxis = false;
+                                    }
+                                }
+                                if (okAxis) {
+                                    extra.back().u2 = au; extra.back().v2 = av; ++r.axisLinks;
+                                    r.pedPts.push_back(o); done = true; ++r.straightLinks; break;
+                                }
+                              }
+                              if (done) break;
+                            }
                             if (in.crossLinks && nearJunction) noCross.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT });
                             if (in.crossLinks && !nearJunction) { crossAt.push_back(extra.size()); extra.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT }); }
                             r.pedPts.push_back(o); done = true; ++r.straightLinks; break;

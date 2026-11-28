@@ -1874,6 +1874,17 @@ void InstantStart() {
                         float t = ((rd.u1 - q.u1) * r2v - (rd.v1 - q.v1) * r2u) / den, w = ((rd.u1 - q.u1) * r1v - (rd.v1 - q.v1) * r1u) / den;
                         if (t > 0.02f && t < 0.98f && w >= 0 && w <= 1) { crosses = true; break; }
                     }
+                    // a link that ends on a street's axis (v0.96): built once the street stands, like a crossing
+                    for (auto& rd : g_plan.roads) {
+                        if (crosses) break;
+                        float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
+                        if (l2 < 1) continue;
+                        for (int e = 0; e < 2 && !crosses; ++e) {
+                            float eu = e ? q.u2 : q.u1, ev = e ? q.v2 : q.v1;
+                            float t = ((eu - rd.u1) * du + (ev - rd.v1) * dv) / l2;
+                            if (t > 0.01f && t < 0.99f && hypotf(rd.u1 + du * t - eu, rd.v1 + dv * t - ev) < 0.5f) crosses = true;
+                        }
+                    }
                     if (crosses) {
                         eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
                         j.a = LocalToWorld(g_area, q.u1, q.v1, 0); j.b = LocalToWorld(g_area, q.u2, q.v2, 0);
