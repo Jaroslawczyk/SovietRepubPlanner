@@ -209,16 +209,33 @@ void TrPanel() {
 // The cell path is then straightened into pieces of 10..60 m that stay on the found corridor, and given a height
 // profile: where the ground is steeper than the mode allows, the low points are raised (embankment, a bridge when
 // high - the game decides from the road's height over the ground). Cuts and tunnels are not done.
-static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static int g_infRoad = 1; static std::string g_infNote;
+static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static std::string g_infNote;
 static int g_infMode = 0; static unsigned g_infSeed = 1;
-static bool g_infBridgeOn = false;            // bridges over water: the game refused raised road pieces with every bridge
+// Road and bridge kinds as the game's own tools call the road manager (recorded 2026-11-28 by selecting each tool and
+// drawing a piece: PATH start r8 = sub, update type): name of the tool (its icon is media_soviet/editor/tool_<tool>.png),
+// type, sub. Bridges are type 10 with the bridge kind in sub; the game sets the deck height itself, one piece from bank
+// to bank (550 m pieces were taken).
+struct InfKind { const char* tool; const char* name; int type, sub; };
+static const InfKind kInfRoads[] = {
+    { "road_mud", "грунтовая", -1, 0 }, { "road_gravel", "гравийная", 0, 0 }, { "road_asphalt", "асфальт", 1, 0 },
+    { "road_asphaltside", "асфальт с тротуарами", 2, 0 }, { "road_panel", "панельная", 1, 1 }, { "road_brick", "брусчатка", 1, 2 },
+    { "road_brickside", "брусчатка с тротуарами", 2, 1 }, { "road_onelane", "однополосная", 8, 0 },
+    { "road_asphalttram", "асфальт с трамваем", 4, 0 }, { "road_paneltram", "панельная с трамваем", 4, 1 }, { "road_bricktram", "брусчатка с трамваем", 4, 2 },
+    { "road_asphalttroley", "асфальт с троллейбусом", 3, 0 }, { "road_bricktroley", "брусчатка с троллейбусом", 3, 1 },
+};
+static const InfKind kInfBridgeKinds[] = {
+    { "road_bridge", "мост стальной", 10, 0 }, { "road_bridge_wood", "мост деревянный", 10, 1 }, { "road_bridge_prefab", "мост сборный", 10, 2 },
+    { "road_bridge_concrete", "мост бетонный", 10, 3 }, { "road_bridge_stone", "мост каменный", 10, 4 }, { "road_bridge_new1", "мост новый 1", 10, 5 },
+    { "road_bridge_new2", "мост новый 2", 10, 6 }, { "road_bridge_new3", "мост новый 3", 10, 7 }, { "road_bridge_new4", "мост новый 4", 10, 8 },
+};
+static int g_infKind = 2, g_infBridgeKind = 3;
+static bool g_infBridgeOn = true;            // bridges over water: the game refused raised road pieces with every bridge
                                              // tool tried (road_bridge, _concrete, _wood; sub 0/1) - test switch only
-static std::string g_infBridgeTool = "road_bridge_concrete"; static int g_infBridgeSub = 0, g_infBridgeType = -99;   // -99 = the road's type
-struct InfPiece { V3 a, b; float ha, hb; };
+struct InfPiece { V3 a, b; float ha, hb; bool bridge = false; };
 static std::vector<InfPiece> g_infRoute; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0;
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
-// the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge (the road raised to kInfDeck).
-const float kInfWater = 0.5f, kInfDeck = 6.0f;
+// the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge piece from bank to bank.
+const float kInfWater = 0.5f;
 struct InfModeDef { const char* name; const char* tip; float maxGrade, slopeW, turnW, roadW, noise, waterW; };
 static const InfModeDef kInfModes[] = {
     { "баланс", "Уклон до 8 %, умеренные повороты, мосты там, где обход намного длиннее.", 0.08f, 25, 4, 1.5f, 0.10f, 6 },
@@ -347,27 +364,37 @@ static void InfMakeRoute() {
         if (!InfRouteLeg(g_infPts[i - 1], g_infPts[i], M, pts, roads)) { g_infNote = T("Путь не найден: на пути вода (мосты пока не строятся) или точки окружены зданиями."); return; }
     // height profile: the road's own height at every point, steeper than the mode allows -> the low side is raised
     // (two passes, forward and back), at most 12 m over the ground; ha = height over the ground
+    // over water: the points in the water are dropped, the two dry points round them become one bridge piece (the
+    // game builds the bridge from bank to bank and sets its height itself)
+    std::vector<char> bridgeTo;                              // bridgeTo[i]: the piece ending at point i is a bridge
+    {   std::vector<V3> keep; std::vector<char> bt;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            if (pts[i].y < kInfWater && i > 0 && i + 1 < pts.size()) continue;
+            bool overWater = !keep.empty() && pts[i - 1].y < kInfWater;
+            keep.push_back(pts[i]); bt.push_back(overWater);
+        }
+        pts.swap(keep); bridgeTo.swap(bt);
+    }
     std::vector<float> h(pts.size()), L(pts.size(), 0), cap(pts.size());
     for (size_t i = 0; i < pts.size(); ++i) {
-        bool wet = pts[i].y < kInfWater;
-        h[i] = wet ? kInfDeck : pts[i].y;                    // over water: the bridge deck
-        cap[i] = wet ? kInfDeck : pts[i].y + 12;
+        h[i] = pts[i].y; cap[i] = pts[i].y + 12;
+        if (bridgeTo[i] || (i + 1 < pts.size() && bridgeTo[i + 1])) cap[i] = pts[i].y;   // bridge ends stay on the bank
         if (i) L[i] = hypotf(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
     }
     for (int it = 0; it < 4; ++it) {
-        for (size_t i = 1; i < pts.size(); ++i) h[i] = std::max(h[i], std::min(cap[i], h[i - 1] - M.maxGrade * L[i]));
-        for (size_t i = pts.size() - 1; i-- > 0;) h[i] = std::max(h[i], std::min(cap[i], h[i + 1] - M.maxGrade * L[i + 1]));
+        for (size_t i = 1; i < pts.size(); ++i) if (!bridgeTo[i]) h[i] = std::max(h[i], std::min(cap[i], h[i - 1] - M.maxGrade * L[i]));
+        for (size_t i = pts.size() - 1; i-- > 0;) if (!bridgeTo[i + 1]) h[i] = std::max(h[i], std::min(cap[i], h[i + 1] - M.maxGrade * L[i + 1]));
     }
     h.front() = pts.front().y; h.back() = pts.back().y;      // the ends sit on the ground (they join other roads)
     for (size_t i = 1; i < pts.size(); ++i) {
-        InfPiece pc{ pts[i - 1], pts[i], h[i - 1] - pts[i - 1].y, h[i] - pts[i].y };
+        InfPiece pc{ pts[i - 1], pts[i], h[i - 1] - pts[i - 1].y, h[i] - pts[i].y, bridgeTo[i] != 0 };
+        if (pc.bridge) { pc.ha = pc.hb = 0; ++g_infBridges; }
         g_infRoute.push_back(pc);
         g_infLen += L[i];
-        g_infMaxGrade = std::max(g_infMaxGrade, fabsf(h[i] - h[i - 1]) / std::max(1.0f, L[i]));
-        if (pc.ha > 1 || pc.hb > 1) ++g_infRaised;
-        if (pts[i - 1].y < kInfWater || pts[i].y < kInfWater) ++g_infBridges;
+        if (!pc.bridge) g_infMaxGrade = std::max(g_infMaxGrade, fabsf(h[i] - h[i - 1]) / std::max(1.0f, L[i]));
+        if (!pc.bridge && (pc.ha > 1 || pc.hb > 1)) ++g_infRaised;
     }
-    char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, поднятых кусков (насыпь / мост) %d, из них над водой %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infBridges);
+    char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, мостов %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infBridges);
     g_infNote = b;
     float lo = 1e9f, hi = -1e9f; V3 low{}; for (auto& q : pts) { if (q.y < lo) { lo = q.y; low = q; } hi = std::max(hi, q.y); }
     Log("infrastructure: lowest point %.0f %.0f", low.x, low.z);
@@ -376,8 +403,8 @@ static void InfMakeRoute() {
 static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
     for (auto& p : g_infRoute) {
-        eng::InstantJob j; j.kind = 1; j.lineType = g_infRoad; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
-        if (p.a.y < kInfWater || p.b.y < kInfWater) { j.type = g_infBridgeTool; j.sub = g_infBridgeSub; if (g_infBridgeType != -99) j.lineType = g_infBridgeType; }
+        const InfKind& k = p.bridge ? kInfBridgeKinds[g_infBridgeKind] : kInfRoads[g_infKind];
+        eng::InstantJob j; j.kind = 1; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
         jobs.push_back(j);
     }
     eng::QueueInstant(jobs);
@@ -394,7 +421,7 @@ void InfDraw() {
     }
     for (auto& pc : g_infRoute) {             // pieces coloured by grade; raised ones orange
         float g = fabsf((pc.b.y + pc.hb) - (pc.a.y + pc.ha)) / std::max(1.0f, hypotf(pc.b.x - pc.a.x, pc.b.z - pc.a.z));
-        ImU32 col = pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
+        ImU32 col = pc.bridge ? IM_COL32(70, 140, 230, 240) : pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
         std::vector<V3> seg;
         for (int k = 0; k <= 6; ++k) { V3 w{ pc.a.x + (pc.b.x - pc.a.x) * k / 6, 0, pc.a.z + (pc.b.z - pc.a.z) * k / 6 }; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 6) + 1; seg.push_back(w); }
         DrawPolyline(dl, seg, col, 5.0f);
@@ -411,8 +438,22 @@ void InfPanel() {
     if (ImGui::Button(g_infPick ? T("Готово (ПКМ)") : T("Точки на карте"))) g_infPick = !g_infPick;
     ImGui::SameLine(); if (ImGui::Button(T("Очистить"))) { g_infPts.clear(); g_infRoute.clear(); }
     ImGui::SameLine(); if (!g_infPts.empty() && ImGui::Button(T("Убрать последнюю"))) { g_infPts.pop_back(); g_infRoute.clear(); }
-    const char* roads[] = { T("грунтовая"), T("гравийная"), T("асфальт"), T("асфальт с тротуарами") };
-    int ri = g_infRoad + 1; ImGui::SetNextItemWidth(220); if (ImGui::Combo(T("дорога"), &ri, roads, 4)) g_infRoad = ri - 1;
+    auto kindCombo = [](const char* label, int& cur, const InfKind* list, int n) {
+        if (void* ic = Icon(list[cur].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); ImGui::SameLine(); }
+        ImGui::SetNextItemWidth(230);
+        if (ImGui::BeginCombo(label, T(list[cur].name))) {
+            for (int k = 0; k < n; ++k) {
+                ImGui::PushID(k);
+                if (void* ic = Icon(list[k].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); ImGui::SameLine(); }
+                if (ImGui::Selectable(T(list[k].name), k == cur, 0, ImVec2(0, 24))) cur = k;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+    };
+    kindCombo(T("дорога"), g_infKind, kInfRoads, (int)(sizeof(kInfRoads) / sizeof(kInfRoads[0])));
+    if (ImGui::Checkbox(T("мосты через воду"), &g_infBridgeOn)) g_infRoute.clear();
+    if (g_infBridgeOn) kindCombo(T("мост"), g_infBridgeKind, kInfBridgeKinds, (int)(sizeof(kInfBridgeKinds) / sizeof(kInfBridgeKinds[0])));
     ImGui::SetNextItemWidth(220);
     if (ImGui::BeginCombo(T("режим"), T(kInfModes[g_infMode].name))) {
         for (int k = 0; k < 4; ++k) { if (ImGui::Selectable(T(kInfModes[k].name), k == g_infMode)) { g_infMode = k; g_infRoute.clear(); } ImGui::SetItemTooltip("%s", T(kInfModes[k].tip)); }
@@ -431,8 +472,8 @@ void InfPanel() {
     ImGui::EndDisabled();
     if (!g_infNote.empty()) ImGui::TextWrapped("%s", g_infNote.c_str());
     ImGui::Separator();
-    ImGui::TextDisabled("%s", T("Цвет: зелёный — ровно, жёлтый — до 8 %, красный — круче, оранжевый — насыпь или мост."));
-    ImGui::TextWrapped("%s", T("Вода обходится: мосты пока не строятся (игра не принимает приподнятую дорогу над водой — нужен разбор её инструмента мостов). Пока нет также: выемки и тоннели, ж/д, развязки и шоссе."));
+    ImGui::TextWrapped("%s", T("Цвет: зелёный — ровно, жёлтый — до 8 %, красный — круче, оранжевый — насыпь, синий — мост."));
+    ImGui::TextWrapped("%s", T("Пока нет: выемки и тоннели, ж/д, развязки и шоссе."));
     ImGui::End();
 }
 
@@ -469,6 +510,7 @@ static void ToolButton(const char* id, ImVec2 pos, bool& open, const char* tip, 
         for (int k = 0; k < 8; ++k) { float a = k * 0.785f; dl->AddLine(ImVec2(c.x + cosf(a) * 10, c.y + sinf(a) * 10), ImVec2(c.x + cosf(a) * 19, c.y + sinf(a) * 19), brown, 6.0f); }
         dl->AddCircleFilled(c, 14, brown); dl->AddCircleFilled(c, 6, IM_COL32(233, 222, 196, 255));
     }
+    ButtonGameIcon(dl, p, sz, pict == 0 ? "infrastructure_roads.png" : pict == 1 ? "tool_busstop.png" : "system_map_settings.png", open, IM_COL32(146, 45, 38, 255));
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
@@ -483,10 +525,6 @@ static void UiTestTick() {
     {   std::wstring fh = GameDir() + L"DistrictPlanner.hprobe";       // test: "x z dx n" - ground heights along x
         if (FILE* f = _wfopen(fh.c_str(), L"r")) { float x, z, dx; int n; int k = fscanf(f, "%f %f %f %d", &x, &z, &dx, &n); fclose(f); DeleteFileW(fh.c_str());
             if (k == 4) { std::string o; char b[32]; for (int i = 0; i < n && i < 200; ++i) { snprintf(b, sizeof(b), " %.1f", eng::TerrainHeight(x + dx * i, z)); o += b; } Log("hprobe %.0f %.0f step %.0f:%s", x, z, dx, o.c_str()); } }
-    }
-    {   std::wstring fb = GameDir() + L"DistrictPlanner.bridgecfg";     // test: "tool sub [type]" for the pieces over water
-        if (FILE* f = _wfopen(fb.c_str(), L"r")) { char t[64] = ""; int sub = 0, ty = -99; int k = fscanf(f, "%63s %d %d", t, &sub, &ty); fclose(f); DeleteFileW(fb.c_str());
-            if (k >= 2) { g_infBridgeOn = true; g_infBridgeTool = t; g_infBridgeSub = sub; g_infBridgeType = k >= 3 ? ty : -99; Log("bridge cfg: %s sub %d type %d", t, sub, g_infBridgeType); } }
     }
     // DistrictPlanner.inftest: "mode build seed dx1 dz1 dx2 dz2 [...]" - points relative to the view centre, routed,
     // built when build is 1

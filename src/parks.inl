@@ -748,11 +748,17 @@ void ParkPanel() {
     ImGui::EndDisabled();
     bool re = false;
     re |= ImGui::Checkbox(T("обрезать по рамке района"), &g_parkClip);
+    // each set shown with the game's picture of its main object (tool_<id>.png)
+    static const char* kSetIcon[] = { "fountain2", "tree_beech", "fountain3", "monument_statue_big", "tree_poplar", "monument_star", "playground_football", "co_ferris_wheel", "tree_pine" };
+    if (void* ic = Icon(kSetIcon[g_parkStyle % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); ImGui::SameLine(); }
     ImGui::SetNextItemWidth(220);
     if (ImGui::BeginCombo(T("набор"), T(kParkStyles[g_parkStyle].name))) {
         for (int k = 0; k < kParkStyleN; ++k) {
-            if (ImGui::Selectable(T(kParkStyles[k].name), k == g_parkStyle)) { g_parkStyle = k; g_parkStep = kParkStyles[k].step; re = true; }
+            ImGui::PushID(k);
+            if (void* ic = Icon(kSetIcon[k % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); ImGui::SameLine(); }
+            if (ImGui::Selectable(T(kParkStyles[k].name), k == g_parkStyle, 0, ImVec2(0, 24))) { g_parkStyle = k; g_parkStep = kParkStyles[k].step; re = true; }
             ImGui::SetItemTooltip("%s", T(kParkStyles[k].tip));
+            ImGui::PopID();
         }
         ImGui::EndCombo();
     }
@@ -801,6 +807,7 @@ void ParkToggleButton(ImVec2 pos) {
     dl->AddRectFilled(ImVec2(p.x + 36, p.y + 34), ImVec2(p.x + 39, p.y + 46), trunk);
     dl->AddCircleFilled(ImVec2(p.x + 37.5f, p.y + 28), 8, leaf2);
     dl->AddLine(ImVec2(p.x + 6, p.y + 47), ImVec2(q.x - 6, p.y + 47), IM_COL32(200, 180, 140, 255), 2.5f);
+    ButtonGameIcon(dl, p, sz, "maintab_trees.png", g_parkOpen, IM_COL32(52, 110, 56, 255));
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);

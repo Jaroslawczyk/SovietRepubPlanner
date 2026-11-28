@@ -1530,6 +1530,7 @@ void IndToggleButton(ImVec2 pos) {
     }
     for (int k = 0; k < 3; ++k) dl->AddRectFilled(ImVec2(p.x + 12 + k * 11.0f, p.y + 35), ImVec2(p.x + 18 + k * 11.0f, p.y + 41), win);
     dl->AddLine(ImVec2(p.x + 6, p.y + 47), ImVec2(q.x - 6, p.y + 47), IM_COL32(200, 180, 140, 255), 2.5f);
+    ButtonGameIcon(dl, p, sz, "bottomtab_metalurgy.png", g_indOpen, IM_COL32(150, 82, 36, 255));
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
