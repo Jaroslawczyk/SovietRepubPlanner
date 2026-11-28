@@ -42,6 +42,7 @@ int main(int argc, char** argv) {
     in.roadType = 1; in.roadV = H / 2; in.stopsU = { W / 2 + 40 }; in.stopType = Find("busstop_big");
     if (in.stopType < 0) in.stopType = Find("bus_stop");
     in.streetSpacing = 220;
+    if (getenv("WALK")) in.walkRadius = (float)atof(getenv("WALK"));
     for (int k = 0; k < 4; ++k) in.utilBuild[k] = true;
     if (getenv("AUTOSTOPS")) { in.autoStops = true; in.stopsU.clear(); in.stopType = Find("busstop"); }
     PlanResult r = MakePlan(in);
@@ -57,7 +58,8 @@ int main(int argc, char** argv) {
     fclose(f);
     printf("houses %d capacity %d services %d unplaced %d noPath %d noRoad %d cutOff %d uncovered %d %d %d %d\n", r.houses, r.capacity, r.services, r.unplaced,
            r.noPath, r.noRoad, r.cutOff, r.utilUncovered[0], r.utilUncovered[1], r.utilUncovered[2], r.utilUncovered[3]);
-    printf("straight links %d, missed %d, stops %d, far houses %d\n", r.straightLinks, r.straightMiss, (int)r.stops.size(), r.farHouses);
+    printf("straight links %d, missed %d, stops %d, far houses %d, walk to stop %.0f m, unjoined %d, norms %.0f %.0f %.0f far %d %d %d\n", r.straightLinks, r.straightMiss, (int)r.stops.size(), r.farHouses,
+           r.maxWalkToStop, r.walkUnjoined, r.normWalk[0], r.normWalk[1], r.normWalk[2], r.normFar[0], r.normFar[1], r.normFar[2]);
     for (auto& s : r.stops) printf("stop %.0f %.0f\n", s.u, s.v);
     printf("norm walk shop %.0f (%d far) kg %.0f (%d far) school %.0f (%d far)\n", r.normWalk[0], r.normFar[0], r.normWalk[1], r.normFar[1], r.normWalk[2], r.normFar[2]);
     return 0;
