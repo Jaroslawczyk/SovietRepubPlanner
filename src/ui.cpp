@@ -1353,7 +1353,7 @@ void TabArea() {
     if (ImGui::Checkbox(T("застроить весь участок"), &g_fillAll)) g_dirty = true;
     ImGui::SetItemTooltip(T("Дома ставятся, пока помещаются, без оглядки на число жителей выше."));
     if (ImGui::Checkbox(T("зеркалить часть домов"), &g_houseMirror)) { HouseSeedCompose(); g_dirty = true; }
-    ImGui::SetItemTooltip("%s", T("Примерно каждый второй дом (выбор по сиду) ставится зеркально — вход остаётся к дорожке, улица выглядит разнообразнее."));
+    ImGui::SetItemTooltip("%s", T("Примерно каждый второй ряд домов (выбор по сиду) ставится зеркально — вход остаётся к дорожке, улица выглядит разнообразнее."));
     ImGui::SetNextItemWidth(160);
     if (ImGui::SliderInt(T("доворот домов, °"), &g_houseTilt, 0, 5)) { HouseSeedCompose(); g_dirty = true; }
     ImGui::SetItemTooltip("%s", T("Каждый дом поворачивается на случайный угол до заданного (по сиду), насколько позволяет его участок. 0 — ровные ряды."));

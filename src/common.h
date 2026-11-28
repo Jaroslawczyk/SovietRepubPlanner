@@ -185,6 +185,7 @@ struct PlanInput {
     float utilPerPerson[4] = { 0, 0, 0.7f, 0.002f };  // heat-tank units / MW per resident (50-resident brick house: 35 and 0.1)
     float utilNodeCap[4] = { 0, 0, 1000, 2.5f };      // small heat exchanger 1000, substation 2.5 MW; 0 = the game sets no limit
     bool  houseMirror = false;                      // housing variety: mirror every other house (by the seed)
+    std::vector<V2> noMirror;                       // house centres that stay unmirrored (no footpath found when mirrored)
     float houseTilt = 0;                            // housing variety: turn houses by up to this many degrees (lot permitting)
     float stopCover = 0.8f;                         // village auto stops: straight cover radius = walkRadius * this
     float walkRadius = 400;                         // how tooFar residents walk to a stop
@@ -225,6 +226,7 @@ struct PlanResult {
     std::vector<PathSeg> drives;                    // driveways from the street to road connections
     std::vector<V2>      pedPts, roadPts;           // connection points that got a footpath / a driveway
     int noPath = 0, noRoad = 0;
+    std::vector<V2> mirrorNoPath;                   // mirrored houses the plan found no footpath to
     int walkUnjoined = 0;                           // houses with no planned way to any stop (distance estimated straight)
     int cutOff = 0, cutOffPaths = 0;                // buildings / footpaths dropped: not joined to the street net                     // buildings left without a footpath / without a needed road
     int capacity = 0, houses = 0, services = 0, unplaced = 0, farHouses = 0, steepSkipped = 0, jobs = 0, busySkipped = 0;

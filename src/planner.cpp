@@ -50,7 +50,13 @@ static void SetOrigin(Placed& pb, const PlanInput& in, size_t idx) {
     const BuildingType& t = catalog::All()[pb.type];
     if (t.category == "LIVING" && !pb.stop && (in.houseMirror || in.houseTilt > 0)) {
         unsigned h = (in.seed + 1) * 2654435761u ^ (unsigned)(idx * 40503u + 17); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
-        if (in.houseMirror && (h & 1)) {
+        // mirror whole rows, not every other house: a mirrored neighbour brings two off-centre entrances side by side and
+        // the game refused one of the two links (in-game: 7 of 12 unjoined houses were mirrored ones)
+        int rowKey = (pb.rot & 1) ? (int)lroundf(pb.u / 4) : (int)lroundf(pb.v / 4);
+        unsigned hr = (in.seed + 7) * 2246822519u ^ (unsigned)(rowKey * 3266489917u); hr ^= hr >> 15; hr *= 0x27d4eb2du; hr ^= hr >> 13;
+        bool keepPlain = false;             // the previous round found no footpath to this house mirrored
+        for (auto& q : in.noMirror) if (fabsf(q.u - pb.u) < 1.5f && fabsf(q.v - pb.v) < 1.5f) keepPlain = true;
+        if (in.houseMirror && (hr & 1) && !keepPlain) {
             pb.mirror = true;
             const Conn* c = nullptr;
             for (auto& k : t.conns) if (k.kind == 0) { c = &k; break; }
@@ -1445,7 +1451,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         Log("plan: straight driveway for '%s' at u %.0f v %.0f, %.0f m", t.id.c_str(), b.u, b.v, bestT);
                     }
                 }
-                if (best < 0) { ++(mode ? r.noRoad : r.noPath); Log("plan: no %s for '%s' at u %.0f v %.0f", mode ? "driveway" : "footpath", t.id.c_str(), b.u, b.v); continue; }
+                if (best < 0) { ++(mode ? r.noRoad : r.noPath); if (!mode && b.mirror) r.mirrorNoPath.push_back({ b.u, b.v }); Log("plan: no %s for '%s' at u %.0f v %.0f", mode ? "driveway" : "footpath", t.id.c_str(), b.u, b.v); continue; }
                 (mode ? r.roadPts : r.pedPts).push_back(bestLine[0]);
                 // the game refuses pieces shorter than ~9 m (road) / ~5 m (footpath): a short leg is folded into its
                 // neighbour, so the corner becomes one slanted piece
@@ -2252,9 +2258,17 @@ static PlanResult MakePlanOnce(const PlanInput& inRaw) {
 // Auto stops are spread by straight cover; the walk along the planned lines is longer. While houses are still out of
 // walking reach of every stop, the stops are spread again with a smaller cover radius (a few rounds).
 PlanResult MakePlan(const PlanInput& inRaw) {
-    PlanResult r = MakePlanOnce(inRaw);
-    if (!inRaw.autoStops || inRaw.stopType < 0) return r;
     PlanInput in = inRaw;
+    PlanResult r = MakePlanOnce(in);
+    // mirrored houses the plan found no footpath to are put back unmirrored (in-game village: 11 entrances unjoined
+    // plain, 14-15 with mirrored houses; the entrance positions matched the game's)
+    for (int round = 0; round < 2 && in.houseMirror && !r.mirrorNoPath.empty(); ++round) {
+        in.noMirror.insert(in.noMirror.end(), r.mirrorNoPath.begin(), r.mirrorNoPath.end());
+        PlanResult t = MakePlanOnce(in);
+        Log("mirror: %d mirrored houses without a footpath put back plain -> no footpath %d (was %d)", (int)r.mirrorNoPath.size(), t.noPath, r.noPath);
+        if (t.noPath <= r.noPath) r = t; else break;
+    }
+    if (!in.autoStops || in.stopType < 0) return r;
     for (int round = 0; round < 3 && r.farHouses > 0; ++round) {
         in.stopCover -= 0.1f;
         PlanResult t = MakePlanOnce(in);
