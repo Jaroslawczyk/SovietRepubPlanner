@@ -105,7 +105,8 @@ struct BuildingType {
     float cx = 0, cz = 0;   // footprint centre in model coordinates (the model origin is rarely the centre)
     std::vector<Conn> conns;
     bool  needsRoad = false; // cannot work without a road for vehicles
-    int   vehStations = 0;  // $VEHICLE_STATION: places where trucks load / unload at the building itself
+    int   vehStations = 0;
+    std::vector<Conn> railConns;   // $CONNECTION_RAIL / _ALLOWPASS (kind 14), kept apart: industry boxes use conns  // $VEHICLE_STATION: places where trucks load / unload at the building itself
     // Utility loads the way the game's type loader (SOVIET64.exe 0x10e1f0) computes them, see docs/mechanics.md 4.4.
     int   profs = 0;        // $PROFESORS_NEEDED
     int   serve = 0;        // $CITIZEN_ABLE_SERVE

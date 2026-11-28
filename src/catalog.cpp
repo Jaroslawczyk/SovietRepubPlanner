@@ -150,7 +150,8 @@ void Load() {
                      : key == "CONNECTION_HEATING_SMALL" ? 6 : key == "CONNECTION_HEATING_BIG" ? 7
                      : key == "CONNECTION_ELETRIC_LOW_INPUT" ? 8 : key == "CONNECTION_ELETRIC_LOW_OUTPUT" ? 9
                      : key == "CONNECTION_ELETRIC_HIGH_INPUT" ? 10 : key == "CONNECTION_ELETRIC_HIGH_OUTPUT" ? 11
-                     : key == "CONNECTION_CONVEYOR_INPUT" ? 12 : key == "CONNECTION_CONVEYOR_OUTPUT" ? 13 : -1;
+                     : key == "CONNECTION_CONVEYOR_INPUT" ? 12 : key == "CONNECTION_CONVEYOR_OUTPUT" ? 13
+                     : key == "CONNECTION_RAIL" || key == "CONNECTION_RAIL_ALLOWPASS" ? 14 : -1;
             if (kind >= 0) { connPts.emplace_back(); connY.emplace_back(); connKind.push_back(kind); collecting = true; continue; }
             if (key == "NAME") ls >> nameId;
             else if (key.rfind("TYPE_", 0) == 0) { if (b.category.empty()) b.category = key.substr(5); }
@@ -214,6 +215,7 @@ void Load() {
             // wire points are a row of insulators, not an inner / outer pair
             // (a wire port still starts with an outer / inner pair at the same height: that pair gives its direction)
             if ((cn.kind >= 8 && !(pts.size() > 1 && fabsf(connY[c][1] - connY[c][0]) < 0.01f)) || fabsf(cn.dx) + fabsf(cn.dz) < 0.05f) { cn.dx = cn.x - b.cx; cn.dz = cn.z - b.cz; }
+            if (cn.kind == 14) { b.railConns.push_back(cn); continue; }
             bool dup = false;
             for (auto& o : b.conns) if (o.kind == cn.kind && fabsf(o.x - cn.x) + fabsf(o.z - cn.z) < 0.5f) dup = true;
             if (!dup) b.conns.push_back(cn);

@@ -364,6 +364,11 @@ static const char* const kPairs[][2] = {
     { "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d", "Route: %.0f m, %d pieces, steepest grade %.1f %%, embankments %d, cuttings %d, bridges %d, tunnels %d" },
     { "Цвет: зелёный — ровно, жёлтый — до 8 %, красный — круче, оранжевый — насыпь, коричневый — выемка, синий — мост, фиолетовый — тоннель.", "Colour: green — level, yellow — up to 8 %, red — steeper, orange — embankment, brown — cutting, blue — bridge, purple — tunnel." },
     { "Пока нет: развязки и шоссе, станции ж/д.", "Not yet: interchanges and highways, rail stations." },
+    { "станции в промежуточных точках", "stations at the intermediate points" },
+    { "станция", "station" },
+    { "примыкать к своей сети у концов", "join the own network at the ends" },
+    { "Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка).", "A route end within 40 m of a road is moved onto it (junction), within 60 m of a joint of rail pieces onto that joint (switch)." },
+    { "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d", "Route: %.0f m, %d pieces, steepest grade %.1f %%, embankments %d, cuttings %d, bridges %d, tunnels %d, stations %d, junctions %d" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

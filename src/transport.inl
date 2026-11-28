@@ -243,10 +243,56 @@ static const InfKind kInfRailTunnels[] = { { "rail_tunel", "ж/д тоннель
 const float kInfPortal = -4.0f;                 // tunnel ends: metres under the ground
 static int g_infNet = 0, g_infRailKind = 1, g_infRailBridge = 0, g_infTunnelKind = 0;
 static bool g_infTunnelOn = true;
+// Rail stations (user, 2026-11-28): a station stands at every intermediate point of a rail route, along the chord of
+// its neighbours; its track runs through the building (RAIL_ALLOWPASS pairs: small passenger station x -20.3 .. 19.5 at
+// z = +-3), the route is led to its two track ends by straight pieces 40 m long. Junctions: a route end within 40 m of a
+// road (60 m of a joint of rail pieces) is moved onto it; the joining piece is built first, from the existing line.
+static bool g_infStations = true, g_infJoin = true; static int g_infStationType = -1;
+struct InfStation { int type; V3 origin; float ang; V3 e1, e2; };
+static std::vector<InfStation> g_infStationList;
+static int g_infJoined = 0;
+// the station's through track: a pair of rail connections on one line, ends on opposite sides of the model origin
+static bool InfStationTrack(const BuildingType& t, Conn& c1, Conn& c2) {
+    bool found = false; float bestOff = -1e9f;
+    for (size_t i = 0; i < t.railConns.size(); ++i) for (size_t k = 0; k < t.railConns.size(); ++k) {
+        const Conn &a = t.railConns[i], &b = t.railConns[k];
+        bool alongX = fabsf(a.z - b.z) < 0.1f && a.x < 0 && b.x > 0, alongZ = fabsf(a.x - b.x) < 0.1f && a.z < 0 && b.z > 0;
+        if (!alongX && !alongZ) continue;
+        if (hypotf(b.x - a.x, b.z - a.z) < 15) continue;   // two ends of one side (the station's two tracks) are not a track
+        float off = alongX ? a.z : a.x;                    // the first track (largest offset), like the game's own pick
+        if (!found || off > bestOff) { found = true; bestOff = off; c1 = a; c2 = b; }
+    }
+    return found;
+}
+static const std::vector<int>& InfStationTypes() {
+    static std::vector<int> v; static bool done = false;
+    if (done) return v;
+    done = true;
+    const auto& all = catalog::All();
+    for (size_t i = 0; i < all.size(); ++i) {
+        Conn a, b;
+        if (all[i].category.find("STATION") != std::string::npos && InfStationTrack(all[i], a, b) && hypotf(b.x - a.x, b.z - a.z) > 20) v.push_back((int)i);
+    }
+    { std::string names; for (int t : v) names += " " + all[t].id; Log("infrastructure: %d rail station types:%s (catalog %d)", (int)v.size(), names.c_str(), (int)all.size()); }
+    return v;
+}
+static bool InfPlaceStation(int type, V3 P, float theta, InfStation& st) {
+    const BuildingType& t = catalog::All()[type];
+    Conn c1, c2; if (!InfStationTrack(t, c1, c2)) return false;
+    float alpha = atan2f(c2.z - c1.z, c2.x - c1.x), phi = theta - alpha;
+    auto R = [&](float x, float z) { return V3{ cosf(phi) * x - sinf(phi) * z, 0, sinf(phi) * x + cosf(phi) * z }; };
+    V3 m = R((c1.x + c2.x) / 2, (c1.z + c2.z) / 2);
+    st.type = type; st.ang = phi;
+    st.origin = { P.x - m.x, 0, P.z - m.z };
+    V3 a = R(c1.x, c1.z), b = R(c2.x, c2.z);
+    st.e1 = { st.origin.x + a.x, 0, st.origin.z + a.z }; st.e2 = { st.origin.x + b.x, 0, st.origin.z + b.z };
+    for (V3* q : { &st.origin, &st.e1, &st.e2 }) q->y = eng::TerrainHeight(q->x, q->z);
+    return true;
+}
 static int g_infKind = 2, g_infBridgeKind = 3;
 static bool g_infBridgeOn = true;            // bridges over water: the game refused raised road pieces with every bridge
                                              // tool tried (road_bridge, _concrete, _wood; sub 0/1) - test switch only
-struct InfPiece { V3 a, b; float ha, hb; bool bridge = false, tunnel = false; };
+struct InfPiece { V3 a, b; float ha, hb; bool bridge = false, tunnel = false; int join = 0; };   // join: 1 a, 2 b lies on an existing track
 static std::vector<InfPiece> g_infRoute; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0, g_infTunnels = 0, g_infCuts = 0;
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
 // the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge piece from bank to bank.
@@ -412,27 +458,89 @@ static void InfMakeRoute() {
     std::vector<PathSeg> roads;
     {   std::vector<std::vector<V3>> L; eng::ListNetLines(0xf7a0, L);
         for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) roads.push_back({ l[k].x, l[k].z, l[k + 1].x, l[k + 1].z }); }
-    std::vector<V3> pts; std::vector<char> tunTo;
-    for (size_t i = 1; i < g_infPts.size(); ++i)
-        if (!InfRouteLeg(g_infPts[i - 1], g_infPts[i], M, pts, tunTo, roads)) { g_infNote = T("Путь не найден: на пути вода (мосты пока не строятся) или точки окружены зданиями."); return; }
+    const bool railNet = g_infNet == 1;
+    // junctions: the route's ends moved onto a line of the same network within 40 m
+    std::vector<V3> U = g_infPts;
+    bool joinStart = false, joinEnd = false; V3 joinStartA{}, joinEndA{};
+    g_infJoined = 0; g_infStationList.clear();
+    if (g_infJoin) {
+        std::vector<std::vector<V3>> NL; eng::ListNetLines(railNet ? 0xf908 : 0xf7a0, NL);
+        for (int end = 0; end < 2; ++end) {
+            V3* e = end ? &U.back() : &U.front();
+            float bd = railNet ? 60.0f : 40.0f; V3 bq{}, bt{}; bool f = false;
+            for (auto& l : NL) for (size_t k = 0; k + 1 < l.size(); ++k) {
+                PathSeg sg{ l[k].x, l[k].z, l[k + 1].x, l[k + 1].z }; float qu, qv, d = SegDist(sg, e->x, e->z, &qu, &qv);
+                float ll = std::max(0.01f, hypotf(sg.u2 - sg.u1, sg.v2 - sg.v1));
+                if (railNet) {   // a switch is taken only at a joint of pieces: in the middle of a piece every rail branch
+                    // was refused (tests 2026-11-28): the nearest piece end. A road may join anywhere (built from it).
+                    if (k != 0 && k + 2 != l.size()) continue;
+                    const V3& q = k == 0 ? l[0] : l[k + 1];
+                    d = hypotf(q.x - e->x, q.z - e->z); qu = q.x; qv = q.z;
+                }
+                if (d < bd) { bd = d; bq = { qu, 0, qv }; bt = { (sg.u2 - sg.u1) / ll, 0, (sg.v2 - sg.v1) / ll }; f = true; }
+            }
+            if (!f) continue;
+            *e = bq; e->y = eng::TerrainHeight(e->x, e->z); ++g_infJoined;
+            Log("infrastructure: route end joined to a %s %.0f m away at %.0f %.0f", railNet ? "track" : "road", bd, e->x, e->z);
+            if (railNet && U.size() >= 2) {
+                // the branch leaves the track at ~15 degrees (55 m along it, 15 m aside, towards the rest of the route):
+                // an end closer than ~12 m to the track was pulled onto it and refused
+                const V3& o = end ? U[U.size() - 2] : U[1];
+                float ox = o.x - bq.x, oz = o.z - bq.z, sgn = ox * bt.x + oz * bt.z >= 0 ? 1.0f : -1.0f;
+                float nx = -bt.z, nz = bt.x, side = ox * nx + oz * nz >= 0 ? 1.0f : -1.0f;
+                V3 a{ bq.x + bt.x * sgn * 55 + nx * side * 15, 0, bq.z + bt.z * sgn * 55 + nz * side * 15 }; a.y = eng::TerrainHeight(a.x, a.z);
+                (end ? joinEndA : joinStartA) = a; (end ? joinEnd : joinStart) = true;
+            } else (end ? joinEnd : joinStart) = true;         // road: the end piece itself is the joining piece
+        }
+    }
+    // nodes of the route; kindTo[k]: how node k is reached - 0 routed, 1 one straight piece, 2 through a station
+    std::vector<V3> nodes{ U[0] }; std::vector<int> kindTo{ 0 };
+    if (joinStart && railNet) { nodes.push_back(joinStartA); kindTo.push_back(1); }
+    const auto& stTypes = InfStationTypes();
+    if (g_infStationType < 0 && !stTypes.empty()) { g_infStationType = stTypes[0]; for (int t : stTypes) if (catalog::All()[t].id == "rail_station_passanger_small") g_infStationType = t; }
+    for (size_t i = 1; i < U.size(); ++i) {
+        InfStation st;
+        if (railNet && g_infStations && g_infStationType >= 0 && i + 1 < U.size() &&
+            InfPlaceStation(g_infStationType, U[i], atan2f(U[i + 1].z - U[i - 1].z, U[i + 1].x - U[i - 1].x), st)) {
+            float dx = st.e2.x - st.e1.x, dz = st.e2.z - st.e1.z, dl = std::max(1.0f, hypotf(dx, dz)); dx /= dl; dz /= dl;
+            V3 a1{ st.e1.x - dx * 40, 0, st.e1.z - dz * 40 }, a2{ st.e2.x + dx * 40, 0, st.e2.z + dz * 40 };
+            a1.y = eng::TerrainHeight(a1.x, a1.z); a2.y = eng::TerrainHeight(a2.x, a2.z);
+            nodes.push_back(a1); kindTo.push_back(0); nodes.push_back(st.e1); kindTo.push_back(1);
+            nodes.push_back(st.e2); kindTo.push_back(2); nodes.push_back(a2); kindTo.push_back(1);
+            g_infStationList.push_back(st);
+        } else if (i + 1 == U.size() && joinEnd && railNet) { nodes.push_back(joinEndA); kindTo.push_back(0); nodes.push_back(U[i]); kindTo.push_back(1); }
+        else { nodes.push_back(U[i]); kindTo.push_back(0); }
+    }
+    std::vector<V3> pts; std::vector<char> tunTo, skipTo;
+    for (size_t k = 1; k < nodes.size(); ++k) {
+        if (kindTo[k] == 0) {
+            size_t before = pts.size();
+            if (!InfRouteLeg(nodes[k - 1], nodes[k], M, pts, tunTo, roads)) { g_infNote = T("Путь не найден: на пути вода (мосты пока не строятся) или точки окружены зданиями."); return; }
+            skipTo.resize(pts.size(), 0); (void)before;
+        } else {
+            if (pts.empty()) { pts.push_back(nodes[k - 1]); tunTo.push_back(0); skipTo.push_back(0); }
+            pts.push_back(nodes[k]); tunTo.push_back(0); skipTo.push_back(kindTo[k] == 2);
+        }
+    }
     // height profile: the road's own height at every point, steeper than the mode allows -> the low side is raised
     // (two passes, forward and back), at most 12 m over the ground; ha = height over the ground
     // over water: the points in the water are dropped, the two dry points round them become one bridge piece (the
     // game builds the bridge from bank to bank and sets its height itself)
     std::vector<char> bridgeTo;                              // bridgeTo[i]: the piece ending at point i is a bridge
-    {   std::vector<V3> keep; std::vector<char> bt, tt;
+    {   std::vector<V3> keep; std::vector<char> bt, tt, kt;
         for (size_t i = 0; i < pts.size(); ++i) {
-            if (pts[i].y < kInfWater && i > 0 && i + 1 < pts.size()) continue;
+            if (pts[i].y < kInfWater && i > 0 && i + 1 < pts.size() && !skipTo[i] && !(i + 1 < pts.size() && skipTo[i + 1])) continue;
             bool overWater = !keep.empty() && pts[i - 1].y < kInfWater;
-            keep.push_back(pts[i]); bt.push_back(overWater); tt.push_back(tunTo[i]);
+            keep.push_back(pts[i]); bt.push_back(overWater); tt.push_back(tunTo[i]); kt.push_back(skipTo[i]);
         }
-        pts.swap(keep); bridgeTo.swap(bt); tunTo.swap(tt);
+        pts.swap(keep); bridgeTo.swap(bt); tunTo.swap(tt); skipTo.swap(kt);
     }
     std::vector<float> h(pts.size()), L(pts.size(), 0), cap(pts.size());
     for (size_t i = 0; i < pts.size(); ++i) {
         h[i] = pts[i].y; cap[i] = pts[i].y + 12;
         if (bridgeTo[i] || (i + 1 < pts.size() && bridgeTo[i + 1])) cap[i] = pts[i].y;   // bridge ends stay on the bank
         if (tunTo[i] || (i + 1 < pts.size() && tunTo[i + 1])) h[i] = cap[i] = pts[i].y + kInfPortal;   // tunnel portals under the ground
+        if (skipTo[i] || (i + 1 < pts.size() && skipTo[i + 1])) { h[i] = cap[i] = pts[i].y; bridgeTo[i] = bridgeTo[i] || skipTo[i]; }   // station ends on the ground
         if (i) L[i] = hypotf(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
     }
     // cuttings first (user: "levelling"): where the way climbs steeper than the mode allows - and down to a tunnel
@@ -440,7 +548,7 @@ static void InfMakeRoute() {
     // ground to 6 m under it was taken); then the low side is raised (embankment, at most 12 m)
     const float maxG = g_infNet == 1 ? std::min(M.maxGrade * 0.35f, 0.035f) : M.maxGrade;
     std::vector<float> floorH(pts.size());
-    for (size_t i = 0; i < pts.size(); ++i) floorH[i] = (tunTo[i] || (i + 1 < pts.size() && tunTo[i + 1])) ? h[i] : pts[i].y - 6;
+    for (size_t i = 0; i < pts.size(); ++i) floorH[i] = (tunTo[i] || (i + 1 < pts.size() && tunTo[i + 1]) || skipTo[i] || (i + 1 < pts.size() && skipTo[i + 1])) ? h[i] : pts[i].y - 6;
     for (int it = 0; it < 4; ++it) {
         for (size_t i = 1; i < pts.size(); ++i) if (!bridgeTo[i] && !tunTo[i]) h[i] = std::max(floorH[i], std::min(h[i], h[i - 1] + maxG * L[i]));
         for (size_t i = pts.size() - 1; i-- > 0;) if (!bridgeTo[i + 1] && !tunTo[i + 1]) h[i] = std::max(floorH[i], std::min(h[i], h[i + 1] + maxG * L[i + 1]));
@@ -452,30 +560,48 @@ static void InfMakeRoute() {
     }
     h.front() = pts.front().y; h.back() = pts.back().y;      // the ends sit on the ground (they join other roads)
     for (size_t i = 1; i < pts.size(); ++i) {
+        if (skipTo[i]) { g_infLen += L[i]; continue; }       // through a station: its own track
         InfPiece pc{ pts[i - 1], pts[i], h[i - 1] - pts[i - 1].y, h[i] - pts[i].y, bridgeTo[i] != 0, tunTo[i] != 0 };
         if (pc.bridge) { pc.ha = pc.hb = 0; ++g_infBridges; }
         if (pc.tunnel) { pc.ha = pc.hb = kInfPortal; ++g_infTunnels; }
+        if (joinStart && i == 1) pc.join = 1;
+        if (joinEnd && i + 1 == pts.size()) pc.join = 2;
         g_infRoute.push_back(pc);
         g_infLen += L[i];
         if (!pc.bridge && !pc.tunnel) g_infMaxGrade = std::max(g_infMaxGrade, fabsf(h[i] - h[i - 1]) / std::max(1.0f, L[i]));
         if (!pc.bridge && !pc.tunnel && (pc.ha > 1 || pc.hb > 1)) ++g_infRaised;
         if (!pc.bridge && !pc.tunnel && (pc.ha < -1 || pc.hb < -1)) ++g_infCuts;
     }
-    char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels);
+    char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined);
     g_infNote = b;
     float lo = 1e9f, hi = -1e9f; V3 low{}; for (auto& q : pts) { if (q.y < lo) { lo = q.y; low = q; } hi = std::max(hi, q.y); }
     Log("infrastructure: lowest point %.0f %.0f", low.x, low.z);
-    Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, g_infNet, lo, hi);
+    Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, stations %d, joins %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined, g_infNet, lo, hi);
 }
 static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
+    for (auto& st : g_infStationList) {                  // stations first: the track pieces then join their track ends
+        eng::InstantJob j; j.kind = 0; j.type = catalog::All()[st.type].id; j.a = st.origin; j.rot = g_buildRotSign * st.ang;
+        jobs.push_back(j);
+    }
+    const size_t nSt = jobs.size();
+    // joining pieces first, drawn from the existing line: a rail piece then takes the track's tangent and bends off it
+    // as a switch; a road piece starting on the middle of a road is split into a T (a piece ending there was refused)
+    for (auto& p : g_infRoute) if (p.join) {
+        const bool rl = g_infNet == 1;
+        const InfKind& k = rl ? kInfRails[g_infRailKind] : kInfRoads[g_infKind];
+        eng::InstantJob j; j.kind = 1; j.mgr = rl ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.curve = rl;
+        j.a = p.join == 1 ? p.a : p.b; j.b = p.join == 1 ? p.b : p.a;
+        jobs.push_back(j);
+    }
     for (auto& p : g_infRoute) {
+        if (p.join) continue;
         const bool rail = g_infNet == 1;
         const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
                          : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
-        j.curve = rail && !jobs.empty();                      // rail: an arc continuing the previous piece, as the game's rail tool draws
+        j.curve = rail && jobs.size() > nSt;                  // rail: an arc continuing the previous piece, as the game's rail tool draws
         jobs.push_back(j);
     }
     eng::QueueInstant(jobs);
@@ -497,6 +623,17 @@ void InfDraw() {
         for (int k = 0; k <= 6; ++k) { V3 w{ pc.a.x + (pc.b.x - pc.a.x) * k / 6, 0, pc.a.z + (pc.b.z - pc.a.z) * k / 6 }; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 6) + 1; seg.push_back(w); }
         DrawPolyline(dl, seg, col, 5.0f);
         ImVec2 sp; V3 e = pc.b; e.y += pc.hb + 1; if (Proj(e, sp)) dl->AddCircleFilled(sp, 2.5f, IM_COL32(40, 40, 40, 255));
+    }
+    for (auto& st : g_infStationList) {                  // station footprints
+        const BuildingType& t = catalog::All()[st.type];
+        V3 c[4]; ImVec2 sp[4]; bool ok = true;
+        const float xs[4] = { -1, 1, 1, -1 }, zs[4] = { -1, -1, 1, 1 };
+        for (int k = 0; k < 4; ++k) {
+            float x = t.cx + xs[k] * t.sx / 2, z = t.cz + zs[k] * t.sz / 2;
+            c[k] = { st.origin.x + cosf(st.ang) * x - sinf(st.ang) * z, 0, st.origin.z + sinf(st.ang) * x + cosf(st.ang) * z };
+            c[k].y = eng::TerrainHeight(c[k].x, c[k].z) + 1; ok &= Proj(c[k], sp[k]);
+        }
+        if (ok) { dl->AddQuadFilled(sp[0], sp[1], sp[2], sp[3], IM_COL32(200, 70, 60, 120)); dl->AddQuad(sp[0], sp[1], sp[2], sp[3], IM_COL32(140, 30, 30, 255), 2); }
     }
     for (auto& p : g_infPts) { ImVec2 sp; if (Proj(p, sp)) dl->AddCircleFilled(sp, 6, IM_COL32(146, 45, 38, 255)); }
 }
@@ -533,7 +670,26 @@ void InfPanel() {
     if (ImGui::Checkbox(T("тоннели через холмы"), &g_infTunnelOn)) g_infRoute.clear();
     ImGui::SetItemTooltip("%s", T("Тоннель — прямой, от 80 м, там, где над путём не меньше 10 м земли и обход или подъём дороже. Порталы на 4 м ниже земли, подъезды к ним игра прокапывает сама."));
     if (g_infTunnelOn && g_infNet == 0) kindCombo(T("тоннель"), g_infTunnelKind, kInfRoadTunnels, INF_N(kInfRoadTunnels));
-    if (g_infNet == 1) ImGui::TextDisabled("%s", T("Ж/д: уклон режима × 0,35 (не больше 3,5 %), повороты плавнее."));
+    if (g_infNet == 1) {
+        ImGui::TextDisabled("%s", T("Ж/д: уклон режима × 0,35 (не больше 3,5 %), повороты плавнее."));
+        if (ImGui::Checkbox(T("станции в промежуточных точках"), &g_infStations)) g_infRoute.clear();
+        if (g_infStations) {
+            const auto& types = InfStationTypes(); const auto& all = catalog::All();
+            if (g_infStationType >= 0) if (void* ic = Icon(all[g_infStationType].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); ImGui::SameLine(); }
+            ImGui::SetNextItemWidth(260);
+            if (ImGui::BeginCombo(T("станция"), g_infStationType >= 0 ? all[g_infStationType].name.c_str() : "-")) {
+                for (int t : types) {
+                    ImGui::PushID(t);
+                    if (void* ic = Icon(all[t].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); ImGui::SameLine(); }
+                    if (ImGui::Selectable(all[t].name.c_str(), t == g_infStationType, 0, ImVec2(0, 24))) { g_infStationType = t; g_infRoute.clear(); }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
+    }
+    if (ImGui::Checkbox(T("примыкать к своей сети у концов"), &g_infJoin)) g_infRoute.clear();
+    ImGui::SetItemTooltip("%s", T("Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка)."));
     ImGui::SetNextItemWidth(220);
     if (ImGui::BeginCombo(T("режим"), T(kInfModes[g_infMode].name))) {
         for (int k = 0; k < 4; ++k) { if (ImGui::Selectable(T(kInfModes[k].name), k == g_infMode)) { g_infMode = k; g_infRoute.clear(); } ImGui::SetItemTooltip("%s", T(kInfModes[k].tip)); }
@@ -608,11 +764,11 @@ static void UiTestTick() {
     }
     {   std::wstring fl = GameDir() + L"DistrictPlanner.linetest";     // test: "mgr type sub tool x1 z1 x2 z2 [ha hb]" - one line piece
         if (FILE* f = _wfopen(fl.c_str(), L"r")) {
-            int mgr = 0, ty = 0, sub = 0; char tool[64] = ""; float x1, z1, x2, z2, ha = 0, hb = 0;
-            int k = fscanf(f, "%x %d %d %63s %f %f %f %f %f %f", &mgr, &ty, &sub, tool, &x1, &z1, &x2, &z2, &ha, &hb); fclose(f);
+            int mgr = 0, ty = 0, sub = 0, curve = 0; char tool[64] = ""; float x1, z1, x2, z2, ha = 0, hb = 0;
+            int k = fscanf(f, "%x %d %d %63s %f %f %f %f %f %f %d", &mgr, &ty, &sub, tool, &x1, &z1, &x2, &z2, &ha, &hb, &curve); fclose(f);
             if (!eng::InstantBusy() && DeleteFileW(fl.c_str()) && k >= 8) {
                 eng::InstantJob j; j.kind = 1; j.mgr = mgr == 0xf7a0 ? 0 : mgr; j.lineType = ty; j.sub = sub; j.type = tool;
-                j.a = { x1, 0, z1 }; j.b = { x2, 0, z2 }; j.ha = ha; j.hb = hb;
+                j.a = { x1, 0, z1 }; j.b = { x2, 0, z2 }; j.ha = ha; j.hb = hb; j.curve = curve != 0;
                 eng::QueueInstant({ j });
                 Log("linetest: mgr 0x%x type %d sub %d '%s' %.0f %.0f -> %.0f %.0f h %.1f %.1f", mgr, ty, sub, tool, x1, z1, x2, z2, ha, hb);
             }
