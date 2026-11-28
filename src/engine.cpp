@@ -1479,6 +1479,7 @@ static void GameThreadTick() {
             const char* tn = j.kind == 1 ? (j.lineType < 0 ? "road_mud" : j.lineType == 0 ? "road_gravel" : j.lineType == 2 ? "road_asphaltside" : "road_asphalt")
                            : j.kind == 2 ? (j.lineType < 0 ? "pedestrianway_mud" : j.lineType == 0 ? "pedestrianway" : "pedestrianway_asplhalt")
                            : j.mgr == 0xfaf0 ? (j.sub >= 5 ? "sewagepipe_0" : "waterpipe_0") : j.mgr == 0xfa98 ? "heating_pipe_small" : j.lineType == 20 ? "eletric_ulow0" : "eletric_low0";
+            if (j.kind == 1 && !j.type.empty()) tn = j.type.c_str();     // a road piece with its own tool (bridges)
             gx::g_curveNow = j.curve;
             if (j.kind == 3 && j.chain >= 0 && (j.mgr == 0xfa20 || j.mgr == 0xfa18) && j.lineType == 10) {
                 // Overhead wire: built like a player does it (user, 2026-11-18). The whole chain from the plan is one
@@ -1763,6 +1764,8 @@ static void GameThreadTick() {
             if (j.curve) Log("arc piece %.0f %.0f -> %.0f %.0f: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
             gx::g_curveNow = false;
             if (code != 1 && j.chain >= 0) deadChain = j.chain;
+            if (j.kind == 1 && (!j.type.empty() || j.ha > 1 || j.hb > 1))
+                Log("instant build: road piece '%s' type %d sub %d, %.0f %.0f (h %.1f, y %.1f) -> %.0f %.0f (h %.1f, y %.1f): %s (code %d)", tn, j.lineType, j.sub, a.x, a.z, j.ha, a.y, b.x, b.z, j.hb, b.y, code == 1 ? "BUILT" : "refused", code);
             if (code != 1) Log("instant build: %s %.0f %.0f -> %.0f %.0f: %s (code %d)", j.kind == 1 ? "road" : j.kind == 3 ? (j.mgr == 0xfaf0 ? (j.sub >= 5 ? "sewage" : "water") : j.mgr == 0xfa98 ? "heating" : "power") : "footpath", a.x, a.z, b.x, b.z,
                                code == -300 ? "CRASH caught" : "refused by the game", code);
             diag::Count(j.kind == 1 ? "build.road" : j.kind == 3 ? (j.mgr == 0xfaf0 ? (j.sub >= 5 ? "build.sewage" : "build.water") : j.mgr == 0xfa98 ? "build.heating" : "build.power") : "build.footpath", code == 1);

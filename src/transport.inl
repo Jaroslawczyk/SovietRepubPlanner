@@ -202,59 +202,237 @@ void TrPanel() {
     ImGui::End();
 }
 
-// ---- Infrastructure (first step): points on the map -> a road of the chosen type through them, straight pieces.
-// Terrain-following routes, bridges, tunnels and the 4 modes come next (docs/roadmap.md, section 5).
+// ---- Infrastructure: points on the map -> a road routed over the terrain (user, 2026-11-28: "roads between given
+// points, regenerate, all road types, levelling, 4 standards: balance / economy / shortest / adapted to the landscape").
+// A* over a 10 m grid round the points (16 directions, so lines are not stuck to 45 degrees): cost = length x (1 + grade
+// penalty) + turn penalty, buildings blocked, game roads crossable at a price, a seeded noise for "another variant".
+// The cell path is then straightened into pieces of 10..60 m that stay on the found corridor, and given a height
+// profile: where the ground is steeper than the mode allows, the low points are raised (embankment, a bridge when
+// high - the game decides from the road's height over the ground). Cuts and tunnels are not done.
 static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static int g_infRoad = 1; static std::string g_infNote;
+static int g_infMode = 0; static unsigned g_infSeed = 1;
+static bool g_infBridgeOn = false;            // bridges over water: the game refused raised road pieces with every bridge
+                                             // tool tried (road_bridge, _concrete, _wood; sub 0/1) - test switch only
+static std::string g_infBridgeTool = "road_bridge_concrete"; static int g_infBridgeSub = 0, g_infBridgeType = -99;   // -99 = the road's type
+struct InfPiece { V3 a, b; float ha, hb; };
+static std::vector<InfPiece> g_infRoute; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0;
+// Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
+// the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge (the road raised to kInfDeck).
+const float kInfWater = 0.5f, kInfDeck = 6.0f;
+struct InfModeDef { const char* name; const char* tip; float maxGrade, slopeW, turnW, roadW, noise, waterW; };
+static const InfModeDef kInfModes[] = {
+    { "баланс", "Уклон до 8 %, умеренные повороты, мосты там, где обход намного длиннее.", 0.08f, 25, 4, 1.5f, 0.10f, 6 },
+    { "экономия", "Меньше насыпей и мостов: держится рельефа, уклон до 10 %, обходит воду, даже если дорога выходит длиннее.", 0.10f, 60, 2, 1.2f, 0.08f, 25 },
+    { "кратчайший", "Почти прямо: уклон до 15 %, мосты через воду без обходов, обходы только вокруг зданий.", 0.15f, 4, 1, 1.0f, 0.04f, 1.5f },
+    { "по ландшафту", "Уклон до 5 %, вдоль склонов и серпантином, плавные изгибы — для гор и живописных дорог.", 0.05f, 120, 0.5f, 2.0f, 0.15f, 10 },
+};
 void InfPicking() {
     if (!g_infPick) return;
     ImGuiIO& io = ImGui::GetIO();
     V3 hit; bool ok = !io.WantCaptureMouse && eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit);
     if (ImGui::IsMouseClicked(1)) { g_infPick = false; return; }
-    if (ok && ImGui::IsMouseClicked(0) && g_infPts.size() < 64) g_infPts.push_back(hit);
+    if (ok && ImGui::IsMouseClicked(0) && g_infPts.size() < 64) { g_infPts.push_back(hit); g_infRoute.clear(); }
+}
+// route one leg A -> B; appends the straightened points (world, with heights over the ground) to out
+static bool InfRouteLeg(V3 A, V3 B, const InfModeDef& M, std::vector<V3>& out, const std::vector<PathSeg>& roads) {
+    const float S = 10;
+    float x0 = std::min(A.x, B.x) - 300, z0 = std::min(A.z, B.z) - 300, x1 = std::max(A.x, B.x) + 300, z1 = std::max(A.z, B.z) + 300;
+    int W = (int)((x1 - x0) / S) + 1, H = (int)((z1 - z0) / S) + 1;
+    if ((long long)W * H > 400000) { float k = sqrtf(400000.0f / ((float)W * H)); W = (int)(W * k); H = (int)(H * k); }   // very long legs: coarser
+    const float sx = (x1 - x0) / (W - 1), sz = (z1 - z0) / (H - 1);
+    std::vector<float> hgt((size_t)W * H); std::vector<char> blk((size_t)W * H, 0); std::vector<float> extra((size_t)W * H, 0);
+    unsigned rs = g_infSeed * 2654435761u + 17;
+    // seeded smooth noise: a coarse random grid every 8 cells, interpolated
+    int NW = W / 8 + 2, NH = H / 8 + 2; std::vector<float> nz((size_t)NW * NH);
+    for (auto& v : nz) { rs = rs * 1664525u + 1013904223u; v = (rs >> 8) / 16777216.0f; }
+    for (int j = 0; j < H; ++j) for (int i = 0; i < W; ++i) {
+        float x = x0 + i * sx, z = z0 + j * sz; size_t c = (size_t)j * W + i;
+        hgt[c] = eng::TerrainHeight(x, z);
+        blk[c] = eng::Occupied(x, z) == 1 || (!g_infBridgeOn && hgt[c] < kInfWater);   // water: no bridges yet
+        float fi = i / 8.0f, fj = j / 8.0f; int a = (int)fi, b = (int)fj; float u = fi - a, v = fj - b;
+        float n = nz[(size_t)b * NW + a] * (1 - u) * (1 - v) + nz[(size_t)b * NW + a + 1] * u * (1 - v) + nz[(size_t)(b + 1) * NW + a] * (1 - u) * v + nz[(size_t)(b + 1) * NW + a + 1] * u * v;
+        extra[c] = M.noise * (n - 0.5f) * 2;
+    }
+    for (auto& r : roads) {                  // existing roads: crossing costs a little (a junction), running along them more
+        float L = hypotf(r.u2 - r.u1, r.v2 - r.v1); int n = std::max(1, (int)(L / 4));
+        for (int k = 0; k <= n; ++k) {
+            float x = r.u1 + (r.u2 - r.u1) * k / n, z = r.v1 + (r.v2 - r.v1) * k / n;
+            int i = (int)lroundf((x - x0) / sx), j = (int)lroundf((z - z0) / sz);
+            if (i >= 0 && j >= 0 && i < W && j < H) extra[(size_t)j * W + i] += M.roadW;
+        }
+    }
+    auto cellOf = [&](V3 p) { int i = std::clamp((int)lroundf((p.x - x0) / sx), 0, W - 1), j = std::clamp((int)lroundf((p.z - z0) / sz), 0, H - 1); return (size_t)j * W + i; };
+    size_t s = cellOf(A), g = cellOf(B);
+    blk[s] = blk[g] = 0;
+    static const int di[16] = { 1, 1, 0, -1, -1, -1, 0, 1, 2, 1, -1, -2, -2, -1, 1, 2 }, dj[16] = { 0, 1, 1, 1, 0, -1, -1, -1, 1, 2, 2, 1, -1, -2, -2, -1 };
+    // state = cell x 16 incoming directions (turn penalty needs the direction)
+    std::vector<float> dist((size_t)W * H * 16, 1e30f); std::vector<int> from((size_t)W * H * 16, -1);
+    typedef std::pair<float, int> QE; std::priority_queue<QE, std::vector<QE>, std::greater<QE>> q;
+    const int gi = (int)(g % W), gj = (int)(g / W);
+    auto hEst = [&](int i, int j) { return hypotf((i - gi) * sx, (j - gj) * sz); };
+    for (int d = 0; d < 16; ++d) { dist[s * 16 + d] = 0; }
+    q.push({ hEst((int)(s % W), (int)(s / W)), (int)(s * 16) });
+    int goal = -1, pops = 0;
+    while (!q.empty() && pops < 4000000) {
+        auto [f, st] = q.top(); q.pop(); ++pops;
+        size_t c = (size_t)st / 16; int din = st % 16;
+        int ci = (int)(c % W), cj = (int)(c / W);
+        float dc = dist[st];
+        if (f - hEst(ci, cj) > dc + 0.01f) continue;
+        if (c == g) { goal = st; break; }
+        for (int d = 0; d < 16; ++d) {
+            int ni = ci + di[d], nj = cj + dj[d];
+            if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+            size_t n = (size_t)nj * W + ni;
+            if (blk[n]) continue;
+            if (d >= 8) {                         // knight move: both cells it passes free
+                int ai = ci + (abs(di[d]) == 2 ? di[d] / 2 : 0), aj = cj + (abs(dj[d]) == 2 ? dj[d] / 2 : 0);
+                int bi = ci + (abs(di[d]) == 2 ? di[d] / 2 : di[d]), bj = cj + (abs(dj[d]) == 2 ? dj[d] / 2 : dj[d]);
+                if (blk[(size_t)aj * W + ai] || blk[(size_t)bj * W + bi]) continue; }
+            float L = hypotf(di[d] * sx, dj[d] * sz), grade = fabsf(hgt[n] - hgt[c]) / L;
+            float over = std::max(0.0f, grade - M.maxGrade);
+            bool wet = hgt[n] < kInfWater || hgt[c] < kInfWater;
+            if (wet) over = 0;                    // a bridge: the ground under it does not matter
+            float cost = L * (1 + M.slopeW * grade * grade + 400 * over + extra[n] + (wet ? M.waterW : 0));
+            if (c != s) {
+                float a1 = atan2f((float)dj[din], (float)di[din]), a2 = atan2f((float)dj[d], (float)di[d]);
+                float turn = fabsf(remainderf(a2 - a1, 6.2831853f));
+                cost += M.turnW * turn * turn * S + (turn > 1.6f ? 1e4f : 0);   // no hairpins sharper than ~90 degrees
+            }
+            int ns = (int)(n * 16 + d);
+            if (dc + cost < dist[ns]) { dist[ns] = dc + cost; from[ns] = st; q.push({ dc + cost + hEst(ni, nj), ns }); }
+        }
+    }
+    if (goal < 0) { Log("infrastructure: no way found (%d x %d cells, %d steps)", W, H, pops); return false; }
+    std::vector<size_t> cells;
+    for (int st = goal; st >= 0; st = from[st]) { cells.push_back((size_t)st / 16); if (from[st] < 0) break; }
+    std::reverse(cells.begin(), cells.end());
+    auto P = [&](size_t c) { return V3{ x0 + (c % W) * sx, hgt[c], z0 + (c / W) * sz }; };
+    // straighten: from the current point the farthest cell (up to 60 m) whose straight line keeps within 6 m of the
+    // cell path, crosses no building and has no grade over the mode's limit by the ground under it
+    std::vector<V3> pts{ A };
+    size_t cur = 0;
+    while (cur + 1 < cells.size()) {
+        size_t best = cur + 1;
+        for (size_t k = cur + 2; k < cells.size(); ++k) {
+            V3 a = cur == 0 ? A : P(cells[cur]), b = k + 1 == cells.size() ? B : P(cells[k]);
+            float L = hypotf(b.x - a.x, b.z - a.z);
+            if (L > 60) break;
+            bool ok = true;
+            for (size_t m = cur + 1; m < k && ok; ++m) {        // the cells between stay near the line
+                V3 c = P(cells[m]); float t = std::clamp(((c.x - a.x) * (b.x - a.x) + (c.z - a.z) * (b.z - a.z)) / (L * L), 0.0f, 1.0f);
+                ok = hypotf(a.x + (b.x - a.x) * t - c.x, a.z + (b.z - a.z) * t - c.z) < 6;
+            }
+            for (int m = 1; m < 8 && ok; ++m) { float x = a.x + (b.x - a.x) * m / 8, z = a.z + (b.z - a.z) * m / 8; ok = eng::Occupied(x, z) != 1; }
+            if (ok) best = k;
+        }
+        pts.push_back(best + 1 == cells.size() ? B : P(cells[best]));
+        cur = best;
+    }
+    if (pts.size() > 2 && hypotf(pts.back().x - pts[pts.size() - 2].x, pts.back().z - pts[pts.size() - 2].z) < 10) pts.erase(pts.end() - 2);   // a last piece under 10 m
+    for (auto& p : pts) p.y = eng::TerrainHeight(p.x, p.z);
+    out.insert(out.end(), out.empty() ? pts.begin() : pts.begin() + 1, pts.end());
+    Log("infrastructure: leg %.0f %.0f -> %.0f %.0f: %d x %d cells, %d steps, %d cells, %d pieces", A.x, A.z, B.x, B.z, W, H, pops, (int)cells.size(), (int)pts.size() - 1);
+    return true;
+}
+static void InfMakeRoute() {
+    g_infRoute.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0;
+    if (g_infPts.size() < 2) return;
+    const InfModeDef& M = kInfModes[g_infMode];
+    std::vector<PathSeg> roads;
+    {   std::vector<std::vector<V3>> L; eng::ListNetLines(0xf7a0, L);
+        for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) roads.push_back({ l[k].x, l[k].z, l[k + 1].x, l[k + 1].z }); }
+    std::vector<V3> pts;
+    for (size_t i = 1; i < g_infPts.size(); ++i)
+        if (!InfRouteLeg(g_infPts[i - 1], g_infPts[i], M, pts, roads)) { g_infNote = T("Путь не найден: на пути вода (мосты пока не строятся) или точки окружены зданиями."); return; }
+    // height profile: the road's own height at every point, steeper than the mode allows -> the low side is raised
+    // (two passes, forward and back), at most 12 m over the ground; ha = height over the ground
+    std::vector<float> h(pts.size()), L(pts.size(), 0), cap(pts.size());
+    for (size_t i = 0; i < pts.size(); ++i) {
+        bool wet = pts[i].y < kInfWater;
+        h[i] = wet ? kInfDeck : pts[i].y;                    // over water: the bridge deck
+        cap[i] = wet ? kInfDeck : pts[i].y + 12;
+        if (i) L[i] = hypotf(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    }
+    for (int it = 0; it < 4; ++it) {
+        for (size_t i = 1; i < pts.size(); ++i) h[i] = std::max(h[i], std::min(cap[i], h[i - 1] - M.maxGrade * L[i]));
+        for (size_t i = pts.size() - 1; i-- > 0;) h[i] = std::max(h[i], std::min(cap[i], h[i + 1] - M.maxGrade * L[i + 1]));
+    }
+    h.front() = pts.front().y; h.back() = pts.back().y;      // the ends sit on the ground (they join other roads)
+    for (size_t i = 1; i < pts.size(); ++i) {
+        InfPiece pc{ pts[i - 1], pts[i], h[i - 1] - pts[i - 1].y, h[i] - pts[i].y };
+        g_infRoute.push_back(pc);
+        g_infLen += L[i];
+        g_infMaxGrade = std::max(g_infMaxGrade, fabsf(h[i] - h[i - 1]) / std::max(1.0f, L[i]));
+        if (pc.ha > 1 || pc.hb > 1) ++g_infRaised;
+        if (pts[i - 1].y < kInfWater || pts[i].y < kInfWater) ++g_infBridges;
+    }
+    char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, поднятых кусков (насыпь / мост) %d, из них над водой %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infBridges);
+    g_infNote = b;
+    float lo = 1e9f, hi = -1e9f; V3 low{}; for (auto& q : pts) { if (q.y < lo) { lo = q.y; low = q; } hi = std::max(hi, q.y); }
+    Log("infrastructure: lowest point %.0f %.0f", low.x, low.z);
+    Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d (over water %d), ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infBridges, lo, hi);
+}
+static void InfBuild() {
+    std::vector<eng::InstantJob> jobs;
+    for (auto& p : g_infRoute) {
+        eng::InstantJob j; j.kind = 1; j.lineType = g_infRoad; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
+        if (p.a.y < kInfWater || p.b.y < kInfWater) { j.type = g_infBridgeTool; j.sub = g_infBridgeSub; if (g_infBridgeType != -99) j.lineType = g_infBridgeType; }
+        jobs.push_back(j);
+    }
+    eng::QueueInstant(jobs);
+    char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
+    Log("infrastructure: %d road pieces queued", (int)jobs.size());
 }
 void InfDraw() {
     if (!g_infOpen || g_infPts.empty()) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    std::vector<V3> line;
-    for (size_t i = 0; i < g_infPts.size(); ++i) {
-        if (i) for (int k = 1; k <= 20; ++k) { V3 a = g_infPts[i - 1], b = g_infPts[i]; V3 w{ a.x + (b.x - a.x) * k / 20, 0, a.z + (b.z - a.z) * k / 20 }; w.y = eng::TerrainHeight(w.x, w.z) + 1; line.push_back(w); }
-        else { V3 w = g_infPts[0]; w.y += 1; line.push_back(w); }
+    if (g_infRoute.empty()) {
+        std::vector<V3> line;
+        for (auto& p : g_infPts) { V3 w = p; w.y += 1; line.push_back(w); }
+        DrawPolyline(dl, line, IM_COL32(90, 90, 90, 150), 2.0f);
     }
-    DrawPolyline(dl, line, IM_COL32(90, 90, 90, 230), 5.0f);
+    for (auto& pc : g_infRoute) {             // pieces coloured by grade; raised ones orange
+        float g = fabsf((pc.b.y + pc.hb) - (pc.a.y + pc.ha)) / std::max(1.0f, hypotf(pc.b.x - pc.a.x, pc.b.z - pc.a.z));
+        ImU32 col = pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
+        std::vector<V3> seg;
+        for (int k = 0; k <= 6; ++k) { V3 w{ pc.a.x + (pc.b.x - pc.a.x) * k / 6, 0, pc.a.z + (pc.b.z - pc.a.z) * k / 6 }; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 6) + 1; seg.push_back(w); }
+        DrawPolyline(dl, seg, col, 5.0f);
+        ImVec2 sp; V3 e = pc.b; e.y += pc.hb + 1; if (Proj(e, sp)) dl->AddCircleFilled(sp, 2.5f, IM_COL32(40, 40, 40, 255));
+    }
     for (auto& p : g_infPts) { ImVec2 sp; if (Proj(p, sp)) dl->AddCircleFilled(sp, 6, IM_COL32(146, 45, 38, 255)); }
 }
 void InfPanel() {
-    ImGui::SetNextWindowSize(ImVec2(480, 330), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(500, 420), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("##dp_infra", &g_infOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
-    ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Инфраструктура: дорога по точкам"));
+    ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Инфраструктура: дорога между точками"));
     ImGui::Separator();
     if (ImGui::Button(g_infPick ? T("Готово (ПКМ)") : T("Точки на карте"))) g_infPick = !g_infPick;
-    ImGui::SameLine(); if (ImGui::Button(T("Очистить"))) g_infPts.clear();
-    ImGui::SameLine(); if (!g_infPts.empty() && ImGui::Button(T("Убрать последнюю"))) g_infPts.pop_back();
+    ImGui::SameLine(); if (ImGui::Button(T("Очистить"))) { g_infPts.clear(); g_infRoute.clear(); }
+    ImGui::SameLine(); if (!g_infPts.empty() && ImGui::Button(T("Убрать последнюю"))) { g_infPts.pop_back(); g_infRoute.clear(); }
     const char* roads[] = { T("грунтовая"), T("гравийная"), T("асфальт"), T("асфальт с тротуарами") };
     int ri = g_infRoad + 1; ImGui::SetNextItemWidth(220); if (ImGui::Combo(T("дорога"), &ri, roads, 4)) g_infRoad = ri - 1;
-    float L = 0; for (size_t i = 1; i < g_infPts.size(); ++i) L += hypotf(g_infPts[i].x - g_infPts[i - 1].x, g_infPts[i].z - g_infPts[i - 1].z);
-    ImGui::Text(T("Точек: %d, длина %.0f м"), (int)g_infPts.size(), L);
-    ImGui::BeginDisabled(g_infPts.size() < 2 || eng::InstantBusy());
-    if (ImGui::Button(T("Построить"))) {
-        std::vector<eng::InstantJob> jobs;
-        for (size_t i = 1; i < g_infPts.size(); ++i) {           // pieces of at most 60 m, as the street builder does
-            V3 a = g_infPts[i - 1], b = g_infPts[i]; float d = hypotf(b.x - a.x, b.z - a.z); int n = std::max(1, (int)ceilf(d / 60));
-            for (int k = 0; k < n; ++k) {
-                eng::InstantJob j; j.kind = 1; j.lineType = g_infRoad;
-                j.a = { a.x + (b.x - a.x) * k / n, 0, a.z + (b.z - a.z) * k / n }; j.b = { a.x + (b.x - a.x) * (k + 1) / n, 0, a.z + (b.z - a.z) * (k + 1) / n };
-                jobs.push_back(j);
-            }
-        }
-        eng::QueueInstant(jobs);
-        char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote = t;
-        Log("infrastructure: %d road pieces queued through %d points", (int)jobs.size(), (int)g_infPts.size());
+    ImGui::SetNextItemWidth(220);
+    if (ImGui::BeginCombo(T("режим"), T(kInfModes[g_infMode].name))) {
+        for (int k = 0; k < 4; ++k) { if (ImGui::Selectable(T(kInfModes[k].name), k == g_infMode)) { g_infMode = k; g_infRoute.clear(); } ImGui::SetItemTooltip("%s", T(kInfModes[k].tip)); }
+        ImGui::EndCombo();
     }
+    ImGui::TextWrapped("%s", T(kInfModes[g_infMode].tip));
+    ImGui::Text(T("Точек: %d"), (int)g_infPts.size());
+    ImGui::BeginDisabled(g_infPts.size() < 2);
+    if (ImGui::Button(T("Проложить путь"))) InfMakeRoute();
+    ImGui::SameLine();
+    if (ImGui::Button(T("Другой вариант"))) { g_infSeed = g_infSeed * 1103515245u + 12345u; InfMakeRoute(); }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_infRoute.empty() || eng::InstantBusy() || !eng::InstantSupported());
+    if (ImGui::Button(T("Построить"))) InfBuild();
     ImGui::EndDisabled();
     if (!g_infNote.empty()) ImGui::TextWrapped("%s", g_infNote.c_str());
     ImGui::Separator();
-    ImGui::TextWrapped("%s", T("Следующий шаг: путь по рельефу с ограничением уклона, мосты и тоннели, режимы «баланс / экономия / кратчайший / по ландшафту», ж/д и развязки."));
+    ImGui::TextDisabled("%s", T("Цвет: зелёный — ровно, жёлтый — до 8 %, красный — круче, оранжевый — насыпь или мост."));
+    ImGui::TextWrapped("%s", T("Вода обходится: мосты пока не строятся (игра не принимает приподнятую дорогу над водой — нужен разбор её инструмента мостов). Пока нет также: выемки и тоннели, ж/д, развязки и шоссе."));
     ImGui::End();
 }
 
@@ -299,6 +477,33 @@ void SettingsPanel();
 // test: DistrictPlanner.uitest = "tr <km> <passengers a day>" | "inf" | "set" | "off" - opens a panel (screenshots)
 static void UiTestTick() {
     static DWORD last = 0; if (GetTickCount() - last < 1000) return; last = GetTickCount();
+    {   std::wstring fg = GameDir() + L"DistrictPlanner.goto";         // test: "x z" - the view flies there
+        if (FILE* f = _wfopen(fg.c_str(), L"r")) { float x, z; int n = fscanf(f, "%f %f", &x, &z); fclose(f); DeleteFileW(fg.c_str()); if (n == 2) ViewGoTo(x, z); }
+    }
+    {   std::wstring fh = GameDir() + L"DistrictPlanner.hprobe";       // test: "x z dx n" - ground heights along x
+        if (FILE* f = _wfopen(fh.c_str(), L"r")) { float x, z, dx; int n; int k = fscanf(f, "%f %f %f %d", &x, &z, &dx, &n); fclose(f); DeleteFileW(fh.c_str());
+            if (k == 4) { std::string o; char b[32]; for (int i = 0; i < n && i < 200; ++i) { snprintf(b, sizeof(b), " %.1f", eng::TerrainHeight(x + dx * i, z)); o += b; } Log("hprobe %.0f %.0f step %.0f:%s", x, z, dx, o.c_str()); } }
+    }
+    {   std::wstring fb = GameDir() + L"DistrictPlanner.bridgecfg";     // test: "tool sub [type]" for the pieces over water
+        if (FILE* f = _wfopen(fb.c_str(), L"r")) { char t[64] = ""; int sub = 0, ty = -99; int k = fscanf(f, "%63s %d %d", t, &sub, &ty); fclose(f); DeleteFileW(fb.c_str());
+            if (k >= 2) { g_infBridgeOn = true; g_infBridgeTool = t; g_infBridgeSub = sub; g_infBridgeType = k >= 3 ? ty : -99; Log("bridge cfg: %s sub %d type %d", t, sub, g_infBridgeType); } }
+    }
+    // DistrictPlanner.inftest: "mode build seed dx1 dz1 dx2 dz2 [...]" - points relative to the view centre, routed,
+    // built when build is 1
+    {   std::wstring fi = GameDir() + L"DistrictPlanner.inftest";
+        if (FILE* f = _wfopen(fi.c_str(), L"r")) {
+            int mode = 0, build = 0; unsigned seed = 1; std::vector<float> v; float x;
+            if (fscanf(f, "%d %d %u", &mode, &build, &seed) == 3) while (fscanf(f, "%f", &x) == 1) v.push_back(x);
+            fclose(f);
+            V3 c;
+            if (!eng::InstantBusy() && ViewCentre(c) && DeleteFileW(fi.c_str())) {
+                g_infMode = std::clamp(mode, 0, 3); g_infSeed = seed; g_infPts.clear(); g_infOpen = true;
+                for (size_t k = 0; k + 1 < v.size(); k += 2) { V3 p{ c.x + v[k], 0, c.z + v[k + 1] }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
+                InfMakeRoute();
+                if (build && !g_infRoute.empty()) InfBuild();
+            }
+        }
+    }
     std::wstring fn = GameDir() + L"DistrictPlanner.uitest";
     FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
     char w[16] = ""; float a = 0; int b = 0; int got = fscanf(f, "%15s %f %d", w, &a, &b); fclose(f); DeleteFileW(fn.c_str());

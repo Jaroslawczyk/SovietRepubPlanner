@@ -306,6 +306,22 @@ static const char* const kPairs[][2] = {
     { "В промзону ставится гараж для грузовиков; маршруты грузовикам игрок задаёт сам.", "A truck garage is put into the zone; the player sets the truck routes." },
     { "нет грузовиков для этого груза в этом году", "no trucks for this cargo in this year" },
     { "%d × %s (%d т, %.0f км/ч), круг %.1f ч", "%d × %s (%d t, %.0f km/h), round trip %.1f h" },
+    { "баланс", "balance" },
+    { "экономия", "economy" },
+    { "кратчайший", "shortest" },
+    { "по ландшафту", "follow the landscape" },
+    { "Уклон до 8 %, умеренные повороты, мосты там, где обход намного длиннее.", "Grade up to 8 %, moderate bends, bridges where a detour is much longer." },
+    { "Меньше насыпей и мостов: держится рельефа, уклон до 10 %, обходит воду, даже если дорога выходит длиннее.", "Fewer embankments and bridges: follows the ground, grade up to 10 %, goes round water even if longer." },
+    { "Почти прямо: уклон до 15 %, мосты через воду без обходов, обходы только вокруг зданий.", "Almost straight: grade up to 15 %, straight over water, detours only round buildings." },
+    { "Уклон до 5 %, вдоль склонов и серпантином, плавные изгибы — для гор и живописных дорог.", "Grade up to 5 %, along slopes and in serpentines, smooth bends — for mountains and scenic roads." },
+    { "Инфраструктура: дорога между точками", "Infrastructure: a road between points" },
+    { "режим", "mode" },
+    { "Проложить путь", "Find the route" },
+    { "Путь не найден: на пути вода (мосты пока не строятся) или точки окружены зданиями.", "No route: water on the way (bridges are not built yet) or the points are surrounded by buildings." },
+    { "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, поднятых кусков (насыпь / мост) %d, из них над водой %d", "Route: %.0f m, %d pieces, steepest grade %.1f %%, raised pieces (embankment / bridge) %d, over water %d" },
+    { "Цвет: зелёный — ровно, жёлтый — до 8 %, красный — круче, оранжевый — насыпь или мост.", "Colour: green — level, yellow — up to 8 %, red — steeper, orange — embankment or bridge." },
+    { "Вода обходится: мосты пока не строятся (игра не принимает приподнятую дорогу над водой — нужен разбор её инструмента мостов). Пока нет также: выемки и тоннели, ж/д, развязки и шоссе.", "Water is gone round: bridges are not built yet (the game refuses a raised road over water — its bridge tool needs reverse engineering). Not yet either: cuttings and tunnels, rail, interchanges and highways." },
+    { "Точек: %d", "Points: %d" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
