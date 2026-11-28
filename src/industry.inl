@@ -352,7 +352,11 @@ void IndTick() {
     static DWORD last = 0;
     if (GetTickCount() - last > 1000 && eng::Ready()) {
         last = GetTickCount();
-        if (DeleteFileW((GameDir() + L"DistrictPlanner.indtest").c_str())) {
+        std::wstring tf = GameDir() + L"DistrictPlanner.indtest";
+        char want[64] = "";                                     // optional: the product name inside the flag file
+        if (FILE* f = _wfopen(tf.c_str(), L"r")) { if (fscanf(f, "%63s", want) != 1) want[0] = 0; fclose(f); }
+        if (DeleteFileW(tf.c_str())) {
+            if (want[0]) { auto prods = IndProducts(); for (size_t i = 0; i < prods.size(); ++i) if (prods[i] == want) g_indProduct = (int)i; Log("indtest: product '%s'", want); }
             V3 c; if (ViewCentre(c)) {
                 // the zone stands beside the middle of the game road nearest to the view (a piece of 40 m or more), 40 m
                 // off it, its streets running away from the road - the access is a short T onto the road
@@ -365,10 +369,11 @@ void IndTick() {
                     auto& l = L[i]; if (l.size() < 2) continue;
                     float len = hypotf(l.back().x - l.front().x, l.back().z - l.front().z);
                     if (len < 40) continue;
+                    if (hypotf((l.front().x + l.back().x) / 2 - c.x, (l.front().z + l.back().z) / 2 - c.z) > 2000) continue;   // the republic's border is not far away (test 2026-11-28 landed outside it)
                     cand.push_back({ hypotf((l.front().x + l.back().x) / 2 - c.x, (l.front().z + l.back().z) / 2 - c.z), i });
                 }
                 std::sort(cand.begin(), cand.end());
-                float bestScore = 1e9f, bd = 3000; V3 P{}, t{ 1, 0, 0 }, n{ 0, 0, 1 };
+                float bestScore = 1e9f, bd = 0; bool found = false; V3 P{}, t{ 1, 0, 0 }, n{ 0, 0, 1 };
                 for (size_t ci = 0; ci < cand.size() && ci < 40; ++ci) {
                     auto& l = L[cand[ci].second];
                     float len = hypotf(l.back().x - l.front().x, l.back().z - l.front().z);
@@ -385,10 +390,21 @@ void IndTick() {
                                 if (hypotf(q.u1 + du * k - x, q.v1 + dv * k - zz) < 12) { ++bad; break; }
                             }
                         }
-                        if (bad < bestScore) { bestScore = (float)bad; P = m; t = tt; n = nn; bd = cand[ci].first; }
+                        // the strip between the road and the zone (where the access street goes) must be free of lines:
+                        // the game refuses a street across the village footpaths (in-game test 2026-11-28)
+                        for (float a2 = 8; a2 <= 40; a2 += 8) for (float b2 = -60; b2 <= 60; b2 += 10) {
+                            float x = m.x + nn.x * a2 + tt.x * b2, zz = m.z + nn.z * a2 + tt.z * b2;
+                            for (auto& q : allLines) {
+                                float du = q.u2 - q.u1, dv = q.v2 - q.v1, l2 = du * du + dv * dv;
+                                float k = l2 > 0 ? std::clamp(((x - q.u1) * du + (zz - q.v1) * dv) / l2, 0.0f, 1.0f) : 0;
+                                if (l2 > 0 && hypotf(q.u1 + du * k - x, q.v1 + dv * k - zz) < 5 && !(fabsf(q.u1 - l.front().x) + fabsf(q.v1 - l.front().z) < 0.1f)) { bad += 20; break; }
+                            }
+                        }
+                        if (bad < bestScore) { bestScore = (float)bad; P = m; t = tt; n = nn; bd = cand[ci].first; found = true; }
                     }
                 }
-                if (bd < 3000) Log("indtest: road middle at %.0f %.0f (%.0f m from the view), obstacle score %.0f", P.x, P.z, bd, bestScore);
+                if (found) Log("indtest: road middle at %.0f %.0f (%.0f m from the view), obstacle score %.0f", P.x, P.z, bd, bestScore);
+                if (found) ViewGoTo(P.x + n.x * 60, P.z + n.z * 60);      // the view goes to the zone's road side
                 else P = c;
                 auto Q = [&](float a2, float b2) { return V3{ P.x + n.x * a2 + t.x * b2, 0, P.z + n.z * a2 + t.z * b2 }; };
                 std::vector<V3> pts = { Q(40, -120), Q(440, -120), Q(440, 120), Q(40, 120) };
