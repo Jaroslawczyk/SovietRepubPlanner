@@ -6,11 +6,14 @@
 // each building (job kind 5). Not yet: utilities for the factories, logistics (storages, stations), joining the
 // zone's streets to the game's roads.
 
-struct IndItem { int type; float u, v, w, d; int rot; float ou, ov; float cu, cv; };   // cu/cv: road connection
+struct IndItem { int type; float u, v, w, d; int rot; float ou, ov; float cu, cv; float rv = 0; };   // cu/cv: road connection, rv: its street
 struct IndZone {
     bool ok = false;
     Area a;
     std::vector<IndItem> items;
+    std::vector<IndItem> stops;          // bus stops on the zone streets (workers come by them)
+    std::vector<PathSeg> links, crosses; // footpaths from the entrances to the street edge, and their crossings
+    int linkMiss = 0;
     std::vector<PathSeg> roads;          // already cut into pieces
     bool access = false; PathSeg accessSeg{};   // street from a zone street end to the nearest end of a game road
     int wanted = 0, skipped = 0;
@@ -18,6 +21,8 @@ struct IndZone {
 bool g_pickInd = false;
 int  g_indRun = 0, g_indJobsB = 0, g_indJobsR = 0, g_indJobsD = 0;
 float g_indSetback = 9, g_indGap = 6;
+bool  g_indStops = true;              // bus stops on the zone streets + footpaths from the entrances
+int   g_indJobsS = 0, g_indJobsP = 0, g_indOkS = 0, g_indOkP = 0;
 bool  g_indNodes = true;              // put the service nodes (substations, heat exchanger) into the zone
 std::string g_indNote;
 const float kIndRoadHalf = 6;
@@ -68,7 +73,7 @@ int IndRot(const BuildingType& t, float want, const Conn** cOut) {
 
 void GenIndustry() {
     IndZone& z = g_indZone; Area& a = z.a;
-    z.items.clear(); z.roads.clear(); z.skipped = 0; z.access = false;
+    z.items.clear(); z.roads.clear(); z.skipped = 0; z.access = false; z.stops.clear(); z.links.clear(); z.crosses.clear(); z.linkMiss = 0;
     const auto& all = catalog::All();
     std::vector<int> todo = IndChainBuildings();
     z.wanted = (int)todo.size();
@@ -160,7 +165,7 @@ void GenIndustry() {
                     if (side == 1 && roadV + kIndRoadHalf + g_indSetback + d > a.maxV) break;
                     if (!groundOk(cu - w / 2 - 2, cv - d / 2 - 2, cu + w / 2 + 2, cv + d / 2 + 2)) continue;
                     V2 off = ParkTurn(rot, all[t].cx, all[t].cz);
-                    IndItem it{ t, cu, cv, w, d, rot, cu - off.u, cv - off.v, cu, cv };
+                    IndItem it{ t, cu, cv, w, d, rot, cu - off.u, cv - off.v, cu, cv, roadV };
                     if (c) { V2 o = ParkTurn(rot, c->x, c->z); it.cu = it.ou + o.u; it.cv = it.ov + o.v; }
                     z.items.push_back(it);
                     { V3 wp = LocalToWorld(a, it.ou, it.ov, 0); Log("industry zone: '%s' rot %d at %.0f %.0f, %.0f x %.0f m, row %s, front %.1f m from the street axis", all[t].id.c_str(), rot, wp.x, wp.z, w, d, side ? "north" : "south", fabsf(frontV - roadV)); }
@@ -199,6 +204,71 @@ void GenIndustry() {
         if (corridorClear(false, crossU, bandRoadV.front(), bandRoadV.back())) addCut(false, crossU, bandRoadV.front(), bandRoadV.back(), bandRoadV);
         else Log("industry zone: the cross street would cross a game line - the bands stay apart");
     }
+    // Stops: workers come by bus. Each band street gets as many stops as its length needs for the walking distance of
+    // the district panel, spread evenly and kept off the driveways; the street is cut where a stop stands (the stop's
+    // road connections are the joints, as in the district).
+    {
+        int stopType = -1;
+        for (size_t t = 0; t < all.size(); ++t) if (kStopIds[g_stopKind][0] && all[t].id == kStopIds[g_stopKind]) stopType = (int)t;
+        if (stopType >= 0 && g_indStops) {
+            const BuildingType& st = all[stopType];
+            float hl = 0; for (auto& c : st.conns) if (c.kind == 1) hl = std::max(hl, fabsf(c.x));
+            if (hl < 5) hl = st.sx / 2;
+            for (size_t b = 0; b < bandRoadV.size(); ++b) {
+                float L = crossU + kIndRoadHalf + hl + 12, R = std::min(bandEndU[b] + 25, uLimitOf[b]) - hl - 12;
+                if (R <= L) continue;
+                int n = std::max(1, (int)ceilf((R - L) / (g_walk * 1.2f)));
+                for (int k = 0; k < n; ++k) {
+                    float su = L + (R - L) * (k + 0.5f) / n, best = -1;
+                    for (float d = 0; d < 60 && best < 0; d += 4) for (int sg = -1; sg <= 1; sg += 2) {
+                        float u = su + sg * d; bool bad = u < L || u > R;
+                        for (float cu : cutsAt[b]) if (fabsf(cu - u) < hl + 8) bad = true;
+                        if (!bad) { best = u; break; }
+                    }
+                    if (best < 0) continue;
+                    IndItem it{ stopType, best + st.cx, bandRoadV[b] + st.cz, st.sx, st.sz, 0, best, bandRoadV[b], best, bandRoadV[b], bandRoadV[b] };
+                    z.stops.push_back(it);
+                    std::vector<PathSeg> cut;
+                    for (auto& rd : z.roads) {
+                        bool here = fabsf(rd.v1 - bandRoadV[b]) < 0.5f && fabsf(rd.v2 - bandRoadV[b]) < 0.5f && best + hl > std::min(rd.u1, rd.u2) && best - hl < std::max(rd.u1, rd.u2);
+                        if (!here) { cut.push_back(rd); continue; }
+                        float a0 = std::min(rd.u1, rd.u2), b0 = std::max(rd.u1, rd.u2);
+                        if (best - hl - a0 >= 9) cut.push_back({ a0, rd.v1, best - hl, rd.v1 });
+                        if (b0 - best - hl >= 9) cut.push_back({ best + hl, rd.v1, b0, rd.v1 });
+                    }
+                    z.roads.swap(cut);
+                }
+            }
+        }
+        // footpaths: from a pedestrian entrance that looks towards its street, 3 m out, then straight to 2 m past the
+        // street's edge; and a crossing over the street (the game joins a footpath to a road only by a crossing)
+        for (auto& it : z.items) {
+            const BuildingType& t = all[it.type];
+            bool done = false, has = false;
+            for (auto& c : t.conns) {
+                if (c.kind != 0 || done) continue;
+                has = true;
+                V2 o = ParkTurn(it.rot, c.x, c.z); o.u += it.ou; o.v += it.ov;
+                V2 n = ParkTurn(it.rot, c.dx, c.dz); float nl = hypotf(n.u, n.v);
+                if (nl < 0.01f) continue;
+                n.u /= nl; n.v /= nl;
+                float toward = it.rv > o.v ? 1.0f : -1.0f;
+                if (n.v * toward < 0.3f) continue;               // the entrance looks away from the street
+                V2 P{ o.u + n.u * 3, o.v + n.v * 3 };
+                float edge = it.rv - toward * (kIndRoadHalf + 2), farV = it.rv + toward * (kIndRoadHalf + 2);
+                bool clash = false;                                 // not onto a driveway point
+                for (auto& o2 : z.items) if (fabsf(o2.cu - P.u) < 4 && fabsf(o2.rv - it.rv) < 0.5f) clash = true;
+                for (auto& sp : z.stops) if (fabsf(sp.ou - P.u) < 12 && fabsf(sp.rv - it.rv) < 0.5f) clash = true;
+                if (clash || fabsf(edge - o.v) < 5) continue;
+                z.links.push_back({ o.u, o.v, P.u, P.v });
+                z.links.push_back({ P.u, P.v, P.u, edge });
+                z.crosses.push_back({ P.u, edge, P.u, farV });
+                done = true;
+            }
+            if (has && !done) ++z.linkMiss;
+        }
+        Log("industry zone: %d stops, %d footpath pieces, %d crossings, %d buildings without a straight footpath to their street", (int)z.stops.size(), (int)z.links.size(), (int)z.crosses.size(), z.linkMiss);
+    }
     // access: the zone's loose street ends against the ends of the game's road pieces (a street end on the middle of
     // another street is refused, an end on an end joins); the shortest free straight way, 9..400 m
     {
@@ -232,7 +302,7 @@ void GenIndustry() {
     }
     z.ok = true;
     char b[220];
-    snprintf(b, sizeof(b), T("Размещено зданий %d из %d, улиц %d отрезков%s"), (int)z.items.size(), z.wanted, (int)z.roads.size(),
+    snprintf(b, sizeof(b), T("Размещено зданий %d из %d, остановок %d, улиц %d отрезков%s"), (int)z.items.size(), z.wanted, (int)z.stops.size(), (int)z.roads.size(),
              z.skipped ? T(" — остальные не поместились, увеличьте зону") : "");
     g_indNote = b;
     g_indNote += z.access ? T(" Выезд к дороге игры построится.") : T(" Дороги игры в 400 м нет — присоедините улицу сами.");
@@ -257,6 +327,13 @@ void IndBuild() {
     if (eng::InstantBusy() || !z.ok) return;
     const auto& all = catalog::All();
     std::vector<eng::InstantJob> jobs;
+    // order (user, 2026-11-28): stops (joints of the streets), the zone streets and the access street, the buildings,
+    // their driveways, the footpaths; crossings wait until their street is finished
+    for (auto& it : z.stops) {
+        eng::InstantJob j; j.kind = 0; j.type = all[it.type].id; j.a = LocalToWorld(z.a, it.ou, it.ov, 0);
+        j.rot = g_buildRotSign * (atan2f(z.a.uz, z.a.ux) + it.rot * kPi / 2); jobs.push_back(j);
+    }
+    g_indJobsS = (int)jobs.size();
     for (auto& r : z.roads) {
         if (hypotf(r.u2 - r.u1, r.v2 - r.v1) < 9) continue;    // the game refuses roads under ~9 m
         eng::InstantJob j; j.kind = 1; j.lineType = 1;         // asphalt
@@ -274,7 +351,7 @@ void IndBuild() {
             jobs.push_back(j);
         }
     }
-    g_indJobsR = (int)jobs.size();
+    g_indJobsR = (int)jobs.size() - g_indJobsS;
     for (auto& it : z.items) {
         eng::InstantJob j; j.kind = 0; j.type = all[it.type].id;
         j.a = LocalToWorld(z.a, it.ou, it.ov, 0);
@@ -289,22 +366,37 @@ void IndBuild() {
         jobs.push_back(j); ++nd;
     }
     g_indJobsD = nd;
+    for (auto& l : z.links) {
+        if (hypotf(l.u2 - l.u1, l.v2 - l.v1) < 2) continue;
+        eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
+        j.a = LocalToWorld(z.a, l.u1, l.v1, 0); j.b = LocalToWorld(z.a, l.u2, l.v2, 0); jobs.push_back(j);
+    }
+    g_indJobsP = (int)jobs.size() - g_indJobsS - g_indJobsR - g_indJobsB - g_indJobsD;
+    for (auto& c : z.crosses) {
+        eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
+        j.a = LocalToWorld(z.a, c.u1, c.v1, 0); j.b = LocalToWorld(z.a, c.u2, c.v2, 0); g_crossPending.push_back(j);
+    }
     eng::QueueInstant(jobs);
     g_indRun = 1;
-    Log("industry build: %d street pieces, %d buildings, %d driveway checks queued", g_indJobsR, g_indJobsB, g_indJobsD);
+    Log("industry build: %d stops, %d street pieces, %d buildings, %d driveway checks, %d footpath pieces queued, %d crossings waiting", g_indJobsS, g_indJobsR, g_indJobsB, g_indJobsD, g_indJobsP, (int)z.crosses.size());
 }
 
 std::vector<int> g_indRetry;            // items refused for uneven ground: levelled, then built again
 int g_indOkR = 0, g_indOkB = 0, g_indOkD = 0;
 void IndTick() {
     IndZone& z = g_indZone; const auto& all = catalog::All();
+    if (!g_open) CrossTick();                           // the pending crossings (district and zone) also when the panel is closed
     if (g_indRun == 1 && !eng::InstantBusy()) {
         std::vector<int> c; eng::InstantResults(c);
-        g_indOkR = g_indOkB = g_indOkD = 0; g_indRetry.clear();
+        g_indOkR = g_indOkB = g_indOkD = g_indOkS = g_indOkP = 0; g_indRetry.clear();
+        const int S = g_indJobsS, R = S + g_indJobsR, B = R + g_indJobsB, D = B + g_indJobsD;
         for (size_t i = 0; i < c.size(); ++i) {
-            if ((int)i < g_indJobsR) g_indOkR += c[i] == 1;
-            else if ((int)i < g_indJobsR + g_indJobsB) { int k = (int)i - g_indJobsR; if (c[i] == -1) ++g_indOkB; else if (c[i] == 10 && k < (int)z.items.size()) g_indRetry.push_back(k); }
-            else g_indOkD += c[i] == 1;
+            int ii = (int)i;
+            if (ii < S) g_indOkS += c[i] == -1;
+            else if (ii < R) g_indOkR += c[i] == 1 || c[i] == 2;
+            else if (ii < B) { int k = ii - R; if (c[i] == -1) ++g_indOkB; else if (c[i] == 10 && k < (int)z.items.size()) g_indRetry.push_back(k); }
+            else if (ii < D) g_indOkD += c[i] == 1;
+            else g_indOkP += c[i] == 1;
         }
         if (!g_indRetry.empty()) {                       // level a pad under each (mean height, 4 m margin), then retry
             std::vector<V3> pts;
@@ -341,9 +433,9 @@ void IndTick() {
         g_indRun = 4;
     }
     if (g_indRun == 4) {
-        char t[200]; snprintf(t, sizeof(t), T("Построено: улиц %d/%d, зданий %d/%d, подъездов %d/%d"), g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD);
+        char t[240]; snprintf(t, sizeof(t), T("Построено: остановок %d/%d, улиц %d/%d, зданий %d/%d, подъездов %d/%d, дорожек %d/%d (переходы — когда улицы достроят)"), g_indOkS, g_indJobsS, g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD, g_indOkP, g_indJobsP);
         g_indNote = t; g_indRun = 0;
-        Log("industry summary: streets %d/%d, buildings %d/%d, driveways %d/%d", g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD);
+        Log("industry summary: stops %d/%d, streets %d/%d, buildings %d/%d, driveways %d/%d, footpaths %d/%d", g_indOkS, g_indJobsS, g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD, g_indOkP, g_indJobsP);
         diag::Count("industry.buildings_all_ok", g_indOkB == g_indJobsB);
         diag::Count("industry.driveways_all_ok", g_indOkD >= g_indJobsD);
         diag::DumpNow("industry build finished");
@@ -423,6 +515,9 @@ void DrawIndustry() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     DrawPolyline(dl, [&] { auto o = z.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(230, 150, 60, 210), 2.0f);
     for (auto& r : z.roads) DrawPolyline(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), IM_COL32(90, 90, 90, 230), 6.0f);
+    for (auto& l : z.links) DrawPolyline(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), IM_COL32(225, 200, 150, 240), 3.0f);
+    for (auto& l : z.crosses) DrawPolyline(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), IM_COL32(255, 255, 255, 220), 3.0f);
+    for (auto& sp : z.stops) { ImVec2 q; if (Proj(LocalToWorld(z.a, sp.ou, sp.ov), q)) { dl->AddRectFilled(ImVec2(q.x - 7, q.y - 7), ImVec2(q.x + 7, q.y + 7), IM_COL32(40, 110, 220, 230)); dl->AddText(ImVec2(q.x - 4, q.y - 8), IM_COL32(255, 255, 255, 255), "A"); } }
     if (z.access) DrawPolyline(dl, Sample(z.a, z.accessSeg.u1, z.accessSeg.v1, z.accessSeg.u2, z.accessSeg.v2), IM_COL32(60, 60, 160, 230), 6.0f);
     for (auto& it : z.items) {
         V3 c[4] = { LocalToWorld(z.a, it.u - it.w / 2, it.v - it.d / 2), LocalToWorld(z.a, it.u + it.w / 2, it.v - it.d / 2),
@@ -452,6 +547,7 @@ void IndZoneUi() {
     ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("отступ от улицы, м"), &g_indSetback, 6, 20, "%.0f");
     ImGui::SameLine(); ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("зазор между зданиями, м"), &g_indGap, 3, 20, "%.0f");
     re |= ImGui::Checkbox(T("узлы сетей в зоне (подстанция, вода, канализация, тепло)"), &g_indNodes);
+    re |= ImGui::Checkbox(T("остановки и пешеходные дорожки (тип остановки и пешая доступность — из настроек района)"), &g_indStops);
     ImGui::SameLine(); ImGui::TextDisabled("(?)"); ImGui::SetItemTooltip("%s", T("Узлы обслуживают заводы в радиусе. Подвести к ним линии от источников (трансформатор, водокачка, котельная) пока нужно самому или вкладкой «Сети» района."));
     if (re && g_indZone.ok && !ImGui::IsMouseDown(0)) GenIndustry();
     if (!g_indNote.empty()) ImGui::TextWrapped("%s", g_indNote.c_str());

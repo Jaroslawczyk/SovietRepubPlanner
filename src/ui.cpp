@@ -1447,24 +1447,44 @@ void InstantStart() {
     for (auto& d : g_plan.drives) if (hypotf(d.u2 - d.u1, d.v2 - d.v1) >= 10.0f) rd.push_back(d);
     else Log("driveway %.0f %.0f - %.0f %.0f (%.1f m) left to the road check", d.u1, d.v1, d.u2, d.v2, hypotf(d.u2 - d.u1, d.v2 - d.v1));
     const auto roadPieces = Noded(rd);
-    // order: buildings (stops included), then streets - whole, cut only by length and at the stops, whose road
-    // connections they snap to - then driveways (cut where they meet each other, joined to the middle of the street),
-    // footpaths, and last the utility lines
-    for (size_t i = 0; i < g_plan.buildings.size(); ++i) {
-        const Placed& b = g_plan.buildings[i];
-        V3 w = LocalToWorld(g_area, b.u, b.v, 0);
-        if (eng::Occupied(w.x, w.z) & 1) continue;      // already there
-        g_inst.jobs.push_back(InstantBuilding(b)); g_inst.plan.push_back((int)i);
-        if (b.stop) { V3 w2 = LocalToWorld(g_area, b.ou, b.ov, 0); Log("stop building at world %.0f %.0f", w2.x, w2.z); }
+    // Order (user, 2026-11-28): the arteries first (the main street, the ring and the cross street, with the stops that
+    // stand on them - their road connections are the joints of the artery), then the other buildings, then the other
+    // streets and the driveways joined to the arteries, the footpaths and crossings, the road check of every building,
+    // and last the utility lines that are ticked.
+    auto addBuildings = [&](bool stops) {
+        for (size_t i = 0; i < g_plan.buildings.size(); ++i) {
+            const Placed& b = g_plan.buildings[i];
+            if (b.stop != stops) continue;
+            V3 w = LocalToWorld(g_area, b.u, b.v, 0);
+            if (eng::Occupied(w.x, w.z) & 1) continue;      // already there
+            g_inst.jobs.push_back(InstantBuilding(b)); g_inst.plan.push_back((int)i);
+            if (b.stop) { V3 w2 = LocalToWorld(g_area, b.ou, b.ov, 0); Log("stop building at world %.0f %.0f", w2.x, w2.z); }
+        }
+    };
+    const bool oldOrder = GetFileAttributesW((GameDir() + L"DistrictPlanner.oldorder").c_str()) != INVALID_FILE_ATTRIBUTES;   // A/B: buildings first
+    addBuildings(true);
+    if (oldOrder) addBuildings(false);
+    // arteries: the main street (at the main street's line), arcs of the ring, and the widest streets when widths differ
+    std::vector<char> roadMain(g_plan.roads.size(), 0);
+    {   float wMax = 0, wMin = 1e9f;
+        for (auto& r : g_plan.roads) { wMax = std::max(wMax, r.width); wMin = std::min(wMin, r.width); }
+        for (size_t k = 0; k < g_plan.roads.size(); ++k) {
+            const RoadSeg& r = g_plan.roads[k];
+            bool mainLine = fabsf(r.v1 - g_roadV) < 0.5f && fabsf(r.v2 - g_roadV) < 0.5f;
+            roadMain[k] = mainLine || (wMax - wMin > 0.5f && r.width >= wMax - 0.1f);
+        }
+        // an arc continues the piece before it (it takes its direction from it): same pass, right after it
+        for (size_t k = 1; k < g_plan.roads.size(); ++k) if (g_plan.roads[k].curve) roadMain[k] = roadMain[k - 1];
     }
     // a street is cut where it crosses a trail / footpath of the game, so each crossing becomes a joint of two pieces
     // (whole pieces across trails were refused, v0.38.0 test)
     // Streets go in pieces cut at every point where another street or a driveway joins or crosses them: a street or
     // driveway ending in the middle of a built street (no node there) was refused on flat, clear ground (v0.46.0 log:
     // whole cross streets and most 13 m driveways). Pieces shorter than 10 m are merged into the next (the game refuses them).
-    std::vector<PathSeg> streetPieces; std::vector<char> pieceCurve;
+    std::vector<PathSeg> streetPieces; std::vector<char> pieceCurve, pieceMain;
     for (int k = 0; k < nStreets; ++k) {
-        if (k < (int)g_plan.roads.size() && g_plan.roads[k].curve) { streetPieces.push_back(rd[k]); pieceCurve.push_back(1); continue; }   // an arc: whole
+        size_t before = streetPieces.size();
+        if (k < (int)g_plan.roads.size() && g_plan.roads[k].curve) { streetPieces.push_back(rd[k]); pieceCurve.push_back(1); pieceMain.push_back(roadMain[k]); continue; }   // an arc: whole
         std::vector<PathSeg> mine;
         for (auto& pc : roadPieces) if (pc.second == k) mine.push_back(pc.first);
         if (mine.empty()) continue;
@@ -1480,11 +1500,81 @@ void InstantStart() {
             streetPieces.push_back(cur); pieceCurve.push_back(0); cur = mine[q];
         }
         streetPieces.push_back(cur); pieceCurve.push_back(0);
+        while (pieceMain.size() < streetPieces.size()) pieceMain.push_back(k < (int)roadMain.size() && roadMain[k]);
+        (void)before;
     }
     if (GetFileAttributesW((GameDir() + L"DistrictPlanner.wholestreets").c_str()) != INVALID_FILE_ATTRIBUTES) {   // A/B switch: old behaviour
-        streetPieces.clear(); pieceCurve.clear(); for (int k = 0; k < nStreets; ++k) { streetPieces.push_back(rd[k]); pieceCurve.push_back(0); }
+        streetPieces.clear(); pieceCurve.clear(); pieceMain.clear();
+        for (int k = 0; k < nStreets; ++k) { streetPieces.push_back(rd[k]); pieceCurve.push_back(0); pieceMain.push_back(k < (int)roadMain.size() && roadMain[k]); }
     }
+    // L-corners: a node where exactly two street pieces meet at an angle (no driveway, no third street) is a kink, and the
+    // game refuses a kink at a two-piece node (village selftest 2026-11-28: all 10 refused street pieces ended at such a
+    // corner). Both pieces are shortened by up to 12 m and an arc of the game joins them - it leaves the first piece along
+    // its direction and, the corner being symmetric, arrives along the second.
+    struct Corner { V2 a, b; char main; char drive = 0; };
+    std::vector<Corner> corners;
+    // the driveways go through the same corner check (an L-shaped driveway was refused the same way)
+    std::vector<PathSeg> drivePieces;
+    for (auto& pc : roadPieces) if (pc.second >= nStreets) drivePieces.push_back(pc.first);
+    {
+        const size_t nS = streetPieces.size();
+        std::vector<PathSeg*> all; std::vector<char> curv, mainF;
+        for (size_t k = 0; k < nS; ++k) { all.push_back(&streetPieces[k]); curv.push_back(pieceCurve[k]); mainF.push_back(pieceMain[k]); }
+        for (auto& d : drivePieces) { all.push_back(&d); curv.push_back(0); mainF.push_back(0); }
+        std::vector<char> dead(all.size(), 0);
+        auto plen = [](const PathSeg& p) { return hypotf(p.u2 - p.u1, p.v2 - p.v1); };
+        auto at = [](const PathSeg& p, int e) { return e ? V2{ p.u2, p.v2 } : V2{ p.u1, p.v1 }; };
+        auto crossesBuilding = [&](V2 a, V2 b) {
+            for (auto& bl : g_plan.buildings) for (int q = 1; q < 10; ++q) {
+                float u = a.u + (b.u - a.u) * q / 10, v = a.v + (b.v - a.v) * q / 10;
+                if (fabsf(u - bl.u) < bl.w / 2 + 2 && fabsf(v - bl.v) < bl.d / 2 + 2) return true;
+            }
+            return false;
+        };
+        int arcs = 0, chords = 0;
+        for (size_t i = 0; i < all.size(); ++i) for (int ei = 0; ei < 2; ++ei) {
+            if (curv[i] || dead[i]) continue;
+            V2 n = at(*all[i], ei);
+            int cnt = 0; size_t j = 0; int ej = 0;
+            for (size_t k = 0; k < all.size(); ++k) if (!dead[k]) for (int e = 0; e < 2; ++e)
+                if (hypotf(at(*all[k], e).u - n.u, at(*all[k], e).v - n.v) < 0.5f) { ++cnt; if (k != i) { j = k; ej = e; } }
+            if (cnt != 2 || j <= i || curv[j]) continue;
+            bool stop = false; for (auto& sp : g_plan.stops) if (hypotf(sp.u - n.u, sp.v - n.v) < 20) stop = true;   // a stop's road connection
+            if (stop) continue;
+            V2 fi = at(*all[i], 1 - ei), fj = at(*all[j], 1 - ej);
+            float li = plen(*all[i]), lj = plen(*all[j]);
+            if (li < 0.5f || lj < 0.5f) continue;
+            V2 di{ (fi.u - n.u) / li, (fi.v - n.v) / li }, dj{ (fj.u - n.u) / lj, (fj.v - n.v) / lj };
+            if (di.u * dj.u + di.v * dj.v < -0.9f) continue;        // nearly straight: no corner
+            float r = std::min({ 12.0f, li - 10, lj - 10 });
+            if (r >= 8) {
+                V2 pi{ n.u + di.u * r, n.v + di.v * r }, pj{ n.u + dj.u * r, n.v + dj.v * r };
+                PathSeg& A = *all[i]; PathSeg& B = *all[j];
+                if (ei) { A.u2 = pi.u; A.v2 = pi.v; } else { A.u1 = pi.u; A.v1 = pi.v; }
+                if (ej) { B.u2 = pj.u; B.v2 = pj.v; } else { B.u1 = pj.u; B.v1 = pj.v; }
+                corners.push_back({ pi, pj, (char)(mainF[i] || mainF[j]), (char)(i >= nS || j >= nS) });
+                ++arcs;
+            } else if (hypotf(fj.u - fi.u, fj.v - fi.v) >= 10 && !crossesBuilding(fi, fj)) {
+                *all[i] = { fi.u, fi.v, fj.u, fj.v }; dead[j] = 1;    // a short L: one straight piece instead
+                ++chords;
+            }
+        }
+        // the dead ones are taken out (streets keep their flags in step)
+        std::vector<PathSeg> sp2; std::vector<char> pc2, pm2;
+        for (size_t k = 0; k < nS; ++k) if (!dead[k]) { sp2.push_back(streetPieces[k]); pc2.push_back(pieceCurve[k]); pm2.push_back(pieceMain[k]); }
+        std::vector<PathSeg> dp2;
+        for (size_t k = 0; k < drivePieces.size(); ++k) if (!dead[nS + k]) dp2.push_back(drivePieces[k]);
+        streetPieces.swap(sp2); pieceCurve.swap(pc2); pieceMain.swap(pm2); drivePieces.swap(dp2);
+        if (arcs || chords) Log("instant build: %d corners rounded with arcs, %d short L-bends replaced by one straight piece", arcs, chords);
+    }
+    int nMain = 0; for (char c : pieceMain) nMain += c;
+    Log("instant build order: %d stops, %d artery pieces, then %d buildings, %d other street pieces, driveways, footpaths, road checks, ticked utilities",
+        (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return b.stop; }), nMain,
+        (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return !b.stop; }), (int)streetPieces.size() - nMain);
+    for (int pass = 0; pass < 2; ++pass) {
+    if (pass == 1 && !oldOrder) addBuildings(false);     // the buildings come after the arteries
     for (size_t k = 0; k < streetPieces.size(); ++k) {
+        if ((pieceMain[k] != 0) != (pass == 0)) continue;
         const PathSeg& sg = streetPieces[k];
         float du = sg.u2 - sg.u1, dv = sg.v2 - sg.v1, len = sqrtf(du * du + dv * dv);
         std::vector<float> ts{ 0.0f, 1.0f };
@@ -1503,7 +1593,10 @@ void InstantStart() {
         for (size_t q = 0; q + 1 < cut.size(); ++q)
             InstantLine(1, g_roadKind, sg.u1 + du * cut[q], sg.v1 + dv * cut[q], sg.u1 + du * cut[q + 1], sg.v1 + dv * cut[q + 1]);
     }
-    for (auto& pc : roadPieces) if (pc.second >= nStreets) InstantLine(1, g_roadKind, pc.first.u1, pc.first.v1, pc.first.u2, pc.first.v2);
+    for (auto& c : corners) if (!c.drive && (c.main != 0) == (pass == 0)) InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true);   // the arcs, once both pieces stand
+    }
+    for (auto& d : drivePieces) InstantLine(1, g_roadKind, d.u1, d.v1, d.u2, d.v2);
+    for (auto& c : corners) if (c.drive) InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true);
     // footpaths: the lines that run along a street at the pavement distance are the street's own pavements when the
     // street has them; the rest is built
     auto alongStreet = [&](const PathSeg& p) {
@@ -1564,7 +1657,7 @@ void InstantStart() {
     }
     const UtilSeg* prevSeg = nullptr;
     for (auto& s : g_plan.utilLines) {      // after the buildings, so the ends snap to their connections
-        if (s.net < 3) continue;            // water, sewage and heating lines are the player's (user, 2026-11-18): power only
+        if (!g_utilBuild[std::min(s.net, 3)]) continue;   // only the ticked networks (user, 2026-11-28); net 4 (high voltage) goes with power
         // manager offset, type, sub-type, start argument - as logged from the game's own tools
         const int pw = g_powerUnder ? 20 : 10;
         // net 4: high voltage (feed of the district's own transformer)
@@ -1750,7 +1843,9 @@ void CheckGaps(const InstantRun& r) {
 // roads are built; each success is a crossing that links the houses to the street.
 bool  g_crossRunning = false;
 DWORD g_crossLast = 0;
+extern int g_indRun, g_parkRun;      // industry / park builds own the instant queue while they run (industry.inl, parks.inl)
 void CrossTick() {
+    if (!g_crossRunning && (g_indRun || g_parkRun)) return;
     if (g_crossRunning) {
         if (eng::InstantBusy()) return;
         g_crossRunning = false;

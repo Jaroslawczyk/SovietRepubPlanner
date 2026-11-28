@@ -369,26 +369,72 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (hl < 5) hl = st.sx / 2;
             std::vector<V2> pts;
             for (float v = minV + 12; v < maxV; v += 25) for (float u = minU + 12; u < maxU; u += 25) if (PolyContains(in.poly, u, v)) pts.push_back({ u, v });
-            std::vector<char> cov(pts.size(), 0);
             const float R = in.walkRadius * 0.8f;   // spare for the walk along streets, not straight
-            for (int it = 0; it < 16; ++it) {
-                int best = 0; const Lane* bl = nullptr; float bu = 0;
-                for (auto& ln : lanes) for (float u = ln.L + hl + 20; u < ln.R - hl - 20; u += 20) {
+            // candidate spots: on every lane, away from crossroads
+            struct Cand { int lane; float u; };
+            std::vector<Cand> cands;
+            for (size_t li = 0; li < lanes.size(); ++li) {
+                const Lane& ln = lanes[li];
+                for (float u = ln.L + hl + 20; u < ln.R - hl - 20; u += 20) {
                     bool nearCross = false;
                     for (float x : vus) if (fabsf(u - x) < hl + 16) nearCross = true;
-                    for (auto& sp : r.stops) if (hypotf(sp.u - u, sp.v - ln.v) < 2 * hl + 20) nearCross = true;
-                    if (nearCross) continue;
-                    int n = 0;
-                    for (size_t k = 0; k < pts.size(); ++k) if (!cov[k] && hypotf(pts[k].u - u, pts[k].v - ln.v) <= R) ++n;
-                    if (n > best) { best = n; bl = &ln; bu = u; }
+                    if (!nearCross) cands.push_back({ (int)li, u });
                 }
-                if (!bl || best < 1) break;
+            }
+            auto cv = [&](int c) { return V2{ cands[c].u, lanes[cands[c].lane].v }; };
+            auto tooClose = [&](int c, const std::vector<int>& chosen, int skip) {
+                for (size_t k = 0; k < chosen.size(); ++k) if ((int)k != skip) {
+                    V2 a = cv(c), b = cv(chosen[k]);
+                    if (hypotf(a.u - b.u, a.v - b.v) < 2 * hl + 20) return true;
+                }
+                return false;
+            };
+            // score of a set: covered points first, then the walk (sum of the distances to the nearest stop)
+            auto score = [&](const std::vector<int>& chosen) {
+                double covered = 0, walk = 0;
+                for (auto& p : pts) {
+                    float d = 1e9f;
+                    for (int c : chosen) { V2 q = cv(c); d = std::min(d, hypotf(p.u - q.u, p.v - q.v)); }
+                    if (d <= R) covered += 1;
+                    walk += std::min(d, 3 * R);
+                }
+                return covered * 1e7 - walk;
+            };
+            // 1) greedy: add stops while they cover new ground (as before)
+            std::vector<int> chosen;
+            for (int it = 0; it < 16 && !cands.empty(); ++it) {
+                double base = score(chosen), bestS = base; int bestC = -1;
+                for (size_t c = 0; c < cands.size(); ++c) {
+                    if (tooClose((int)c, chosen, -1)) continue;
+                    chosen.push_back((int)c); double sc = score(chosen); chosen.pop_back();
+                    if (sc > bestS + 5e6) { bestS = sc; bestC = (int)c; }      // must cover at least one new point
+                }
+                if (bestC < 0) break;
+                chosen.push_back(bestC);
+            }
+            // 2) the greedy set keeps its first stop in the middle and squeezes the next ones beside it: every stop is moved
+            //    in turn to the spot that is best with the others where they are, until nothing moves - the stops share the
+            //    area (user report 2026-11-28)
+            for (int pass = 0; pass < 6 && chosen.size() > 1; ++pass) {
+                bool moved = false;
+                for (size_t i = 0; i < chosen.size(); ++i) {
+                    double bestS = score(chosen); int bestC = chosen[i];
+                    for (size_t c = 0; c < cands.size(); ++c) {
+                        if ((int)c == chosen[i] || tooClose((int)c, chosen, (int)i)) continue;
+                        int keep = chosen[i]; chosen[i] = (int)c; double sc = score(chosen); chosen[i] = keep;
+                        if (sc > bestS + 1) { bestS = sc; bestC = (int)c; }
+                    }
+                    if (bestC != chosen[i]) { chosen[i] = bestC; moved = true; }
+                }
+                if (!moved) break;
+            }
+            for (int c : chosen) {
+                const Lane* bl = &lanes[cands[c].lane]; float bu = cands[c].u;
                 Placed pb{ in.stopType, bu + st.cx, bl->v + st.cz, st.sx, st.sz, false };
                 pb.rot = 0; pb.ou = bu; pb.ov = bl->v; pb.stop = true;
                 r.buildings.push_back(pb);
                 r.stops.push_back({ bu, bl->v });
                 Log("auto stop at u %.0f v %.0f, street cut %.0f..%.0f", bu, bl->v, bu - hl, bu + hl);
-                for (size_t k = 0; k < pts.size(); ++k) if (hypotf(pts[k].u - bu, pts[k].v - bl->v) <= R) cov[k] = 1;
                 std::vector<RoadSeg> cut;           // the street is cut where the stop stands
                 for (auto& rd : r.roads) {
                     bool here = fabsf(rd.v1 - bl->v) < 0.5f && fabsf(rd.v2 - bl->v) < 0.5f && bu > std::min(rd.u1, rd.u2) && bu < std::max(rd.u1, rd.u2);
@@ -399,6 +445,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 }
                 r.roads.swap(cut);
             }
+            Log("auto stops: %d placed after relocation", (int)chosen.size());
         }
         if (in.fillAll && in.houseTypes.size() > 1) {
             // "build up everything": the queue of houses is sized to the street frontage, in the requested shares,
