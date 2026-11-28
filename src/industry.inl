@@ -352,6 +352,17 @@ void IndTick() {
     static DWORD last = 0;
     if (GetTickCount() - last > 1000 && eng::Ready()) {
         last = GetTickCount();
+        {   std::wstring xf = GameDir() + L"DistrictPlanner.xremove";  // debug: "x1 z1 x2 z2" - remove a footpath stretch
+            float c4[4]; FILE* f = _wfopen(xf.c_str(), L"r"); int got = f ? fscanf(f, "%f %f %f %f", &c4[0], &c4[1], &c4[2], &c4[3]) : 0; if (f) fclose(f);
+            if (got == 4 && DeleteFileW(xf.c_str()) && !eng::InstantBusy()) { eng::InstantJob j; j.kind = 10; j.a = { c4[0], 0, c4[1] }; j.b = { c4[2], 0, c4[3] }; eng::QueueInstant({ j }); }
+        }
+        {   std::wstring xf = GameDir() + L"DistrictPlanner.xprobe";   // debug: "x1 z1 x2 z2" - probe a road piece
+            float c4[4]; FILE* f = _wfopen(xf.c_str(), L"r"); int got = f ? fscanf(f, "%f %f %f %f", &c4[0], &c4[1], &c4[2], &c4[3]) : 0; if (f) fclose(f);
+            if (got == 4 && DeleteFileW(xf.c_str()) && !eng::InstantBusy()) { eng::InstantJob j; j.kind = 9; j.a = { c4[0], 0, c4[1] }; j.b = { c4[2], 0, c4[3] }; eng::QueueInstant({ j }); }
+        }
+        if (DeleteFileW((GameDir() + L"DistrictPlanner.xtest").c_str()) && !eng::InstantBusy()) {   // experiment: road meets footpath
+            V3 c; if (ViewCentre(c)) { eng::InstantJob j; j.kind = 8; j.a = c; eng::QueueInstant({ j }); }
+        }
         std::wstring tf = GameDir() + L"DistrictPlanner.indtest";
         char want[64] = "";                                     // optional: the product name inside the flag file
         if (FILE* f = _wfopen(tf.c_str(), L"r")) { if (fscanf(f, "%63s", want) != 1) want[0] = 0; fclose(f); }
@@ -388,16 +399,6 @@ void IndTick() {
                                 float du = q.u2 - q.u1, dv = q.v2 - q.v1, l2 = du * du + dv * dv;
                                 float k = l2 > 0 ? std::clamp(((x - q.u1) * du + (zz - q.v1) * dv) / l2, 0.0f, 1.0f) : 0;
                                 if (hypotf(q.u1 + du * k - x, q.v1 + dv * k - zz) < 12) { ++bad; break; }
-                            }
-                        }
-                        // the strip between the road and the zone (where the access street goes) must be free of lines:
-                        // the game refuses a street across the village footpaths (in-game test 2026-11-28)
-                        for (float a2 = 8; a2 <= 40; a2 += 8) for (float b2 = -60; b2 <= 60; b2 += 10) {
-                            float x = m.x + nn.x * a2 + tt.x * b2, zz = m.z + nn.z * a2 + tt.z * b2;
-                            for (auto& q : allLines) {
-                                float du = q.u2 - q.u1, dv = q.v2 - q.v1, l2 = du * du + dv * dv;
-                                float k = l2 > 0 ? std::clamp(((x - q.u1) * du + (zz - q.v1) * dv) / l2, 0.0f, 1.0f) : 0;
-                                if (l2 > 0 && hypotf(q.u1 + du * k - x, q.v1 + dv * k - zz) < 5 && !(fabsf(q.u1 - l.front().x) + fabsf(q.v1 - l.front().z) < 0.1f)) { bad += 20; break; }
                             }
                         }
                         if (bad < bestScore) { bestScore = (float)bad; P = m; t = tt; n = nn; bd = cand[ci].first; found = true; }
