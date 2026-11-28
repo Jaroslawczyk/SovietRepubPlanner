@@ -1752,7 +1752,7 @@ void CrossTick() {
         g_crossRunning = false;
         std::vector<int> codes; eng::InstantResults(codes);
         std::vector<eng::InstantJob> left;
-        for (size_t i = 0; i < g_crossPending.size(); ++i) { if (i < codes.size() && codes[i] == 1) ++g_crossDone; else left.push_back(g_crossPending[i]); }
+        for (size_t i = 0; i < g_crossPending.size(); ++i) { if (i < codes.size() && codes[i] == 1) { ++g_crossDone; Log("crossing joined at %.0f %.0f -> %.0f %.0f", g_crossPending[i].a.x, g_crossPending[i].a.z, g_crossPending[i].b.x, g_crossPending[i].b.z); } else left.push_back(g_crossPending[i]); }
         if (left.size() != g_crossPending.size()) Log("crossings: %d joined, %d still waiting for their roads", (int)(g_crossPending.size() - left.size()), (int)left.size());
         g_crossPending.swap(left);
         return;

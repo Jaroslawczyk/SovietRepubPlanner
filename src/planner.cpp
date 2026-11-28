@@ -1218,7 +1218,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                     float along = fabsf(du * n.u + dv * n.v) / sqrtf(l2);   // ~1 = this street runs along the link: the cross street
                                     if (along < 0.7f) continue;
                                     float t = std::clamp(((cu - rd.u1) * du + (cv - rd.v1) * dv) / l2, 0.0f, 1.0f);
-                                    if (hypotf(rd.u1 + du * t - cu, rd.v1 + dv * t - cv) < 14 + rd.width / 2) nearJunction = true;
+                                    if (hypotf(rd.u1 + du * t - cu, rd.v1 + dv * t - cv) < 4 + rd.width / 2) nearJunction = true;
                                 }
                             }
                             if (in.crossLinks && !nearJunction) extra.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT });
