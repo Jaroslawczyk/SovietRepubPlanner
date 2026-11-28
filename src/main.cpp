@@ -205,6 +205,7 @@ static void FrameImpl(IDXGISwapChain* sc) {
             if (d != down[b]) { down[b] = d; mio.AddMouseButtonEvent(b, d); }
         }
     }
+    {   float w = eng::TakeWheel(); if (w != 0) ImGui::GetIO().AddMouseWheelEvent(0, w); ++eng::g_frame; }
     ImGui::NewFrame();
     DIAG_GUARD("eng.BeginFrame", eng::BeginFrame());
     {   // a fault inside the panel must not leave ImGui with open windows: restore its stacks and go on

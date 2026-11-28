@@ -6,11 +6,14 @@
 struct TrVeh {
     std::string id, name; int kind = 0;           // 0 bus, 1 tram, 2 metro, 3 passenger train (wagon), 4 helicopter, 5 airplane
     int cap = 0; float speed = 0, cost = 0; int y1 = 0, y2 = 9999; std::wstring preview; void* tex = nullptr; bool texTried = false;
+    int cur = 0; std::string country;             // cur: 1 roubles ($COST_RUB), 2 dollars ($COST_USD); country from $COUNTRY (a text id)
 };
 static std::vector<TrVeh> g_trVeh; static std::vector<TrVeh> g_trLocos;   // locomotives for passenger trains (no seats)
 static bool g_trOpen = false, g_trPick = false;
 static std::vector<V3> g_trPts;
 static int g_trPerDay = 2000, g_trYear = 1980, g_trPeakPct = 15; static float g_trKm = 0; static bool g_trOnlyNow = true;
+// filters (user, 2026-11-28): bought for roubles / dollars, country of the maker
+static int g_trCur = 0; static std::string g_trCountry;
 static const char* TrKindName(int k) {
     static const char* ru[] = { "Автобус", "Трамвай", "Метро", "Поезд", "Вертолёт", "Самолёт" };
     return T(ru[std::clamp(k, 0, 5)]);
@@ -45,7 +48,8 @@ static void TrLoad() {
                 else if (k == "MOVEMENT_SPEED") r.v.speed = (float)atof(rest);
                 else if (k == "RESOURCE_CAPACITY") r.v.cap = atoi(rest);
                 else if (k == "RESOURCE_TRANSPORT_TYPE") r.pass = strstr(rest, "PASSANGER") != nullptr;
-                else if (k == "COST_RUB" || k == "COST_USD") r.v.cost = (float)atof(rest);
+                else if (k == "COST_RUB" || k == "COST_USD") { r.v.cost = (float)atof(rest); r.v.cur = k == "COST_RUB" ? 1 : 2; }
+                else if (k == "COUNTRY") r.v.country = catalog::GameText(atoi(rest));
                 else if (k == "AVAILABLE") { int a = 0, b = 9999; if (sscanf(rest, "%d %d", &a, &b) >= 1) { r.v.y1 = a; r.v.y2 = b; } }
                 else if (k == "TRAINGROUP_TRAM") r.tram = true;
                 else if (k == "TRAINGROUP_METRO") r.metro = true;
@@ -115,6 +119,8 @@ static std::vector<TrResult> TrCompute() {
     for (size_t i = 0; i < g_trVeh.size(); ++i) {
         const TrVeh& v = g_trVeh[i];
         if (g_trOnlyNow && (g_trYear < v.y1 || g_trYear > v.y2)) continue;
+        if (g_trCur && v.cur != g_trCur) continue;
+        if (!g_trCountry.empty() && v.country != g_trCountry) continue;
         float speed = v.speed, eff = v.kind <= 1 ? 0.55f : v.kind == 2 ? 0.7f : v.kind == 3 ? 0.75f : 0.85f;
         int wagons = 1, cap = v.cap;
         if (v.kind == 3) { if (bestLoco <= 0) continue; speed = std::min(speed > 0 ? speed : bestLoco, bestLoco); }
@@ -173,6 +179,18 @@ void TrPanel() {
     ImGui::SetNextItemWidth(120); ImGui::InputInt(T("Пассажиров в день в одну сторону"), &g_trPerDay, 100, 1000); g_trPerDay = std::max(0, g_trPerDay);
     ImGui::SetNextItemWidth(120); ImGui::SliderInt(T("Доля часа пик, %"), &g_trPeakPct, 5, 40);
     ImGui::SetNextItemWidth(120); ImGui::InputInt(T("Год"), &g_trYear, 1, 10); ImGui::SameLine(); ImGui::Checkbox(T("только доступные в этом году"), &g_trOnlyNow);
+    {   const char* curs[3] = { T("любая валюта"), T("за рубли"), T("за доллары") };
+        ImGui::SetNextItemWidth(150); ImGui::Combo(T("валюта"), &g_trCur, curs, 3);
+        ImGui::SameLine();
+        static std::vector<std::string> countries;
+        if (countries.empty()) { for (auto& v : g_trVeh) if (!v.country.empty() && std::find(countries.begin(), countries.end(), v.country) == countries.end()) countries.push_back(v.country); std::sort(countries.begin(), countries.end()); }
+        ImGui::SetNextItemWidth(170);
+        if (ImGui::BeginCombo(T("страна"), g_trCountry.empty() ? T("все страны") : g_trCountry.c_str())) {
+            if (ImGui::Selectable(T("все страны"), g_trCountry.empty())) g_trCountry.clear();
+            for (auto& c : countries) if (ImGui::Selectable(c.c_str(), c == g_trCountry)) g_trCountry = c;
+            ImGui::EndCombo();
+        }
+    }
     auto res = TrCompute();
     ImGui::Separator();
     if (res.empty()) { ImGui::TextDisabled("%s", T("Задайте маршрут и число пассажиров.")); ImGui::End(); return; }
@@ -194,6 +212,8 @@ void TrPanel() {
             if (v.kind == 3) ImGui::Text(T("%d поездов по %d вагонов (%d мест), интервал %.0f мин"), r.count, r.wagons, v.cap * r.wagons, r.interval);
             else ImGui::Text(T("%d шт. по %d мест, интервал %.0f мин"), r.count, v.cap, r.interval);
             ImGui::TextDisabled(T("круг %.0f мин, %.0f пасс./ч на машину, скорость %.0f км/ч"), r.roundMin, r.perHour, v.speed);
+            if (v.cost > 0 || !v.country.empty())
+                ImGui::TextDisabled("%s%.0f %s%s%s", T("цена "), v.cost, v.cur == 1 ? T("руб.") : v.cur == 2 ? "$" : "", v.country.empty() ? "" : "  ·  ", v.country.c_str());
             ImGui::EndGroup();
             ImGui::PopID();
         }

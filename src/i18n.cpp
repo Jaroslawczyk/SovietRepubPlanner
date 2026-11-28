@@ -369,6 +369,14 @@ static const char* const kPairs[][2] = {
     { "примыкать к своей сети у концов", "join the own network at the ends" },
     { "Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка).", "A route end within 40 m of a road is moved onto it (junction), within 60 m of a joint of rail pieces onto that joint (switch)." },
     { "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d", "Route: %.0f m, %d pieces, steepest grade %.1f %%, embankments %d, cuttings %d, bridges %d, tunnels %d, stations %d, junctions %d" },
+    { "любая валюта", "any currency" },
+    { "за рубли", "for roubles" },
+    { "за доллары", "for dollars" },
+    { "валюта", "currency" },
+    { "страна", "country" },
+    { "все страны", "all countries" },
+    { "цена ", "price " },
+    { "руб.", "rub." },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
