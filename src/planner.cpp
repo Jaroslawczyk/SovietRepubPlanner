@@ -1992,10 +1992,13 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             // an end on a street next to its junction: the game does not join a footpath into a road junction (user)
             for (int e = 0; e < 2 && !drop; ++e) {
                 float eu = e ? p.u2 : p.u1, ev = e ? p.v2 : p.v1;
-                bool onStreet = false;
-                for (auto& rd : r.roads) if (segDist(eu, ev, rd.u1, rd.v1, rd.u2, rd.v2) < rd.width / 2 + 3.0f) onStreet = true;
+                bool onStreet = false, onAxis = false;
+                for (auto& rd : r.roads) { float d = segDist(eu, ev, rd.u1, rd.v1, rd.u2, rd.v2); if (d < rd.width / 2 + 3.0f) onStreet = true; if (d < 0.6f) onAxis = true; }
                 if (!onStreet) continue;
-                for (auto& j : junc) if (hypotf(j.u - eu, j.v - ev) < 12.0f + 4.0f) { drop = true; ++nearJ; break; }
+                // an entrance link ending on the axis was placed >= 10.5 m from every node already (v0.97); the 16 m
+                // rule dropped 9 of them, the game took such a link in a probe
+                const float lim = onAxis ? 10.4f : 12.0f + 4.0f;
+                for (auto& j : junc) if (hypotf(j.u - eu, j.v - ev) < lim) { drop = true; ++nearJ; break; }
             }
             for (size_t b = 0; b < r.buildings.size() && !drop; ++b) {
                 const Placed& B = r.buildings[b];

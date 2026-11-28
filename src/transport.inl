@@ -782,6 +782,16 @@ static void UiTestTick() {
         if (FILE* f = _wfopen(fh.c_str(), L"r")) { float x, z, dx; int n; int k = fscanf(f, "%f %f %f %d", &x, &z, &dx, &n); fclose(f); DeleteFileW(fh.c_str());
             if (k == 4) { std::string o; char b[32]; for (int i = 0; i < n && i < 200; ++i) { snprintf(b, sizeof(b), " %.1f", eng::TerrainHeight(x + dx * i, z)); o += b; } Log("hprobe %.0f %.0f step %.0f:%s", x, z, dx, o.c_str()); } }
     }
+    {   std::wstring fl = GameDir() + L"DistrictPlanner.pathtest1";     // test: "x1 z1 x2 z2" - one gravel footpath piece (world)
+        if (FILE* f = _wfopen(fl.c_str(), L"r")) {
+            float c4[4]; int k = fscanf(f, "%f %f %f %f", &c4[0], &c4[1], &c4[2], &c4[3]); fclose(f);
+            if (!eng::InstantBusy() && DeleteFileW(fl.c_str()) && k == 4) {
+                eng::InstantJob j; j.kind = 2; j.lineType = 0; j.a = { c4[0], 0, c4[1] }; j.b = { c4[2], 0, c4[3] };
+                eng::QueueInstant({ j });
+                Log("pathtest1: %.1f %.1f -> %.1f %.1f", c4[0], c4[1], c4[2], c4[3]);
+            }
+        }
+    }
     {   std::wstring fl = GameDir() + L"DistrictPlanner.linetest";     // test: "mgr type sub tool x1 z1 x2 z2 [ha hb]" - one line piece
         if (FILE* f = _wfopen(fl.c_str(), L"r")) {
             int mgr = 0, ty = 0, sub = 0, curve = 0; char tool[64] = ""; float x1, z1, x2, z2, ha = 0, hb = 0;

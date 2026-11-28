@@ -1898,11 +1898,16 @@ void InstantStart() {
     // street has them; the rest is built
     auto alongStreet = [&](const PathSeg& p) {
         if (g_roadKind != 2) return false;
+        // only a line really along the street: both horizontal or both vertical, beside the street's own stretch
+        // (was: any slanted entrance link counted as "vertical" and 9 of them were never built - in-game 2026-11-29)
         for (auto& rd : g_plan.roads) {
-            bool horiz = rd.v1 == rd.v2, phoriz = p.v1 == p.v2;
-            if (horiz != phoriz) continue;
+            bool horiz = fabsf(rd.v1 - rd.v2) < 0.01f, vert = fabsf(rd.u1 - rd.u2) < 0.01f;
+            bool phoriz = fabsf(p.v1 - p.v2) < 0.01f, pvert = fabsf(p.u1 - p.u2) < 0.01f;
+            if (!((horiz && phoriz) || (vert && pvert))) continue;
             float off = horiz ? fabsf(p.v1 - rd.v1) : fabsf(p.u1 - rd.u1);
-            if (off > rd.width / 2 + 0.5f && off < rd.width / 2 + 3.5f) return true;
+            float a0 = horiz ? std::min(rd.u1, rd.u2) : std::min(rd.v1, rd.v2), a1 = horiz ? std::max(rd.u1, rd.u2) : std::max(rd.v1, rd.v2);
+            float pm = horiz ? (p.u1 + p.u2) / 2 : (p.v1 + p.v2) / 2;
+            if (off > rd.width / 2 + 0.5f && off < rd.width / 2 + 3.5f && pm > a0 - 1 && pm < a1 + 1) return true;
         }
         return false;
     };
@@ -1916,6 +1921,11 @@ void InstantStart() {
             if (k >= g_plan.pathBuild.size() || g_plan.pathBuild[k]) { built.push_back(g_plan.paths[k]); srcOf.push_back((int)k); }
         auto pieces = Noded(built);
         for (auto& pc : pieces) pc.second = srcOf[pc.second];
+        {   // debug: every planned link must come out of the noding in one piece at least
+            std::vector<char> seen(g_plan.paths.size(), 0);
+            for (auto& pc : pieces) seen[pc.second] = 1;
+            for (size_t k = 0; k < srcOf.size(); ++k) if (!seen[srcOf[k]]) { const PathSeg& p = g_plan.paths[srcOf[k]]; V3 a = LocalToWorld(g_area, p.u1, p.v1, 0), b = LocalToWorld(g_area, p.u2, p.v2, 0); Log("footpath %.1f %.1f -> %.1f %.1f lost in noding", a.x, a.z, b.x, b.z); }
+        }
         std::vector<eng::InstantJob> kerbJobs;   // pieces along the far kerb of a paired crossing: queued after the crossings
         auto isLink = [&](int src) {
             const auto& p = g_plan.paths[src];
@@ -1925,6 +1935,7 @@ void InstantStart() {
         for (int pass = 0; pass < 2; ++pass)
             for (auto& pc : pieces) {
                 if (pc.second < (int)g_plan.pathBuild.size() && !g_plan.pathBuild[pc.second]) continue;
+                if (pass == 1 && isLink(pc.second) && alongStreet(pc.first)) { V3 a = LocalToWorld(g_area, pc.first.u1, pc.first.v1, 0); Log("entrance footpath at %.1f %.1f skipped as a pavement line", a.x, a.z); }
                 if (alongStreet(pc.first) || isLink(pc.second) != (pass == 1)) continue;
                 {   // a piece crossing a street of the plan waits until that street is finished (see CrossTick)
                     const PathSeg& q = pc.first; bool crosses = false;
@@ -1949,6 +1960,7 @@ void InstantStart() {
                         eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
                         j.a = LocalToWorld(g_area, q.u1, q.v1, 0); j.b = LocalToWorld(g_area, q.u2, q.v2, 0);
                         g_crossPending.push_back(j);
+                        Log("queued to wait for the street: footpath %.1f %.1f -> %.1f %.1f", j.a.x, j.a.z, j.b.x, j.b.z);
                         continue;
                     }
                 }
@@ -1958,6 +1970,7 @@ void InstantStart() {
                     kerbJobs.push_back(j);
                     continue;
                 }
+                if (pass == 1) { V3 a = LocalToWorld(g_area, pc.first.u1, pc.first.v1, 0), b = LocalToWorld(g_area, pc.first.u2, pc.first.v2, 0); Log("entrance footpath queued now %.1f %.1f -> %.1f %.1f", a.x, a.z, b.x, b.z); }
                 InstantLine(2, g_pathKind - 1, pc.first.u1, pc.first.v1, pc.first.u2, pc.first.v2);
             }
         g_crossPending.insert(g_crossPending.end(), kerbJobs.begin(), kerbJobs.end());
