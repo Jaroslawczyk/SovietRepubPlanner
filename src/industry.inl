@@ -20,6 +20,7 @@ struct IndZone {
     std::vector<Conv> convs;             // conveyors: output port of a producer -> input port of a consumer
     int linkMiss = 0;
     std::vector<PathSeg> roads;          // already cut into pieces
+    std::vector<PathSeg> spurs;          // spur streets to corridor suppliers: built after the buildings
     bool access = false; PathSeg accessSeg{};   // street from a zone street end to the nearest end of a game road
     int wanted = 0, skipped = 0;
 } g_indZone;
@@ -84,7 +85,7 @@ int IndRot(const BuildingType& t, float want, const Conn** cOut) {
 
 void GenIndustry() {
     IndZone& z = g_indZone; Area& a = z.a;
-    z.items.clear(); z.roads.clear(); z.skipped = 0; z.access = false; z.convs.clear(); z.engines.clear(); z.convMiss = 0; z.stops.clear(); z.links.clear(); z.crosses.clear(); z.linkMiss = 0;
+    z.items.clear(); z.roads.clear(); z.skipped = 0; z.access = false; z.convs.clear(); z.engines.clear(); z.convMiss = 0; z.spurs.clear(); z.stops.clear(); z.links.clear(); z.crosses.clear(); z.linkMiss = 0;
     const auto& all = catalog::All();
     if (GetFileAttributesW((GameDir() + L"DistrictPlanner.conv").c_str()) != INVALID_FILE_ATTRIBUTES) g_indConv = true;   // test switch
     std::vector<int> todo = IndChainBuildings();
@@ -164,14 +165,19 @@ void GenIndustry() {
         float D = 0;
         for (size_t k = next; k < todo.size(); ++k) { const Conn* c = nullptr; int r = IndRot(all[todo[k]], 1, &c); float d = (r & 1) ? all[todo[k]].sx : all[todo[k]].sz; if (r < 0) d = all[todo[k]].sz; D = std::max(D, d); }
         float roadV = vStart + D + g_indSetback + kIndRoadHalf;
+        // Planned layout (user, 2026-11-28): a chain with conveyor suppliers gets one street along the zone's south edge and
+        // the whole zone north of it as one block - belts cannot cross a street, so a street through the middle halves it.
+        const bool chainBlock = !suppliers.empty() && bandRoadV.empty();
+        if (chainBlock) roadV = vStart + kIndRoadHalf;
         {   // the street position (up to 40 m further) with the longest run free of game lines
             float bestV = roadV, bestL = clearTo(roadV, crossU);
-            for (float dv = 5; dv <= 40 && roadV + dv + kIndRoadHalf < a.maxV; dv += 5) { float l = clearTo(roadV + dv, crossU); if (l > bestL + 20) { bestL = l; bestV = roadV + dv; } }
+            for (float dv = 5; dv <= (chainBlock ? 20 : 40) && roadV + dv + kIndRoadHalf < a.maxV; dv += 5) { float l = clearTo(roadV + dv, crossU); if (l > bestL + 20) { bestL = l; bestV = roadV + dv; } }
             roadV = bestV;
         }
         if (roadV + kIndRoadHalf > a.maxV) break;
         const float uLimit = clearTo(roadV, crossU);
         float u[2] = { rowStart, rowStart };
+        if (chainBlock) u[0] = u[1] = std::max(rowStart, (a.minU + a.maxU) / 2 - 50);   // the chain in the middle: suppliers fit on both sides
         std::vector<float> cuts; float endU = rowStart;
         bool any = false;
         for (size_t k = next; k < todo.size();) {
@@ -180,6 +186,7 @@ void GenIndustry() {
             int first = u[1] < u[0] ? 1 : 0;                         // the shorter row first: both sides of the street fill
             for (int si = 0; si < 2 && !placed; ++si) {
                 int side = si ? 1 - first : first;                    // 0 = south row (faces +v), 1 = north row (faces -v)
+                if (chainBlock && side == 0) continue;
                 const Conn* c = nullptr;
                 int rot = IndRot(all[t], side == 0 ? 1.0f : -1.0f, &c);
                 if (rot < 0) { rot = side == 0 ? 0 : 2; c = nullptr; }
@@ -205,6 +212,7 @@ void GenIndustry() {
             ++k;                                                    // does not fit in this band: try the next building
         }
         if (any) { bandRoadV.push_back(roadV); cutsAt.push_back(cuts); bandEndU.push_back(endU); uLimitOf.push_back(uLimit + 4); }
+        if (chainBlock && any) break;                               // one street only: the block north of it stays whole
         vStart = roadV + kIndRoadHalf + g_indSetback + D + 10;
         if (!any && next >= todo.size()) break;
     }
@@ -252,6 +260,10 @@ void GenIndustry() {
         if (!groundOk(cu - w / 2 - 2, cv - d / 2 - 2, cu + w / 2 + 2, cv + d / 2 + 2)) return false;
         for (size_t k = 0; k < z.items.size(); ++k) { if ((int)k == skip) continue; const IndItem& o = z.items[k]; if (fabsf(cu - o.u) < (w + o.w) / 2 + margin && fabsf(cv - o.v) < (d + o.d) / 2 + margin) return false; }
         for (auto& e : z.engines) if (fabsf(cu - e.o.u) < w / 2 + 9 && fabsf(cv - e.o.v) < d / 2 + 9) return false;
+        for (auto& rd : z.spurs) for (int q = 0; q <= 10; ++q) {
+            float u = rd.u1 + (rd.u2 - rd.u1) * q / 10, v = rd.v1 + (rd.v2 - rd.v1) * q / 10;
+            if (fabsf(u - cu) < w / 2 + kIndRoadHalf + 3 && fabsf(v - cv) < d / 2 + kIndRoadHalf + 3) return false;
+        }
         for (auto& rd : z.roads) for (int q = 0; q <= 10; ++q) {
             float u = rd.u1 + (rd.u2 - rd.u1) * q / 10, v = rd.v1 + (rd.v2 - rd.v1) * q / 10;
             if (fabsf(u - cu) < w / 2 + kIndRoadHalf + 3 && fabsf(v - cv) < d / 2 + kIndRoadHalf + 3) return false;
@@ -274,6 +286,7 @@ void GenIndustry() {
             if (extraW > 0 && fabsf(u - extraC.u) < extraW / 2 + 1 && fabsf(v - extraC.v) < extraD / 2 + 1) return false;
             for (auto& e : z.engines) if (hypotf(u - e.o.u, v - e.o.v) < 8) return false;
             for (auto& rd : z.roads) if (SegDist(rd, u, v) < kIndRoadHalf + 3) return false;   // "Мешает другая инфраструктура"
+            for (auto& rd : z.spurs) if (SegDist(rd, u, v) < kIndRoadHalf + 3) return false;
             for (auto& dv : predictedDrives) if (SegDist(dv, u, v) < 4) return false;          // nor a driveway
         }
         return true;
@@ -487,6 +500,111 @@ void GenIndustry() {
     for (int st : pending) order.push_back(st);
     for (int st : order) {
         syncUsed();
+        // Planned layout first (user, 2026-11-28): a straight corridor out of a free input of the consumer - consumer input
+        // <- engine (front output facing the input) <- supplier (its output facing the engine's top input), all on the
+        // input's axis. The corridor is tried at growing lengths, so a second supplier of the same consumer stands
+        // behind the first one; the shortest corridor that fits wins. Only when no corridor fits, the free route search.
+        {
+            const BuildingType* et = engType >= 0 ? &all[engType] : nullptr;
+            const Conn* eci = nullptr; const Conn* eco = nullptr;
+            if (et) for (auto& c : et->conns) { if (c.kind == 12 && !eci) eci = &c; if (c.kind == 13 && !eco && fabsf(c.x) < 1) eco = &c; }
+            float bestC = 1e9f; IndItem bIt{}; IndZone::Engine bE{}; IndZone::Conv b1{}, b2{}; int bCons = -1, bIn = -1;
+            int rj[9] = {}, nIn = 0, bx[3] = {};
+            PathSeg bSpur{}; bool bNeed = false;
+            for (size_t ci2 = 0; ci2 < z.items.size() && eci && eco; ++ci2) {
+                const IndItem& cons = z.items[ci2];
+                bool takes = false; for (auto& pr : all[st].prod) for (auto& cs : all[cons.type].cons) if (pr.first == cs.first) takes = true;
+                if (!takes) continue;
+                auto ins = portsOf(cons.type, cons.rot, cons.ou, cons.ov, 12);
+                for (size_t k = 0; k < ins.size(); ++k) {
+                    if (usedIn[ci2][k]) continue; ++nIn;
+                    const Port& C = ins[k]; V2 ax = C.axis;
+                    for (int rot = 0; rot < 4; ++rot) for (auto& lp : portsOf(st, rot, 0, 0, 13)) {
+                        if (lp.axis.u * -ax.u + lp.axis.v * -ax.v < 0.6f) { ++rj[0]; continue; }          // the output must face back along the corridor
+                        float w = (rot & 1) ? all[st].sz : all[st].sx, d = (rot & 1) ? all[st].sx : all[st].sz;
+                        V2 off = ParkTurn(rot, all[st].cx, all[st].cz);
+                        float L1 = std::max(12.0f, (eci->y - lp.second) / 0.6f) + 2;
+                        bool fit = false;
+                        for (float Lb = 12; Lb <= 130 && !fit; Lb += 6) for (int sv = 0; sv < 21 && !fit; ++sv) {
+                            // the supplier may stand off the corridor axis: belt within 30 deg of the engine input, 33 of its output
+                            const float sOff[7] = { 0, 8, -8, 16, -16, 24, -24 };
+                            float L1x = L1 + 12 * (sv / 7), s = sOff[sv % 7];
+                            float phi = atan2f(ax.u, -ax.v);                                  // engine model z = -ax (front output towards the input)
+                            V2 O{ C.first.u + ax.u * (Lb + eco->z), C.first.v + ax.v * (Lb + eco->z) };
+                            V2 Eo{ O.u + eco->x * cosf(phi) - eco->z * sinf(phi), O.v + eco->x * sinf(phi) + eco->z * cosf(phi) };
+                            V2 Ein{ O.u + eci->x * cosf(phi) - eci->z * sinf(phi), O.v + eci->x * sinf(phi) + eci->z * cosf(phi) };
+                            V2 P{ Ein.u + ax.u * L1x - ax.v * s, Ein.v + ax.v * L1x + ax.u * s };   // the supplier's output port
+                            { V2 bv{ Ein.u - P.u, Ein.v - P.v }; if (ang(V2{ -bv.u, -bv.v }, ax) > 30 || ang(bv, lp.axis) > 33) { ++rj[0]; continue; } }
+                            V2 ou{ P.u - lp.first.u, P.v - lp.first.v };                       // supplier origin
+                            V2 cu{ ou.u + off.u, ou.v + off.v };                               // and its box centre
+                            if (!boxFree(cu.u, cu.v, w, d, 6, -1)) {
+                                ++rj[1];
+                                if (!groundOk(cu.u - w / 2 - 2, cu.v - d / 2 - 2, cu.u + w / 2 + 2, cu.v + d / 2 + 2)) ++bx[0];
+                                else { bool hit = false; for (auto& o : z.items) if (fabsf(cu.u - o.u) < (w + o.w) / 2 + 6 && fabsf(cu.v - o.v) < (d + o.d) / 2 + 6) hit = true; ++bx[hit ? 1 : 2]; }
+                                continue;
+                            }
+                            if (!boxFree(O.u, O.v, 12, 12, 10, -1)) { ++rj[2]; continue; }
+                            if (fabsf(O.u - cu.u) < w / 2 + 10 && fabsf(O.v - cu.v) < d / 2 + 10) { ++rj[3]; continue; }
+                            float roadD = 1e9f;
+                            for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, ou.u + o.u, ou.v + o.v)); }
+                            PathSeg spur{}; bool needSpur = false;
+                            if (roadD > 70) {
+                                if (roadD > 150) { ++rj[4]; continue; }
+                                V2 R{}, S{}; float bd2 = 1e9f;
+                                for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); R = { ou.u + o.u, ou.v + o.v }; break; }
+                                for (auto& rd : z.roads) { float qu, qv, dd = SegDist(rd, R.u, R.v, &qu, &qv); if (dd < bd2) { bd2 = dd; S = { qu, qv }; } }
+                                bool ok = true;
+                                for (auto& cv2 : z.convs) if (segsCross(S, R, cv2.a, cv2.b)) ok = false;
+                                if (segsCross(S, R, P, Ein) || segsCross(S, R, Eo, C.first)) ok = false;
+                                for (float t = 4; t < bd2 - 6 && ok; t += 3) {
+                                    float u = S.u + (R.u - S.u) * t / bd2, v = S.v + (R.v - S.v) * t / bd2;
+                                    for (auto& it : z.items) if (fabsf(u - it.u) < it.w / 2 + 3 && fabsf(v - it.v) < it.d / 2 + 3) ok = false;
+                                    if (fabsf(u - cu.u) < w / 2 && fabsf(v - cu.v) < d / 2) ok = false;
+                                    for (auto& e : z.engines) if (hypotf(u - e.o.u, v - e.o.v) < 12) ok = false;
+                                    if (hypotf(u - O.u, v - O.v) < 12) ok = false;
+                                }
+                                if (!ok) { ++rj[5]; continue; }
+                                spur = { S.u, S.v, R.u, R.v }; needSpur = true;
+                            } else if (!driveOk(st, rot, ou.u, ou.v)) { ++rj[6]; continue; }
+                            if (!clearSeg(Eo, C.first, -1, (int)ci2, cu, w, d)) { ++rj[7]; continue; }
+                            if (!clearSeg(P, Ein, -1, -1, cu, 0, 0)) { ++rj[8]; continue; }
+                            float cost = Lb + L1x + fabsf(s) * 0.5f + roadD * 0.5f;
+                            if (cost < bestC) { bSpur = spur; bNeed = needSpur; }
+                            if (cost < bestC) {
+                                bestC = cost; bIt = { st, cu.u, cu.v, w, d, rot, ou.u, ou.v, cu.u, cu.v, 0 }; bE = { engType, O, phi };
+                                b1 = { P, Ein, lp.second, eci->y, "" }; b2 = { Eo, C.first, eco->y, C.second, "" }; bCons = (int)ci2; bIn = (int)k;
+                            }
+                            fit = true;                                                       // the shortest corridor for this port and turn
+                        }
+                    }
+                }
+            }
+            Log("industry zone: corridor for '%s': %d free inputs, rejects facing %d box %d engine %d eng-near %d far %d spur %d drive %d belt2 %d belt1 %d (box: ground %d item %d road %d)", all[st].id.c_str(), nIn, rj[0], rj[1], rj[2], rj[3], rj[4], rj[5], rj[6], rj[7], rj[8], bx[0], bx[1], bx[2]);
+            if (bCons >= 0) {
+                float rv = bIt.v, bd = 1e9f; for (float v : bandRoadV) if (fabsf(v - bIt.v) < bd) { bd = fabsf(v - bIt.v); rv = v; }
+                bIt.rv = rv;
+                z.items.push_back(bIt); syncUsed(); addDrive(bIt);
+                usedIn[bCons][bIn] = 1;
+                z.engines.push_back(bE); z.convs.push_back(b1); z.convs.push_back(b2);
+                if (bNeed) {                                      // the street is cut where the spur leaves it
+                    V2 S{ bSpur.u1, bSpur.v1 }; std::vector<PathSeg> cut;
+                    for (auto& rd : z.roads) {
+                        if (SegDist(rd, S.u, S.v) > 0.5f) { cut.push_back(rd); continue; }
+                        float la = hypotf(S.u - rd.u1, S.v - rd.v1), lb = hypotf(rd.u2 - S.u, rd.v2 - S.v);
+                        if (la < 10) { S = { rd.u1, rd.v1 }; cut.push_back(rd); continue; }
+                        if (lb < 10) { S = { rd.u2, rd.v2 }; cut.push_back(rd); continue; }
+                        cut.push_back({ rd.u1, rd.v1, S.u, S.v }); cut.push_back({ S.u, S.v, rd.u2, rd.v2 });
+                    }
+                    z.roads.swap(cut);
+                    z.spurs.push_back({ S.u, S.v, bSpur.u2, bSpur.v2 });
+                    Log("industry zone: spur street %.0f m to '%s'", hypotf(bSpur.u2 - S.u, bSpur.v2 - S.v), all[st].id.c_str());
+                }
+                ++clusterPlaced;
+                V3 wp = LocalToWorld(a, bIt.ou, bIt.ov, 0);
+                Log("industry zone: '%s' placed in a straight corridor of '%s' at %.0f %.0f rot %d (%.0f m)", all[st].id.c_str(), all[z.items[bCons].type].id.c_str(), wp.x, wp.z, bIt.rot, bestC);
+                continue;
+            }
+        }
         // spots all round every consumer of its product (side and behind too), cheap checks first, then the route search
         // on the nearest 30 of them; the cheapest route (belt + half the driveway) wins
         struct Cand { float d; IndItem it; int cons, in; float roadD; };
@@ -707,6 +825,11 @@ void IndBuild() {
     }
     g_indJobsB = (int)z.items.size();
     int nd = 0;
+    for (auto& sp : z.spurs) {                                  // after the buildings: they end on the building's road connection
+        if (hypotf(sp.u2 - sp.u1, sp.v2 - sp.v1) < 9) continue;
+        eng::InstantJob j; j.kind = 1; j.lineType = 1; j.a = LocalToWorld(z.a, sp.u1, sp.v1, 0); j.b = LocalToWorld(z.a, sp.u2, sp.v2, 0);
+        jobs.push_back(j); ++nd;
+    }
     for (auto& it : z.items) {
         if (!IndNeedsDrive(all[it.type])) continue;             // service nodes work without a driveway
         eng::InstantJob j; j.kind = 5; j.a = LocalToWorld(z.a, it.ou, it.ov, 0); j.lineType = 1;
@@ -919,6 +1042,7 @@ void DrawIndustry() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     DrawPolyline(dl, [&] { auto o = z.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(230, 150, 60, 210), 2.0f);
     for (auto& r : z.roads) DrawPolyline(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), IM_COL32(90, 90, 90, 230), 6.0f);
+    for (auto& r : z.spurs) DrawPolyline(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), IM_COL32(110, 110, 110, 230), 5.0f);
     for (auto& l : z.links) DrawPolyline(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), IM_COL32(225, 200, 150, 240), 3.0f);
     for (auto& e : z.engines) { ImVec2 q; if (Proj(LocalToWorld(z.a, e.o.u, e.o.v), q)) dl->AddCircleFilled(q, 6, IM_COL32(230, 120, 30, 240)); }
     for (auto& c : z.convs) DrawPolyline(dl, Sample(z.a, c.a.u, c.a.v, c.b.u, c.b.v), IM_COL32(230, 210, 40, 240), 4.0f);
