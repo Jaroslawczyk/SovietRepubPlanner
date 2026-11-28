@@ -1017,7 +1017,7 @@ void GenIndustry() {
                 n.u /= nl; n.v /= nl;
                 float toward = it.rv > o.v ? 1.0f : -1.0f;
                 if (n.v * toward < 0.3f) continue;               // the entrance looks away from the street
-                V2 P{ o.u + n.u * 6, o.v + n.v * 6 };   // 6 m: the game refuses footpath pieces under ~5.5 m, and a start 3 m from the entrance snapped back onto it
+                V2 P{ o.u, o.v + toward * 6 };   // straight towards the street: along a slanted entrance the path kinked   // 6 m: the game refuses footpath pieces under ~5.5 m, and a start 3 m from the entrance snapped back onto it
                 float edge = it.rv - toward * (kIndRoadHalf + 2), farV = it.rv + toward * (kIndRoadHalf + 2);
                 bool clash = false;                                 // not onto a driveway point
                 for (auto& o2 : z.items) if (fabsf(o2.cu - P.u) < 4 && fabsf(o2.rv - it.rv) < 0.5f) clash = true;
@@ -1034,9 +1034,34 @@ void GenIndustry() {
                         if (fabsf(bu - P.u) < 3 && ((bv - std::min(P.v, edge)) > -3 && (bv - std::max(P.v, edge)) < 3)) belt = true;
                     }
                     if (belt) continue; }
-                z.links.push_back({ o.u, o.v, P.u, P.v });
-                z.links.push_back({ P.u, P.v, P.u, edge });
-                z.crosses.push_back({ P.u, edge, P.u, farV });
+                // the crossing keeps 14 m from junctions on its street (driveway ends, spur starts, piece ends, stops): next to a
+                // junction the game refuses it, the crossing went elsewhere and the footpath zig-zagged to it (user, 2026-11-28).
+                // The nearest free spot within 24 m; the footpath goes to it in one straight piece.
+                std::vector<float> busy;
+                for (auto& pd : predictedDrives) for (V2 e : { V2{ pd.u1, pd.v1 }, V2{ pd.u2, pd.v2 } }) if (fabsf(e.v - it.rv) < kIndRoadHalf + 4) busy.push_back(e.u);
+                for (auto& sp : z.spurs) if (fabsf(sp.v1 - it.rv) < kIndRoadHalf + 4) busy.push_back(sp.u1);
+                for (auto& rd : z.roads) for (V2 e : { V2{ rd.u1, rd.v1 }, V2{ rd.u2, rd.v2 } }) if (fabsf(e.v - it.rv) < 0.5f) {
+                    int n2 = 0; for (auto& q : z.roads) n2 += (fabsf(q.u1 - e.u) + fabsf(q.v1 - e.v) < 0.5f) + (fabsf(q.u2 - e.u) + fabsf(q.v2 - e.v) < 0.5f);
+                    if (n2 != 2 || fabsf(rd.v1 - rd.v2) > 0.5f) busy.push_back(e.u);          // a real junction or end, not a cut in a straight street
+                }
+                for (auto& o2 : z.items) if (fabsf(o2.rv - it.rv) < 0.5f) busy.push_back(o2.cu);
+                for (auto& sp : z.stops) if (fabsf(sp.rv - it.rv) < 0.5f) { busy.push_back(sp.ou - 12); busy.push_back(sp.ou + 12); }
+                // an entrance closer than 15 m to the street: one straight piece to the crossing - a point 6 m out lay
+                // within reach of the pavement and the game pulled it 4 m aside (the zig-zag of 2026-11-28)
+                const bool oneShot = fabsf(edge - o.v) < 15;
+                if (oneShot && fabsf(edge - o.v) < 6) continue;
+                float cu = -1e9f;
+                for (float dd : { 0.f, 4.f, -4.f, 8.f, -8.f, 12.f, -12.f, 16.f, -16.f, 20.f, -20.f, 24.f, -24.f }) {
+                    if (fabsf(dd) > 0.6f * fabsf(edge - (oneShot ? o.v : P.v))) continue;   // a slant of at most ~30 deg (along the street edge it was refused)
+                    bool ok = true; for (float b : busy) if (fabsf(b - (P.u + dd)) < 14) ok = false;
+                    if (ok) { cu = P.u + dd; break; }
+                }
+                if (cu < -1e8f) continue;
+                if (oneShot) z.links.push_back({ o.u, o.v, cu, edge });
+                else { z.links.push_back({ o.u, o.v, P.u, P.v }); z.links.push_back({ P.u, P.v, cu, edge }); }
+                { V3 wo = LocalToWorld(z.a, o.u, o.v, 0), wp = LocalToWorld(z.a, P.u, P.v, 0), wi = LocalToWorld(z.a, it.ou, it.ov, 0);
+                  Log("industry zone: footpath of '%s' (origin %.1f %.1f, turn %d): entrance model %.2f %.2f -> %.1f %.1f, 6 m out %.1f %.1f, crossing at u %.1f", t.id.c_str(), wi.x, wi.z, it.rot, c.x, c.z, wo.x, wo.z, wp.x, wp.z, cu); }
+                z.crosses.push_back({ cu, edge, cu, farV });
                 done = true;
             }
             if (has && !done) ++z.linkMiss;

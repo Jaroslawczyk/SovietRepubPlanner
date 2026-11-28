@@ -741,6 +741,7 @@ static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub) {
     V3 want = *(V3*)(G + F(0xf6c));
     SnapNearRaw(G, m, mgrOffset, type, sub);
     V3 got = *(V3*)(G + F(0xf6c));
+    // (not for footpaths: tried 2026-11-28 - the pieces no longer met each other and a park got 6 of 20 paths)
     if (mgrOffset == 0xf7a0 && fabsf(got.x - want.x) + fabsf(got.z - want.z) > 1.5f) {
         *(V3*)(G + F(0xf6c)) = want;
         *(void**)(G + F(0xf648)) = nullptr; *(void**)(G + F(0xf650)) = nullptr; *(void**)(G + F(0xf680)) = nullptr;
@@ -750,7 +751,7 @@ static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub) {
 static void SnapNearRaw(BYTE* G, void* m, int mgrOffset, int type, int sub) {
     // by building origin: a big building's connection can be 90+ m from its origin (steel mill 175 m long, net report
     // 2026-11-28: its driveway was built to the exit but not attached), so the square is 200 m
-    int n = NearBuildings(*(V3*)(G + F(0xf6c)), 200.0f);
+    int n = NearBuildings(*(V3*)(G + F(0xf6c)), mgrOffset == 0xf7a0 ? 200.0f : 80.0f);   // 200 for footpaths: the park build crashed (test 2026-11-28)
     BYTE** lst = (BYTE**)(G + F(0x11dc0));
     BYTE* save0 = lst[0]; BYTE* save1 = lst[1]; BYTE* save2 = lst[2];
     if (n > 0) { lst[0] = (BYTE*)g_near; lst[1] = (BYTE*)(g_near + n); lst[2] = (BYTE*)(g_near + n); }
