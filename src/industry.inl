@@ -69,6 +69,23 @@ std::vector<int> IndChainBuildings() {
 }
 
 // rotation whose road connection points along (0, want) in v; returns -1 without a road connection
+// Orientation of an industry building (user, 2026-11-28: "turn them any way, at any angle, and mirror them"):
+// o & 3 = quarter turn (as ParkTurn), o & 4 = mirrored (the game's mirror flag G+0x11db0 negates the model z: placed
+// in the game, a road exit at model z -44.7 came out at +44.7, the building is then "MIRRORZ_<type>"), o >> 3 = extra
+// turn from kIndExtra. Collision boxes are the axis-aligned box round the turned building.
+static const float kIndExtra[] = { 0.0f, 20.0f, -20.0f };
+static const int kIndOrients = 4 * 2 * 3;
+static float IndAngle(int o) { return (o & 3) * kPi / 2 + kIndExtra[(o >> 3) % 3] / 57.29578f; }
+static bool IndMirror(int o) { return (o & 4) != 0; }
+static V2 IndTurn(int o, float x, float z) {
+    if (o & 4) z = -z;
+    float a = IndAngle(o), c = cosf(a), s = sinf(a);
+    return { x * c - z * s, x * s + z * c };
+}
+static void IndDims(const BuildingType& t, int o, float& w, float& d) {
+    float a = IndAngle(o), c = fabsf(cosf(a)), s = fabsf(sinf(a));
+    w = t.sx * c + t.sz * s; d = t.sx * s + t.sz * c;
+}
 int IndRot(const BuildingType& t, float want, const Conn** cOut) {
     int best = -1; float bv = 0.3f;
     for (auto& c : t.conns) {
@@ -190,15 +207,15 @@ void GenIndustry() {
                 const Conn* c = nullptr;
                 int rot = IndRot(all[t], side == 0 ? 1.0f : -1.0f, &c);
                 if (rot < 0) { rot = side == 0 ? 0 : 2; c = nullptr; }
-                float w = (rot & 1) ? all[t].sz : all[t].sx, d = (rot & 1) ? all[t].sx : all[t].sz;
+                float w, d; IndDims(all[t], rot, w, d);
                 float frontV = side == 0 ? roadV - kIndRoadHalf - g_indSetback : roadV + kIndRoadHalf + g_indSetback;
                 float cv = side == 0 ? frontV - d / 2 : frontV + d / 2;
                 for (float cu = u[side] + w / 2; cu + w / 2 < uLimit; cu += 5) {
                     if (side == 1 && roadV + kIndRoadHalf + g_indSetback + d > a.maxV) break;
                     if (!groundOk(cu - w / 2 - 2, cv - d / 2 - 2, cu + w / 2 + 2, cv + d / 2 + 2)) continue;
-                    V2 off = ParkTurn(rot, all[t].cx, all[t].cz);
+                    V2 off = IndTurn(rot, all[t].cx, all[t].cz);
                     IndItem it{ t, cu, cv, w, d, rot, cu - off.u, cv - off.v, cu, cv, roadV };
-                    if (c) { V2 o = ParkTurn(rot, c->x, c->z); it.cu = it.ou + o.u; it.cv = it.ov + o.v; }
+                    if (c) { V2 o = IndTurn(rot, c->x, c->z); it.cu = it.ou + o.u; it.cv = it.ov + o.v; }
                     z.items.push_back(it);
                     { V3 wp = LocalToWorld(a, it.ou, it.ov, 0); Log("industry zone: '%s' rot %d at %.0f %.0f, %.0f x %.0f m, row %s, front %.1f m from the street axis", all[t].id.c_str(), rot, wp.x, wp.z, w, d, side ? "north" : "south", fabsf(frontV - roadV)); }
                     cuts.push_back(it.cu);
@@ -249,7 +266,7 @@ void GenIndustry() {
     auto portsOf = [&](int type, int rot, float ou, float ov, int kind) {
         std::vector<Port> v;
         for (auto& c : all[type].conns) if (c.kind == kind) {
-            V2 o = ParkTurn(rot, c.x, c.z), ax = ParkTurn(rot, c.dx, c.dz); float l = std::max(1e-3f, hypotf(ax.u, ax.v));
+            V2 o = IndTurn(rot, c.x, c.z), ax = IndTurn(rot, c.dx, c.dz); float l = std::max(1e-3f, hypotf(ax.u, ax.v));
             v.push_back({ { ou + o.u, ov + o.v }, c.y, { ax.u / l, ax.v / l } });
         }
         return v;
@@ -294,7 +311,7 @@ void GenIndustry() {
     auto addDrive = [&](const IndItem& it) {
         if (!IndNeedsDrive(all[it.type])) return;
         for (auto& cn : all[it.type].conns) if (cn.kind == 1) {
-            V2 o = ParkTurn(it.rot, cn.x, cn.z); V2 P{ it.ou + o.u, it.ov + o.v };
+            V2 o = IndTurn(it.rot, cn.x, cn.z); V2 P{ it.ou + o.u, it.ov + o.v };
             float bd = 1e9f; V2 Q{};
             for (auto& rd : z.roads) { float qu, qv, d = SegDist(rd, P.u, P.v, &qu, &qv); if (d < bd) { bd = d; Q = { qu, qv }; } }
             if (bd < 80) predictedDrives.push_back({ P.u, P.v, Q.u, Q.v });
@@ -305,7 +322,7 @@ void GenIndustry() {
     auto driveOk = [&](int type, int rot, float ou, float ov) {   // its future driveway crosses no belt and no engine
         if (!IndNeedsDrive(all[type])) return true;
         for (auto& cn : all[type].conns) if (cn.kind == 1) {
-            V2 o = ParkTurn(rot, cn.x, cn.z); V2 P{ ou + o.u, ov + o.v };
+            V2 o = IndTurn(rot, cn.x, cn.z); V2 P{ ou + o.u, ov + o.v };
             float bd = 1e9f; V2 Q{};
             for (auto& rd : z.roads) { float qu, qv, d = SegDist(rd, P.u, P.v, &qu, &qv); if (d < bd) { bd = d; Q = { qu, qv }; } }
             for (auto& cv2 : z.convs) if (segsCross(P, Q, cv2.a, cv2.b)) return false;
@@ -480,6 +497,19 @@ void GenIndustry() {
         return best;
     };
 
+    // its own driveway against its own belts and engines (driveOk only sees what is already placed)
+    auto ownDriveClear = [&](int type, int rot, float ou, float ov, const std::vector<IndZone::Conv>& belts, const std::vector<IndZone::Engine>& engs) {
+        if (!IndNeedsDrive(all[type])) return true;
+        for (auto& cn : all[type].conns) if (cn.kind == 1) {
+            V2 o = IndTurn(rot, cn.x, cn.z); V2 P{ ou + o.u, ov + o.v };
+            float bd = 1e9f; V2 Q{};
+            for (auto& rd : z.roads) { float qu, qv, d = SegDist(rd, P.u, P.v, &qu, &qv); if (d < bd) { bd = d; Q = { qu, qv }; } }
+            for (auto& b : belts) { if (segsCross(P, Q, b.a, b.b)) return false; if (SegDist(PathSeg{ b.a.u, b.a.v, b.b.u, b.b.v }, P.u, P.v) < 6) return false; }
+            for (auto& e : engs) if (SegDist(PathSeg{ P.u, P.v, Q.u, Q.v }, e.o.u, e.o.v) < 10) return false;
+            break;
+        }
+        return true;
+    };
     std::vector<std::vector<char>> usedIn;                      // per item: its conveyor input ports taken
     auto syncUsed = [&]() { while (usedIn.size() < z.items.size()) usedIn.push_back(std::vector<char>(portsOf(z.items[usedIn.size()].type, 0, 0, 0, 12).size(), 0)); };
     int clusterPlaced = 0, clusterMiss = 0;
@@ -519,10 +549,10 @@ void GenIndustry() {
                 for (size_t k = 0; k < ins.size(); ++k) {
                     if (usedIn[ci2][k]) continue; ++nIn;
                     const Port& C = ins[k]; V2 ax = C.axis;
-                    for (int rot = 0; rot < 4; ++rot) for (auto& lp : portsOf(st, rot, 0, 0, 13)) {
+                    for (int rot = 0; rot < kIndOrients; ++rot) for (auto& lp : portsOf(st, rot, 0, 0, 13)) {
                         if (lp.axis.u * -ax.u + lp.axis.v * -ax.v < 0.6f) { ++rj[0]; continue; }          // the output must face back along the corridor
-                        float w = (rot & 1) ? all[st].sz : all[st].sx, d = (rot & 1) ? all[st].sx : all[st].sz;
-                        V2 off = ParkTurn(rot, all[st].cx, all[st].cz);
+                        float w, d; IndDims(all[st], rot, w, d);
+                        V2 off = IndTurn(rot, all[st].cx, all[st].cz);
                         float L1 = std::max(12.0f, (eci->y - lp.second) / 0.6f) + 2;
                         bool fit = false;
                         for (float Lb = 12; Lb <= 130 && !fit; Lb += 6) for (int sv = 0; sv < 21 && !fit; ++sv) {
@@ -546,12 +576,15 @@ void GenIndustry() {
                             if (!boxFree(O.u, O.v, 12, 12, 10, -1)) { ++rj[2]; continue; }
                             if (fabsf(O.u - cu.u) < w / 2 + 10 && fabsf(O.v - cu.v) < d / 2 + 10) { ++rj[3]; continue; }
                             float roadD = 1e9f;
-                            for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, ou.u + o.u, ou.v + o.v)); }
+                            for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = IndTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, ou.u + o.u, ou.v + o.v)); }
                             PathSeg spur{}; bool needSpur = false;
+                            // a road exit closer than 15 m to the street axis leaves a driveway under the game's ~9 m minimum
+                            // (net report 2026-11-28: a mirrored coal processing 12 m off the street - 188 driveways refused)
+                            if (IndNeedsDrive(all[st]) && roadD < 15) { ++rj[6]; continue; }
                             if (roadD > 70) {
                                 if (roadD > 150) { ++rj[4]; continue; }
                                 V2 R{}, S{}; float bd2 = 1e9f;
-                                for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); R = { ou.u + o.u, ou.v + o.v }; break; }
+                                for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = IndTurn(rot, cn.x, cn.z); R = { ou.u + o.u, ou.v + o.v }; break; }
                                 for (auto& rd : z.roads) { float qu, qv, dd = SegDist(rd, R.u, R.v, &qu, &qv); if (dd < bd2) { bd2 = dd; S = { qu, qv }; } }
                                 bool ok = true;
                                 for (auto& cv2 : z.convs) if (segsCross(S, R, cv2.a, cv2.b)) ok = false;
@@ -565,7 +598,8 @@ void GenIndustry() {
                                 }
                                 if (!ok) { ++rj[5]; continue; }
                                 spur = { S.u, S.v, R.u, R.v }; needSpur = true;
-                            } else if (!driveOk(st, rot, ou.u, ou.v)) { ++rj[6]; continue; }
+                            } else if (!driveOk(st, rot, ou.u, ou.v) ||
+                                       !ownDriveClear(st, rot, ou.u, ou.v, { { P, Ein, 0, 0, "" }, { Eo, C.first, 0, 0, "" } }, { { engType, O, phi } })) { ++rj[6]; continue; }
                             if (!clearSeg(Eo, C.first, -1, (int)ci2, cu, w, d)) { ++rj[7]; continue; }
                             if (!clearSeg(P, Ein, -1, -1, cu, 0, 0)) { ++rj[8]; continue; }
                             float cost = Lb + L1x + fabsf(s) * 0.5f + roadD * 0.5f;
@@ -619,13 +653,13 @@ void GenIndustry() {
                 const Port& C = ins[k];
                 for (float r = 40; r <= 230; r += 15) for (float an = 0; an < 360; an += 20) {
                     V2 cu{ C.first.u + cosf(an / 57.3f) * r, C.first.v + sinf(an / 57.3f) * r };
-                    for (int rot = 0; rot < 4; ++rot) {
-                        float w = (rot & 1) ? all[st].sz : all[st].sx, d = (rot & 1) ? all[st].sx : all[st].sz;
-                        V2 off = ParkTurn(rot, all[st].cx, all[st].cz);
+                    for (int rot = 0; rot < kIndOrients; ++rot) {
+                        float w, d; IndDims(all[st], rot, w, d);
+                        V2 off = IndTurn(rot, all[st].cx, all[st].cz);
                         if (!boxFree(cu.u, cu.v, w, d, 6, -1)) continue;
                         float roadD = 1e9f;
-                        for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = ParkTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, cu.u - off.u + o.u, cu.v - off.v + o.v)); }
-                        if (roadD > 70 || !driveOk(st, rot, cu.u - off.u, cu.v - off.v)) continue;
+                        for (auto& cn : all[st].conns) if (cn.kind == 1) { V2 o = IndTurn(rot, cn.x, cn.z); for (auto& rd : z.roads) roadD = std::min(roadD, SegDist(rd, cu.u - off.u + o.u, cu.v - off.v + o.v)); }
+                        if (roadD > 70 || (IndNeedsDrive(all[st]) && roadD < 15) || !driveOk(st, rot, cu.u - off.u, cu.v - off.v)) continue;
                         cands.push_back({ hypotf(cu.u - C.first.u, cu.v - C.first.v) + roadD * 0.5f, { st, cu.u, cu.v, w, d, rot, cu.u - off.u, cu.v - off.v, cu.u, cu.v, 0 }, (int)ci2, (int)k, roadD });
                     }
                 }
@@ -642,6 +676,7 @@ void GenIndustry() {
             for (auto& Pp : portsOf(st, c.it.rot, c.it.ou, c.it.ov, 13)) {
                 Chain ch = routeSearch(Pp, ins[c.in], c.cons, V2{ c.it.u, c.it.v }, c.it.w, c.it.d);
                 if (ch.len > 1e8f) continue;
+                if (!ownDriveClear(st, c.it.rot, c.it.ou, c.it.ov, ch.belts, ch.engines)) continue;
                 float cost = ch.len + c.roadD * 0.5f + ch.engines.size() * 15.0f;
                 if (cost < bestCost) { bestCost = cost; bestCh = ch; bc = (int)(&c - &cands[0]); }
             }
@@ -657,8 +692,8 @@ void GenIndustry() {
         for (auto& b : bestCh.belts) z.convs.push_back(b);
         ++clusterPlaced;
         V3 wp = LocalToWorld(a, it.ou, it.ov, 0);
-        Log("industry zone: '%s' placed by '%s' at %.0f %.0f rot %d, %.0f m of belt via %d engine(s) (%d spots tried, %lu ms)", all[st].id.c_str(), all[z.items[c.cons].type].id.c_str(),
-            wp.x, wp.z, it.rot, bestCh.len, (int)bestCh.engines.size(), evaluated, GetTickCount() - t0);
+        Log("industry zone: '%s' placed by '%s' at %.0f %.0f turned %.0f deg%s, %.0f m of belt via %d engine(s) (%d spots tried, %lu ms)", all[st].id.c_str(), all[z.items[c.cons].type].id.c_str(),
+            wp.x, wp.z, IndAngle(it.rot) * 57.3f, IndMirror(it.rot) ? " mirrored" : "", bestCh.len, (int)bestCh.engines.size(), evaluated, GetTickCount() - t0);
     }
     z.convMiss = clusterMiss;
     z.wanted += 0;
@@ -688,7 +723,7 @@ void GenIndustry() {
                             if (fabsf(e.v - bandRoadV[b]) < kIndRoadHalf + 4 && fabsf(e.u - u) < hl + 12) bad = true;
                         for (auto& sp : z.spurs) if (fabsf(sp.v1 - bandRoadV[b]) < kIndRoadHalf + 4 && fabsf(sp.u1 - u) < hl + 12) bad = true;
                         for (auto& it2 : z.items) { const BuildingType& t2 = all[it2.type];
-                            for (auto& cn : t2.conns) if (cn.kind == 1) { V2 o = ParkTurn(it2.rot, cn.x, cn.z); float eu = it2.ou + o.u, ev = it2.ov + o.v;
+                            for (auto& cn : t2.conns) if (cn.kind == 1) { V2 o = IndTurn(it2.rot, cn.x, cn.z); float eu = it2.ou + o.u, ev = it2.ov + o.v;
                                 if (fabsf(ev - bandRoadV[b]) < 40 && fabsf(eu - u) < hl + 12) bad = true; } }
                         if (!bad) { best = u; break; }
                     }
@@ -715,8 +750,8 @@ void GenIndustry() {
             for (auto& c : t.conns) {
                 if (c.kind != 0 || done) continue;
                 has = true;
-                V2 o = ParkTurn(it.rot, c.x, c.z); o.u += it.ou; o.v += it.ov;
-                V2 n = ParkTurn(it.rot, c.dx, c.dz); float nl = hypotf(n.u, n.v);
+                V2 o = IndTurn(it.rot, c.x, c.z); o.u += it.ou; o.v += it.ov;
+                V2 n = IndTurn(it.rot, c.dx, c.dz); float nl = hypotf(n.u, n.v);
                 if (nl < 0.01f) continue;
                 n.u /= nl; n.v /= nl;
                 float toward = it.rv > o.v ? 1.0f : -1.0f;
@@ -833,7 +868,7 @@ void IndBuild() {
     for (auto& it : z.items) {
         eng::InstantJob j; j.kind = 0; j.type = all[it.type].id;
         j.a = LocalToWorld(z.a, it.ou, it.ov, 0);
-        j.rot = g_buildRotSign * (atan2f(z.a.uz, z.a.ux) + it.rot * kPi / 2);
+        j.rot = g_buildRotSign * (atan2f(z.a.uz, z.a.ux) + IndAngle(it.rot)); j.mirror = IndMirror(it.rot);
         jobs.push_back(j);
     }
     g_indJobsB = (int)z.items.size();
@@ -904,7 +939,7 @@ void IndTick() {
         for (int k : g_indRetry) {
             const IndItem& it = z.items[k];
             eng::InstantJob j; j.kind = 0; j.type = all[it.type].id; j.a = LocalToWorld(z.a, it.ou, it.ov, 0);
-            j.rot = g_buildRotSign * (atan2f(z.a.uz, z.a.ux) + it.rot * kPi / 2); jobs.push_back(j);
+            j.rot = g_buildRotSign * (atan2f(z.a.uz, z.a.ux) + IndAngle(it.rot)); j.mirror = IndMirror(it.rot); jobs.push_back(j);
         }
         for (int k : g_indRetry) { if (!IndNeedsDrive(all[z.items[k].type])) continue; eng::InstantJob j; j.kind = 5; j.a = LocalToWorld(z.a, z.items[k].ou, z.items[k].ov, 0); j.lineType = 1; jobs.push_back(j); }
         eng::QueueInstant(jobs);
@@ -969,6 +1004,14 @@ void IndTick() {
                 eng::InstantJob j; j.kind = 12; j.a = { c6[0], 0, c6[1] }; j.b = { c6[3], 0, c6[4] };
                 j.ha = c6[2] - eng::TerrainHeight(c6[0], c6[1]); j.hb = c6[5] - eng::TerrainHeight(c6[3], c6[4]);
                 eng::QueueInstant({ j });
+            }
+        }
+        {   std::wstring xf = GameDir() + L"DistrictPlanner.placetest"; // debug: "type x z ang mirror" - one building, then its report
+            char ty[64] = ""; float c4[4] = {}; FILE* f = _wfopen(xf.c_str(), L"r"); int got = f ? fscanf(f, "%63s %f %f %f %f", ty, &c4[0], &c4[1], &c4[2], &c4[3]) : 0; if (f) fclose(f);
+            if (got >= 3 && !eng::InstantBusy() && DeleteFileW(xf.c_str())) {
+                eng::InstantJob j; j.kind = 0; j.type = ty; j.a = { c4[0], 0, c4[1] }; j.rot = c4[2]; j.mirror = c4[3] != 0;
+                eng::InstantJob d; d.kind = 14; d.a = j.a; d.ha = 60;
+                eng::QueueInstant({ j, d });
             }
         }
         {   std::wstring xf = GameDir() + L"DistrictPlanner.netreport"; // debug: "x z [r]" - network report into DistrictPlanner.report.txt

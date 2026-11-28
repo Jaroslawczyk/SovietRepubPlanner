@@ -665,12 +665,12 @@ static void DumpTools() {
     }
     Log("tools in the game: %d", n);
 }
-static int PlaceRaw(const char* nm, void* tool, const V3& pos, float rot, int step) {
+static int PlaceRaw(const char* nm, void* tool, const V3& pos, float rot, int step, bool mirror = false) {
     BYTE* G = Game();
     V3 sp = *(V3*)(G + F(0xf6c)); float sr = *(float*)(G + F(0xf94)); void* st = *(void**)(G + F(0xd428)); BYTE sm = G[F(0x11db0)];
     int code = -200;
     __try {
-        *(V3*)(G + F(0xf6c)) = pos; *(float*)(G + F(0xf94)) = rot; G[F(0x11db0)] = 0; *(void**)(G + F(0xd428)) = tool;
+        *(V3*)(G + F(0xf6c)) = pos; *(float*)(G + F(0xf94)) = rot; G[F(0x11db0)] = mirror ? 1 : 0; *(void**)(G + F(0xd428)) = tool;
         ((BuildTool_t)(Base() + R(0x2bad60)))(G, nm, 0, 1, 0, step, 0, 0);
         code = *(int*)(G + F(0x11a10));
     } __except (EXCEPTION_EXECUTE_HANDLER) { code = -300; }
@@ -1445,7 +1445,7 @@ static void GameThreadTick() {
             if (nm) {
                 V3 p{ j.a.x, TerrainHeight(j.a.x, j.a.z), j.a.z };
                 int step = (o_RotStep && g_bld) ? o_RotStep(g_bld, j.rot + 6.2831853f / 256.0f) : 0;
-                code = gx::PlaceRaw(nm, tool, p, j.rot, step);
+                code = gx::PlaceRaw(nm, tool, p, j.rot, step, j.mirror);
             }
             diag::Count("build.building", code == -1);
             if (code == -300) diag::Fail("build.building.fault", "'%s' at %.0f %.0f", j.type.c_str(), j.a.x, j.a.z);
