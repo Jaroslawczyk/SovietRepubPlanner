@@ -1750,7 +1750,9 @@ static void GameThreadTick() {
                     if (!done) Log("wire: could not reach the port at %.0f %.0f (%d tries)", b.x, b.z, tries);
                 }
             }
-            else code = gx::LineRaw(j.kind == 1 ? 0xf7a0 : 0xf968, j.lineType, j.kind == 1 ? j.sub : 0, -20, tn, a, b);   // roads: sub = variant (brick 2, panel 1, bridge kind)
+            // kind 1 with j.mgr set: another line network built like a road - rail 0xf908 (in build 26898154 at
+            // G+0xf9a8; recorded from the game's rail tools 2026-11-28)
+            else code = gx::LineRaw(j.kind == 1 ? (j.mgr ? j.mgr : 0xf7a0) : 0xf968, j.lineType, j.kind == 1 ? j.sub : 0, -20, tn, a, b);   // roads: sub = variant (brick 2, panel 1, bridge kind)
             if (code != 1 && j.kind == 1 && !j.curve) {
                 // a refused street piece: variants asked of the game first (probe), the first it accepts is built -
                 // reversed, ends moved along the line by 2-6 m, ends moved sideways by 1-2 m
