@@ -13,6 +13,8 @@ struct IndZone {
     std::vector<IndItem> items;
     std::vector<IndItem> stops;          // bus stops on the zone streets (workers come by them)
     std::vector<PathSeg> links, crosses; // footpaths from the entrances to the street edge, and their crossings
+    struct Conv { V2 a, b; float ha, hb; std::string res; };
+    std::vector<Conv> convs;             // conveyors: output port of a producer -> input port of a consumer
     int linkMiss = 0;
     std::vector<PathSeg> roads;          // already cut into pieces
     bool access = false; PathSeg accessSeg{};   // street from a zone street end to the nearest end of a game road
@@ -21,6 +23,8 @@ struct IndZone {
 bool g_pickInd = false;
 int  g_indRun = 0, g_indJobsB = 0, g_indJobsR = 0, g_indJobsD = 0;
 float g_indSetback = 9, g_indGap = 6;
+bool  g_indConv = false;              // conveyors between the chain's buildings - OFF: the game built none in the 2026-11-28 tests (rules unknown)
+int   g_indJobsC = 0, g_indOkC = 0;
 bool  g_indStops = true;              // bus stops on the zone streets + footpaths from the entrances
 int   g_indJobsS = 0, g_indJobsP = 0, g_indOkS = 0, g_indOkP = 0;
 bool  g_indNodes = true;              // put the service nodes (substations, heat exchanger) into the zone
@@ -73,7 +77,7 @@ int IndRot(const BuildingType& t, float want, const Conn** cOut) {
 
 void GenIndustry() {
     IndZone& z = g_indZone; Area& a = z.a;
-    z.items.clear(); z.roads.clear(); z.skipped = 0; z.access = false; z.stops.clear(); z.links.clear(); z.crosses.clear(); z.linkMiss = 0;
+    z.items.clear(); z.roads.clear(); z.skipped = 0; z.access = false; z.convs.clear(); z.stops.clear(); z.links.clear(); z.crosses.clear(); z.linkMiss = 0;
     const auto& all = catalog::All();
     std::vector<int> todo = IndChainBuildings();
     z.wanted = (int)todo.size();
@@ -269,6 +273,42 @@ void GenIndustry() {
         }
         Log("industry zone: %d stops, %d footpath pieces, %d crossings, %d buildings without a straight footpath to their street", (int)z.stops.size(), (int)z.links.size(), (int)z.crosses.size(), z.linkMiss);
     }
+    // Conveyors (user, 2026-11-28: "connect the chains with conveyors"): every producer of a resource the chain moves on
+    // conveyors (both ends have conveyor ports) is joined to the nearest consumer of that resource, from its free output
+    // port to the consumer's nearest free input port. Resources that leave by truck (no conveyor port) are not.
+    if (g_indConv) {
+        auto ports = [&](const IndItem& it, int kind) {
+            std::vector<std::pair<V2, float>> v;
+            for (auto& c : all[it.type].conns) if (c.kind == kind) { V2 o = ParkTurn(it.rot, c.x, c.z); v.push_back({ { it.ou + o.u, it.ov + o.v }, c.y }); }
+            return v;
+        };
+        std::vector<std::vector<char>> usedIn(z.items.size()), usedOut(z.items.size());
+        for (size_t i = 0; i < z.items.size(); ++i) { usedIn[i].assign(ports(z.items[i], 12).size(), 0); usedOut[i].assign(ports(z.items[i], 13).size(), 0); }
+        for (size_t pi = 0; pi < z.items.size(); ++pi) {
+            const BuildingType& pt = all[z.items[pi].type];
+            auto outs = ports(z.items[pi], 13);
+            if (outs.empty()) continue;
+            for (auto& pr : pt.prod) {
+                float best = 1e9f; size_t bc = 0; int bo = -1, bi = -1;
+                for (size_t ci = 0; ci < z.items.size(); ++ci) {
+                    if (ci == pi) continue;
+                    bool needs = false; for (auto& cs : all[z.items[ci].type].cons) if (cs.first == pr.first) needs = true;
+                    if (!needs) continue;
+                    auto ins = ports(z.items[ci], 12);
+                    for (size_t o = 0; o < outs.size(); ++o) if (!usedOut[pi][o])
+                        for (size_t k = 0; k < ins.size(); ++k) if (!usedIn[ci][k]) {
+                            float d = hypotf(ins[k].first.u - outs[o].first.u, ins[k].first.v - outs[o].first.v);
+                            if (d < best) { best = d; bc = ci; bo = (int)o; bi = (int)k; }
+                        }
+                }
+                if (bo < 0) continue;
+                auto ins = ports(z.items[bc], 12);
+                usedOut[pi][bo] = 1; usedIn[bc][bi] = 1;
+                z.convs.push_back({ outs[bo].first, ins[bi].first, outs[bo].second, ins[bi].second, pr.first });
+                Log("industry zone: conveyor %s '%s' -> '%s', %.0f m", pr.first.c_str(), pt.id.c_str(), all[z.items[bc].type].id.c_str(), best);
+            }
+        }
+    }
     // access: the zone's loose street ends against the ends of the game's road pieces (a street end on the middle of
     // another street is refused, an end on an end joins); the shortest free straight way, 9..400 m
     {
@@ -366,12 +406,17 @@ void IndBuild() {
         jobs.push_back(j); ++nd;
     }
     g_indJobsD = nd;
+    for (auto& c : z.convs) {                                   // after the buildings: the ports exist
+        eng::InstantJob j; j.kind = 12; j.a = LocalToWorld(z.a, c.a.u, c.a.v, 0); j.b = LocalToWorld(z.a, c.b.u, c.b.v, 0); j.ha = c.ha; j.hb = c.hb;
+        jobs.push_back(j);
+    }
+    g_indJobsC = (int)z.convs.size();
     for (auto& l : z.links) {
         if (hypotf(l.u2 - l.u1, l.v2 - l.v1) < 2) continue;
         eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
         j.a = LocalToWorld(z.a, l.u1, l.v1, 0); j.b = LocalToWorld(z.a, l.u2, l.v2, 0); jobs.push_back(j);
     }
-    g_indJobsP = (int)jobs.size() - g_indJobsS - g_indJobsR - g_indJobsB - g_indJobsD;
+    g_indJobsP = (int)jobs.size() - g_indJobsS - g_indJobsR - g_indJobsB - g_indJobsD - g_indJobsC;
     for (auto& c : z.crosses) {
         eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
         j.a = LocalToWorld(z.a, c.u1, c.v1, 0); j.b = LocalToWorld(z.a, c.u2, c.v2, 0); g_crossPending.push_back(j);
@@ -388,14 +433,15 @@ void IndTick() {
     if (!g_open) CrossTick();                           // the pending crossings (district and zone) also when the panel is closed
     if (g_indRun == 1 && !eng::InstantBusy()) {
         std::vector<int> c; eng::InstantResults(c);
-        g_indOkR = g_indOkB = g_indOkD = g_indOkS = g_indOkP = 0; g_indRetry.clear();
-        const int S = g_indJobsS, R = S + g_indJobsR, B = R + g_indJobsB, D = B + g_indJobsD;
+        g_indOkR = g_indOkB = g_indOkD = g_indOkS = g_indOkP = g_indOkC = 0; g_indRetry.clear();
+        const int S = g_indJobsS, R = S + g_indJobsR, B = R + g_indJobsB, D = B + g_indJobsD, C = D + g_indJobsC;
         for (size_t i = 0; i < c.size(); ++i) {
             int ii = (int)i;
             if (ii < S) g_indOkS += c[i] == -1;
             else if (ii < R) g_indOkR += c[i] == 1 || c[i] == 2;
             else if (ii < B) { int k = ii - R; if (c[i] == -1) ++g_indOkB; else if (c[i] == 10 && k < (int)z.items.size()) g_indRetry.push_back(k); }
             else if (ii < D) g_indOkD += c[i] == 1;
+            else if (ii < C) g_indOkC += c[i] == 1;
             else g_indOkP += c[i] == 1;
         }
         if (!g_indRetry.empty()) {                       // level a pad under each (mean height, 4 m margin), then retry
@@ -433,9 +479,9 @@ void IndTick() {
         g_indRun = 4;
     }
     if (g_indRun == 4) {
-        char t[240]; snprintf(t, sizeof(t), T("Построено: остановок %d/%d, улиц %d/%d, зданий %d/%d, подъездов %d/%d, дорожек %d/%d (переходы — когда улицы достроят)"), g_indOkS, g_indJobsS, g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD, g_indOkP, g_indJobsP);
+        char t[280]; snprintf(t, sizeof(t), T("Построено: остановок %d/%d, улиц %d/%d, зданий %d/%d, подъездов %d/%d, конвейеров %d/%d, дорожек %d/%d (переходы — когда улицы достроят)"), g_indOkS, g_indJobsS, g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD, g_indOkC, g_indJobsC, g_indOkP, g_indJobsP);
         g_indNote = t; g_indRun = 0;
-        Log("industry summary: stops %d/%d, streets %d/%d, buildings %d/%d, driveways %d/%d, footpaths %d/%d", g_indOkS, g_indJobsS, g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD, g_indOkP, g_indJobsP);
+        Log("industry summary: stops %d/%d, streets %d/%d, buildings %d/%d, driveways %d/%d, conveyors %d/%d, footpaths %d/%d", g_indOkS, g_indJobsS, g_indOkR, g_indJobsR, g_indOkB, g_indJobsB, std::min(g_indOkD, g_indJobsD), g_indJobsD, g_indOkC, g_indJobsC, g_indOkP, g_indJobsP);
         diag::Count("industry.buildings_all_ok", g_indOkB == g_indJobsB);
         diag::Count("industry.driveways_all_ok", g_indOkD >= g_indJobsD);
         diag::DumpNow("industry build finished");
@@ -444,6 +490,18 @@ void IndTick() {
     static DWORD last = 0;
     if (GetTickCount() - last > 1000 && eng::Ready()) {
         last = GetTickCount();
+        {   std::wstring xf = GameDir() + L"DistrictPlanner.dragworld"; // debug: "x1 z1 x2 z2" - drag the current game tool there with the real mouse
+            float c4[4]; FILE* f = _wfopen(xf.c_str(), L"r"); int got = f ? fscanf(f, "%f %f %f %f", &c4[0], &c4[1], &c4[2], &c4[3]) : 0; if (f) fclose(f);
+            if (got == 4 && DeleteFileW(xf.c_str())) {
+                LineJob job; V3 A{ c4[0], 0, c4[1] }, B{ c4[2], 0, c4[3] }; A.y = eng::TerrainHeight(A.x, A.z); B.y = eng::TerrainHeight(B.x, B.z);
+                bool ok = Clickable(A) && Clickable(B);
+                auto step = [&](const V3& w, int action, int frames) { job.pos.push_back(w); job.action.push_back(action); job.frames.push_back(frames); };
+                V3 mid{ (A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2 };
+                step(A, 0, 20); step(A, 3, 12); step(mid, 3, 12); step(B, 3, 20); step(B, 0, 10);
+                Log("dragworld %.0f %.0f -> %.0f %.0f: %s", A.x, A.z, B.x, B.z, ok ? "dragging" : "a point is off screen");
+                if (ok) { ImVec2 d = ImGui::GetIO().DisplaySize; eng::StartScript(job.pos, job.action, job.frames, d.x, d.y); }
+            }
+        }
         {   std::wstring xf = GameDir() + L"DistrictPlanner.xremove";  // debug: "x1 z1 x2 z2" - remove a footpath stretch
             float c4[4]; FILE* f = _wfopen(xf.c_str(), L"r"); int got = f ? fscanf(f, "%f %f %f %f", &c4[0], &c4[1], &c4[2], &c4[3]) : 0; if (f) fclose(f);
             if (got == 4 && DeleteFileW(xf.c_str()) && !eng::InstantBusy()) { eng::InstantJob j; j.kind = 10; j.a = { c4[0], 0, c4[1] }; j.b = { c4[2], 0, c4[3] }; eng::QueueInstant({ j }); }
@@ -516,6 +574,7 @@ void DrawIndustry() {
     DrawPolyline(dl, [&] { auto o = z.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(230, 150, 60, 210), 2.0f);
     for (auto& r : z.roads) DrawPolyline(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), IM_COL32(90, 90, 90, 230), 6.0f);
     for (auto& l : z.links) DrawPolyline(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), IM_COL32(225, 200, 150, 240), 3.0f);
+    for (auto& c : z.convs) DrawPolyline(dl, Sample(z.a, c.a.u, c.a.v, c.b.u, c.b.v), IM_COL32(230, 210, 40, 240), 4.0f);
     for (auto& l : z.crosses) DrawPolyline(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), IM_COL32(255, 255, 255, 220), 3.0f);
     for (auto& sp : z.stops) { ImVec2 q; if (Proj(LocalToWorld(z.a, sp.ou, sp.ov), q)) { dl->AddRectFilled(ImVec2(q.x - 7, q.y - 7), ImVec2(q.x + 7, q.y + 7), IM_COL32(40, 110, 220, 230)); dl->AddText(ImVec2(q.x - 4, q.y - 8), IM_COL32(255, 255, 255, 255), "A"); } }
     if (z.access) DrawPolyline(dl, Sample(z.a, z.accessSeg.u1, z.accessSeg.v1, z.accessSeg.u2, z.accessSeg.v2), IM_COL32(60, 60, 160, 230), 6.0f);
@@ -547,6 +606,7 @@ void IndZoneUi() {
     ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("отступ от улицы, м"), &g_indSetback, 6, 20, "%.0f");
     ImGui::SameLine(); ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("зазор между зданиями, м"), &g_indGap, 3, 20, "%.0f");
     re |= ImGui::Checkbox(T("узлы сетей в зоне (подстанция, вода, канализация, тепло)"), &g_indNodes);
+    re |= ImGui::Checkbox(T("конвейеры между заводами цепочки"), &g_indConv);
     re |= ImGui::Checkbox(T("остановки и пешеходные дорожки (тип остановки и пешая доступность — из настроек района)"), &g_indStops);
     ImGui::SameLine(); ImGui::TextDisabled("(?)"); ImGui::SetItemTooltip("%s", T("Узлы обслуживают заводы в радиусе. Подвести к ним линии от источников (трансформатор, водокачка, котельная) пока нужно самому или вкладкой «Сети» района."));
     if (re && g_indZone.ok && !ImGui::IsMouseDown(0)) GenIndustry();

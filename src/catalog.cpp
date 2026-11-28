@@ -147,7 +147,8 @@ void Load() {
                      : key == "CONNECTION_SEWAGE_INPUT" ? 4 : key == "CONNECTION_SEWAGE_OUTPUT" ? 5
                      : key == "CONNECTION_HEATING_SMALL" ? 6 : key == "CONNECTION_HEATING_BIG" ? 7
                      : key == "CONNECTION_ELETRIC_LOW_INPUT" ? 8 : key == "CONNECTION_ELETRIC_LOW_OUTPUT" ? 9
-                     : key == "CONNECTION_ELETRIC_HIGH_INPUT" ? 10 : key == "CONNECTION_ELETRIC_HIGH_OUTPUT" ? 11 : -1;
+                     : key == "CONNECTION_ELETRIC_HIGH_INPUT" ? 10 : key == "CONNECTION_ELETRIC_HIGH_OUTPUT" ? 11
+                     : key == "CONNECTION_CONVEYOR_INPUT" ? 12 : key == "CONNECTION_CONVEYOR_OUTPUT" ? 13 : -1;
             if (kind >= 0) { connPts.emplace_back(); connY.emplace_back(); connKind.push_back(kind); collecting = true; continue; }
             if (key == "NAME") ls >> nameId;
             else if (key.rfind("TYPE_", 0) == 0) { if (b.category.empty()) b.category = key.substr(5); }
