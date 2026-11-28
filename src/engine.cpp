@@ -860,6 +860,33 @@ static bool LineProbe(int mgrOffset, int type, int sub, int arg, const char* too
     g_probe = true; int r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b); g_probe = false;
     return r == 1;
 }
+// Remove a stretch of footpath from a to b (both on the footpath) the way the game's "pedestrianway_cancel" tool does
+// it (seen with the path-call logging, 2026-11-28): start with r8 = 1 and argument -20, update to the far point with
+// type 100, commit. With the user's construction settings the stretch went at once. 1 = the network changed.
+static int LineRemove(int mgrOffset, V3 a, V3 b) {
+    BYTE* G = Game();
+    void* m = *(void**)(G + F(mgrOffset));
+    if (!m) return -100;
+    V3 sp = *(V3*)(G + F(0xf6c)); void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
+    if (FindTool("pedestrianway_cancel", &tool)) *(void**)(G + F(0xd428)) = tool;
+    int r = -200;
+    __try {
+        a.y = eng::TerrainHeight(a.x, a.z); b.y = eng::TerrainHeight(b.x, b.z);
+        *(V3*)(G + F(0xf6c)) = a; V3 out{};
+        ((PUpdate_t)(Base() + R(0x4fca80)))(m, &a, 101, 0, 0, 0, 0, 0, 0, 0);   // hover: the game does this before the press
+        ((PStart_t)(Base() + R(0x4fbfd0)))(m, &a, 1, 0, -20, 0, &out);
+        *(V3*)(G + F(0xf6c)) = b;
+        ((PUpdate_t)(Base() + R(0x4fca80)))(m, &b, 100, 0, 0, 0, 0, 0, 0, 0);
+        void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
+        if (p430 && p428 != p430) {
+            ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0);
+            r = 1;                                            // committed: the stretch is marked and goes a little later
+        } else { ((PCancel_t)(Base() + R(0x520530)))(m); r = 0; }
+    } __except (CrashInfo(GetExceptionInformation(), "line remove", 0)) { r = -300; }
+    *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
+    Log("footpath stretch %.1f %.1f -> %.1f %.1f marked for removal: %s", a.x, a.z, b.x, b.z, r == 1 ? "yes" : "NO (no preview)");
+    return r;
+}
 static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
     int r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b);
     if (r != 0) return r;
@@ -984,6 +1011,57 @@ static bool RoadRepair(V3 at, int roadType);
 // Access street (job kind 7): from a loose street end at `a` to the end of a game road within 400 m. The nearest
 // ends are tried in turn; every piece (<= 50 m) is asked of the game first (probe), and only a way the game accepts
 // as a whole is built - a half-built access would leave a dead stub.
+static std::vector<std::pair<V3, V3>> g_pendingCross;   // footpath stretches to put back over a street still being built
+struct PendingAccess { std::vector<V3> pts; int roadType; std::vector<std::pair<V3, V3>> opened; DWORD since; };
+static std::vector<PendingAccess> g_pendingAccess;      // ways waiting for their footpath stretches to be taken away
+static bool StretchGone(const std::pair<V3, V3>& o) {
+    V3 m{ (o.first.x + o.second.x) / 2, 0, (o.first.z + o.second.z) / 2 };
+    std::vector<std::vector<V3>> M; ListNetLines(0xf968, M);
+    for (auto& l : M) for (size_t k = 0; k + 1 < l.size(); ++k) {
+        float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, l2 = dx * dx + dz * dz;
+        float t = l2 > 0 ? std::clamp(((m.x - l[k].x) * dx + (m.z - l[k].z) * dz) / l2, 0.0f, 1.0f) : 0;
+        if (hypotf(l[k].x + dx * t - m.x, l[k].z + dz * t - m.z) < 1.5f) return false;
+    }
+    return true;
+}
+static void PendingAccessTick() {
+    static DWORD last = 0;
+    if (g_pendingAccess.empty() || GetTickCount() - last < 5000) return;
+    last = GetTickCount();
+    std::vector<PendingAccess> left;
+    for (auto& pa : g_pendingAccess) {
+        bool gone = true; for (auto& o : pa.opened) gone = gone && StretchGone(o);
+        bool late = GetTickCount() - pa.since > 600000;
+        if (!gone && !late) { left.push_back(pa); continue; }
+        const char* tn = pa.roadType < 0 ? "road_mud" : pa.roadType == 0 ? "road_gravel" : pa.roadType == 2 ? "road_asphaltside" : "road_asphalt";
+        bool ok = gone;
+        for (size_t i = 0; i + 1 < pa.pts.size() && ok; ++i) ok = gx::LineProbe(0xf7a0, pa.roadType, 0, -20, tn, pa.pts[i], pa.pts[i + 1]);
+        int built = 0;
+        if (ok) for (size_t i = 0; i + 1 < pa.pts.size(); ++i) built += gx::LineRaw(0xf7a0, pa.roadType, 0, -20, tn, pa.pts[i], pa.pts[i + 1]) == 1;
+        bool full = ok && built == (int)pa.pts.size() - 1;
+        Log("access street (after the footpaths were opened, %lu s): %s, %d of %d pieces built", (GetTickCount() - pa.since) / 1000,
+            !gone ? "the stretches were not taken away in 10 min" : !ok ? "refused by the probe" : full ? "BUILT" : "partly built", built, (int)pa.pts.size() - 1);
+        diag::Count("build.access_delayed", full);
+        for (auto& o : pa.opened) {                       // the footpath back: over the street as a crossing, or as it was
+            int r2 = gx::LineRaw(0xf968, 0, 0, -20, "pedestrianway", o.first, o.second);
+            Log("footpath stretch %.1f %.1f -> %.1f %.1f put back%s: %s", o.first.x, o.first.z, o.second.x, o.second.z, full ? " over the street" : "", r2 == 1 ? "yes" : "waits");
+            if (r2 != 1) g_pendingCross.push_back(o);
+        }
+    }
+    g_pendingAccess.swap(left);
+}
+static void PendingCrossTick() {
+    PendingAccessTick();
+    static DWORD last = 0;
+    if (g_pendingCross.empty() || GetTickCount() - last < 30000) return;
+    last = GetTickCount();
+    std::vector<std::pair<V3, V3>> left;
+    for (auto& o : g_pendingCross) {
+        int r = gx::LineRaw(0xf968, 0, 0, -20, "pedestrianway", o.first, o.second);
+        if (r == 1) Log("footpath crossing %.1f %.1f -> %.1f %.1f built (the street is finished)", o.first.x, o.first.z, o.second.x, o.second.z); else left.push_back(o);
+    }
+    g_pendingCross.swap(left);
+}
 static int AccessRoad(V3 a, V3 back, int roadType) {
     const char* tn = roadType < 0 ? "road_mud" : roadType == 0 ? "road_gravel" : roadType == 2 ? "road_asphaltside" : "road_asphalt";
     std::vector<std::vector<V3>> L; ListNetLines(0xf7a0, L);
@@ -999,11 +1077,32 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
     // other game lines (footpaths, pipes, wires, other roads): a way crossing one is refused by the game, so such a
     // way is dropped before the probe
     std::vector<std::pair<V3, V3>> obst;
-    for (int mo : { 0xf7a8, 0xf8b0, 0xf908, 0xf968, 0xfa18, 0xfa20, 0xfa98, 0xfaf0 }) {
+    for (int mo : { 0xf7a8, 0xf8b0, 0xf908, 0xfa18, 0xfa20, 0xfa98, 0xfaf0 }) {
         std::vector<std::vector<V3>> M; ListNetLines(mo, M);
         for (auto& l : M) for (size_t k = 0; k + 1 < l.size(); ++k)
             if (hypotf(l[k].x - a.x, l[k].z - a.z) < 500) obst.push_back({ l[k], l[k + 1] });
     }
+    // footpaths (mgr 0xf968): a street may not cross one, so a way crossing one at >= 45 deg gets the footpath's
+    // stretch (+-7 m) taken out, the street built, and the footpath put back over it as a crossing
+    std::vector<std::pair<V3, V3>> foot;
+    {   std::vector<std::vector<V3>> M; ListNetLines(0xf968, M);
+        for (auto& l : M) for (size_t k = 0; k + 1 < l.size(); ++k)
+            if (hypotf(l[k].x - a.x, l[k].z - a.z) < 500) foot.push_back({ l[k], l[k + 1] }); }
+    struct FootX { V3 p, d; };
+    auto footCross = [&](const std::vector<V3>& pts, std::vector<FootX>& xs) {
+        xs.clear();
+        for (size_t i = 0; i + 1 < pts.size(); ++i) for (auto& o : foot) {
+            V3 p = pts[i], q = pts[i + 1];
+            float rx = q.x - p.x, rz = q.z - p.z, sx = o.second.x - o.first.x, sz = o.second.z - o.first.z, den = rx * sz - rz * sx;
+            if (fabsf(den) < 1e-6f) continue;
+            float t = ((o.first.x - p.x) * sz - (o.first.z - p.z) * sx) / den, u = ((o.first.x - p.x) * rz - (o.first.z - p.z) * rx) / den;
+            if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
+            float sl = hypotf(sx, sz), c = fabsf(rx * sx + rz * sz) / std::max(1e-3f, hypotf(rx, rz) * sl);
+            if (c > 0.71f) return false;
+            xs.push_back({ { p.x + rx * t, 0, p.z + rz * t }, { sx / sl, 0, sz / sl } });
+        }
+        return xs.size() <= 4;
+    };
     auto crosses = [&](V3 p, V3 q) {
         auto cr = [](float ax, float az, float bx, float bz, float cx, float cz) { return (bx - ax) * (cz - az) - (bz - az) * (cx - ax); };
         for (auto& o : obst) {
@@ -1049,7 +1148,7 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
     // then the way turns at most 10 deg per 20 m
     const float maxTurn = 10.0f * 3.14159265f / 180.0f, step = 20;
     auto angle = [](V3 u, V3 v) { return atan2f(u.x * v.z - u.z * v.x, u.x * v.x + u.z * v.z); };
-    int tried = 0, probes = 0;
+    int tried = 0, probes = 0, removals = 0;
     std::vector<V3> done;                                     // targets already tried (skip neighbours within 15 m)
     for (auto& tg : T) {
         if (tried >= 80) break;
@@ -1068,6 +1167,24 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
                 pos = { pos.x + dir.x * step, 0, pos.z + dir.z * step }; pts.push_back(pos);
             }
         };
+        // first: one arc - the game bends a piece that starts on a street end to continue that street (the start keeps the
+        // direction it copies from the attached piece), so a single piece from the zone end to the target leaves the zone
+        // street without a kink
+        // a dead end close by: one straight piece from end to end, as a player would drag it
+        if (tg.deadEnd && tg.first <= 70) {
+            ++probes; bool okD = gx::LineProbe(0xf7a0, roadType, 0, -20, tn, a, E);
+            int rD = okD ? gx::LineRaw(0xf7a0, roadType, 0, -20, tn, a, E) : 0;
+            Log("access street %.0f %.0f -> road end %.0f %.0f straight (%.0f m): %s", a.x, a.z, E.x, E.z, tg.first, !okD ? "refused by the probe" : rD == 1 ? "BUILT" : "passed the probe, refused on commit");
+            if (rD == 1) return 1;
+        }
+        if (tg.first <= 160 && !tg.deadEnd) {
+            gx::g_curveNow = true;
+            ++probes; bool okA = gx::LineProbe(0xf7a0, roadType, 0, -20, tn, a, E);
+            int rA = okA ? gx::LineRaw(0xf7a0, roadType, 0, -20, tn, a, E) : 0;
+            gx::g_curveNow = false;
+            if (tried <= 6) Log("access street arc %.0f %.0f -> road at %.0f %.0f (%.0f m): %s", a.x, a.z, E.x, E.z, tg.first, !okA ? "refused by the probe" : rA == 1 ? "BUILT" : "passed the probe, refused on commit");
+            if (rA == 1) return 1;
+        }
         bool builtAll = false, stop = false;
         for (float off : { 0.0f, 30.0f, -30.0f, 60.0f, -60.0f, 90.0f, -90.0f, 120.0f, -120.0f }) {
             std::vector<V3> pts{ a }; V3 pos{ a.x + dir0.x * step, 0, a.z + dir0.z * step }, dir = dir0;
@@ -1084,6 +1201,10 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
             if (pts.size() < 2 || pts.size() > 30) continue;
             bool hit = false; for (size_t i = 0; i + 1 < pts.size() && !hit; ++i) hit = crosses(pts[i], pts[i + 1]);
             if (hit) { ++crossDrops; continue; }
+            std::vector<FootX> xs;
+            if (!footCross(pts, xs)) { ++crossDrops; continue; }
+            std::vector<std::pair<V3, V3>> opened;
+            auto putBack = [&]() { for (auto& o : opened) { int r2 = gx::LineRaw(0xf968, 0, 0, -20, "pedestrianway", o.first, o.second); Log("footpath stretch %.1f %.1f -> %.1f %.1f put back: %s", o.first.x, o.first.z, o.second.x, o.second.z, r2 == 1 ? "yes" : "NO - left open"); } };
             bool ok = true; size_t badAt = 0;
             for (size_t i = 0; i + 1 < pts.size() && ok; ++i) { ++probes; ok = gx::LineProbe(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]); if (!ok) badAt = i; }
             if (!ok && tried <= 2) {     // which game line runs near the refused piece
@@ -1100,9 +1221,30 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
                 }
                 Log("access street: lines within 15 m of %.0f %.0f:%s, terrain %.1f m", m.x, m.z, what.empty() ? " none" : what.c_str(), TerrainHeight(m.x, m.z));
             }
+            // opening footpaths is OFF unless the file DistrictPlanner.openfootpaths exists: in the 2026-11-28 tests the marked
+            // stretches were never taken away in 10 min and could not be put back - it would leave holes in a real game
+            static const bool openFoot = GetFileAttributesW((GameDir() + L"DistrictPlanner.openfootpaths").c_str()) != INVALID_FILE_ATTRIBUTES;
+            if (!ok && !xs.empty() && removals < 3 && openFoot) {          // refused with footpaths in the way: open them, the street follows later
+                for (auto& x : xs) {
+                    V3 s1{ x.p.x - x.d.x * 7, 0, x.p.z - x.d.z * 7 }, s2{ x.p.x + x.d.x * 7, 0, x.p.z + x.d.z * 7 };
+                    if (gx::LineRemove(0xf968, s1, s2) == 1) opened.push_back({ s1, s2 });
+                }
+                ++removals;
+                if (opened.size() == xs.size()) {
+                    g_pendingAccess.push_back({ pts, roadType, opened, GetTickCount() });
+                    Log("access street %.0f %.0f -> road at %.0f %.0f: refused with %d footpath(s) in the way - stretches marked for removal, the street follows when they are gone", a.x, a.z, E.x, E.z, (int)opened.size());
+                    return 2;
+                }
+                putBack(); opened.clear();
+            }
             if (!ok) { if (tried <= 6) Log("access street to %s at %.0f %.0f (%.0f m, side %+.0f m): piece %d of %d refused (%.0f %.0f -> %.0f %.0f), result code %d", tg.deadEnd ? "road end" : "road", E.x, E.z, tg.first, off, (int)badAt + 1, (int)pts.size() - 1, pts[badAt].x, pts[badAt].z, pts[badAt + 1].x, pts[badAt + 1].z, *(int*)(gx::Game() + gx::F(0x11a10))); continue; }
             int built = 0;
             for (size_t i = 0; i + 1 < pts.size(); ++i) built += gx::LineRaw(0xf7a0, roadType, 0, -20, tn, pts[i], pts[i + 1]) == 1;
+            for (auto& o : opened) {                          // the footpath back over the new street: a crossing (needs the street finished)
+                int r2 = gx::LineRaw(0xf968, 0, 0, -20, "pedestrianway", o.first, o.second);
+                Log("footpath crossing over the access street %.1f %.1f -> %.1f %.1f: %s", o.first.x, o.first.z, o.second.x, o.second.z, r2 == 1 ? "built" : "waits for the street");
+                if (r2 != 1) g_pendingCross.push_back(o);
+            }
             Log("access street %.0f %.0f -> road at %.0f %.0f (%.0f m, side %+.0f m, %d pieces): %d built (%d probes)", a.x, a.z, E.x, E.z, tg.first, off, (int)pts.size() - 1, built, probes);
             builtAll = built == (int)pts.size() - 1; stop = true;
             break;
@@ -1119,6 +1261,7 @@ static void GameThreadTick() {
     if (g_dumpLoad.exchange(false)) DumpLoadNow();
     if (g_dumpRoads.exchange(false)) DumpRoadsNow();
     if (g_camMove.exchange(false)) CamMoveNow();
+    PendingCrossTick();
     if (g_dbgToolSet.exchange(false)) {
         void* tool = nullptr; const char* nm = gx::FindTool(g_dbgTool, &tool);
         if (nm) *(void**)(gx::Game() + gx::F(0xd428)) = tool;
@@ -1139,10 +1282,64 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done"); return; } at = g_instAt++; j = g_inst[at]; }
         int code;
+        if (j.kind == 10) {     // debug: remove a footpath stretch j.a -> j.b
+            code = gx::LineRemove(0xf968, j.a, j.b);
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
+        if (j.kind == 9) {      // debug: probe one road piece j.a -> j.b (nothing built)
+            code = gx::LineProbe(0xf7a0, 1, 0, -20, "road_asphalt", j.a, j.b) ? 1 : 0;
+            Log("XPROBE road %.1f %.1f -> %.1f %.1f: %s", j.a.x, j.a.z, j.b.x, j.b.z, code ? "accepted" : "refused");
+            if (!code) {
+                V3 m{ (j.a.x + j.b.x) / 2, 0, (j.a.z + j.b.z) / 2 }; std::string what;
+                for (int mo : { 0xf7a0, 0xf7a8, 0xf800, 0xf858, 0xf8b0, 0xf908, 0xf968, 0xf9c0, 0xfa18, 0xfa20, 0xfa98, 0xfaf0 }) {
+                    std::vector<std::vector<V3>> M; ListNetLines(mo, M); float best = 1e9f;
+                    for (auto& l : M) for (size_t k = 0; k + 1 < l.size(); ++k) {
+                        float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, l2 = dx * dx + dz * dz;
+                        for (int q = 0; q <= 4; ++q) { V3 pp{ j.a.x + (j.b.x - j.a.x) * q / 4, 0, j.a.z + (j.b.z - j.a.z) * q / 4 };
+                            float t = l2 > 0 ? std::clamp(((pp.x - l[k].x) * dx + (pp.z - l[k].z) * dz) / l2, 0.0f, 1.0f) : 0;
+                            best = std::min(best, hypotf(l[k].x + dx * t - pp.x, l[k].z + dz * t - pp.z)); }
+                    }
+                    if (best < 20) { char b[48]; snprintf(b, sizeof(b), " mgr+0x%x %.1fm", mo, best); what += b; }
+                }
+                std::string occ; for (int q = 0; q <= 10; ++q) occ += (char)('0' + Occupied(j.a.x + (j.b.x - j.a.x) * q / 10, j.a.z + (j.b.z - j.a.z) * q / 10));
+                Log("XPROBE: lines within 20 m:%s | occupied along %s | heights %.1f %.1f %.1f", what.empty() ? " none" : what.c_str(), occ.c_str(), TerrainHeight(j.a.x, j.a.z), TerrainHeight(m.x, m.z), TerrainHeight(j.b.x, j.b.z));
+            }
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
+        if (j.kind == 8) {      // experiment: how a road may meet a footpath (probes only, nothing is built)
+            const char* tn = "road_asphalt"; int done = 0;
+            for (int mo : { 0xf968, 0xf7a8 }) {
+                std::vector<std::vector<V3>> M; ListNetLines(mo, M);
+                std::vector<std::pair<float, size_t>> c;
+                for (size_t i = 0; i < M.size(); ++i) if (M[i].size() >= 2) {
+                    float len = hypotf(M[i].back().x - M[i].front().x, M[i].back().z - M[i].front().z);
+                    if (len >= 15) c.push_back({ hypotf((M[i].front().x + M[i].back().x) / 2 - j.a.x, (M[i].front().z + M[i].back().z) / 2 - j.a.z), i });
+                }
+                std::sort(c.begin(), c.end());
+                for (size_t k = 0; k < c.size() && k < 4; ++k) {
+                    auto& l = M[c[k].second];
+                    float len = hypotf(l.back().x - l.front().x, l.back().z - l.front().z);
+                    V3 d{ (l.back().x - l.front().x) / len, 0, (l.back().z - l.front().z) / len }, n{ -d.z, 0, d.x };
+                    V3 Mi{ (l.front().x + l.back().x) / 2, 0, (l.front().z + l.back().z) / 2 }, N = l.front();
+                    auto P = [&](V3 p, V3 q) { return (int)gx::LineProbe(0xf7a0, 1, 0, -20, tn, p, q); };
+                    auto off = [&](V3 p, float s2, float t2) { return V3{ p.x + n.x * s2 + d.x * t2, 0, p.z + n.z * s2 + d.z * t2 }; };
+                    int A = P(off(Mi, -15, 0), off(Mi, 15, 0)), B = P(off(Mi, -15, 0), Mi), C = P(off(N, -15, 0), off(N, 15, 0)), D = P(off(N, -15, 0), N);
+                    int E = P(off(Mi, -12, -10), off(Mi, -12, 10)), F = P(off(Mi, -15, 0), off(Mi, -3, 0));
+                    Log("XTEST footpath mgr+0x%x piece %.0f m at %.0f %.0f: cross middle %d, end on middle %d, cross node %d, end on node %d, parallel 12 m off %d, end 3 m short %d",
+                        mo, len, Mi.x, Mi.z, A, B, C, D, E, F);
+                    ++done;
+                }
+            }
+            Log("XTEST done (%d footpath pieces near %.0f %.0f)", done, j.a.x, j.a.z);
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = 1; }
+            continue;
+        }
         if (j.kind == 7) {      // access street from the loose street end at j.a to a game road
             static int doneGroup = -1;           // one access per group (j.chain): the other zone ends are skipped once one is built
             if (j.chain >= 0 && j.chain == doneGroup) { code = 1; Log("access street from %.0f %.0f: skipped, the zone already has one", j.a.x, j.a.z); }
-            else { code = AccessRoad(j.a, j.b, j.lineType); if (code == 1) doneGroup = j.chain; }
+            else { code = AccessRoad(j.a, j.b, j.lineType); if (code == 1 || code == 2) doneGroup = j.chain; }
             diag::Count("build.access", code == 1);
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
             continue;
