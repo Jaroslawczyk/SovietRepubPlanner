@@ -67,6 +67,88 @@ Item MakeItem(int type) {
     it.w += kSide; it.d += kApron;   // room for the entrance apron / construction zone the game adds around a building
     return it;
 }
+
+// Walking distance along the plan's own lines from every building to the nearest source building (stops, shops...):
+// footpaths (also the walking lines along streets), streets (people walk on their edges) and driveways. Lines are cut
+// at every joint, crossing and attach point; a building joins the net at the line point nearest its centre (up to its
+// half size + 25 m away). -1 = no way to any source (or the building is not joined).
+struct WalkNet {
+    struct Edge { int to; float len; };
+    std::vector<V2> nodes;
+    std::vector<std::vector<Edge>> adj;
+    std::vector<int> bNode; std::vector<float> bOff;   // per building: its node and the walk from the house to it
+    int Node(float u, float v) {
+        for (size_t i = 0; i < nodes.size(); ++i) if (fabsf(nodes[i].u - u) < 1.5f && fabsf(nodes[i].v - v) < 1.5f) return (int)i;
+        nodes.push_back({ u, v }); adj.emplace_back(); return (int)nodes.size() - 1;
+    }
+    explicit WalkNet(const PlanResult& r) {
+        std::vector<PathSeg> segs = r.paths;
+        for (auto& p : r.roads) segs.push_back({ p.u1, p.v1, p.u2, p.v2 });
+        for (auto& p : r.drives) segs.push_back(p);
+        size_t n = segs.size();
+        auto proj = [&](const PathSeg& s, float u, float v, float& t) {
+            float du = s.u2 - s.u1, dv = s.v2 - s.v1, L2 = du * du + dv * dv;
+            t = L2 > 1e-6f ? std::clamp(((u - s.u1) * du + (v - s.v1) * dv) / L2, 0.0f, 1.0f) : 0.0f;
+            return hypotf(s.u1 + du * t - u, s.v1 + dv * t - v);
+        };
+        std::vector<std::vector<float>> cuts(n, std::vector<float>{ 0.0f, 1.0f });
+        for (size_t i = 0; i < n; ++i) for (size_t j = 0; j < n; ++j) if (i != j) {
+            float t;
+            if (proj(segs[i], segs[j].u1, segs[j].v1, t) < 1.5f) cuts[i].push_back(t);
+            if (proj(segs[i], segs[j].u2, segs[j].v2, t) < 1.5f) cuts[i].push_back(t);
+            if (j < i) continue;
+            const PathSeg &a = segs[i], &b = segs[j];   // proper crossing
+            float ru = a.u2 - a.u1, rv = a.v2 - a.v1, su = b.u2 - b.u1, sv = b.v2 - b.v1, den = ru * sv - rv * su;
+            if (fabsf(den) < 1e-6f) continue;
+            float ta = ((b.u1 - a.u1) * sv - (b.v1 - a.v1) * su) / den, tb = ((b.u1 - a.u1) * rv - (b.v1 - a.v1) * ru) / den;
+            if (ta > 0 && ta < 1 && tb > 0 && tb < 1) { cuts[i].push_back(ta); cuts[j].push_back(tb); }
+        }
+        // attach points of the buildings
+        size_t nb = r.buildings.size();
+        std::vector<int> bSeg(nb, -1); std::vector<float> bT(nb, 0); bOff.assign(nb, 0); bNode.assign(nb, -1);
+        for (size_t k = 0; k < nb; ++k) {
+            const Placed& b = r.buildings[k];
+            float best = std::max(b.w, b.d) / 2 + 25, t;
+            for (size_t i = 0; i < n; ++i) { float d = proj(segs[i], b.u, b.v, t); if (d < best) { best = d; bSeg[k] = (int)i; bT[k] = t; } }
+            if (bSeg[k] >= 0) { cuts[bSeg[k]].push_back(bT[k]); bOff[k] = best; }
+        }
+        for (size_t i = 0; i < n; ++i) {
+            auto& c = cuts[i];
+            std::sort(c.begin(), c.end());
+            const PathSeg& s = segs[i];
+            int prev = -1; float prevT = 0;
+            for (float t : c) {
+                int id = Node(s.u1 + (s.u2 - s.u1) * t, s.v1 + (s.v2 - s.v1) * t);
+                if (prev >= 0 && id != prev) {
+                    float len = (t - prevT) * hypotf(s.u2 - s.u1, s.v2 - s.v1);
+                    adj[prev].push_back({ id, len }); adj[id].push_back({ prev, len });
+                }
+                prev = id; prevT = t;
+            }
+        }
+        for (size_t k = 0; k < nb; ++k) if (bSeg[k] >= 0) {
+            const PathSeg& s = segs[bSeg[k]];
+            bNode[k] = Node(s.u1 + (s.u2 - s.u1) * bT[k], s.v1 + (s.v2 - s.v1) * bT[k]);
+        }
+    }
+    // distances from all buildings for which isSource(k) is true
+    template <class F> std::vector<float> From(const PlanResult& r, F isSource) {
+        std::vector<float> d(nodes.size(), 1e30f);
+        using QE = std::pair<float, int>;
+        std::priority_queue<QE, std::vector<QE>, std::greater<QE>> q;
+        for (size_t k = 0; k < r.buildings.size(); ++k) if (bNode[k] >= 0 && isSource(k) && bOff[k] < d[bNode[k]]) {
+            d[bNode[k]] = bOff[k]; q.push({ bOff[k], bNode[k] });
+        }
+        while (!q.empty()) {
+            auto [dist, u] = q.top(); q.pop();
+            if (dist > d[u]) continue;
+            for (auto& e : adj[u]) if (dist + e.len < d[e.to]) { d[e.to] = dist + e.len; q.push({ d[e.to], e.to }); }
+        }
+        std::vector<float> out(r.buildings.size(), -1);
+        for (size_t k = 0; k < r.buildings.size(); ++k) if (bNode[k] >= 0 && d[bNode[k]] < 1e29f) out[k] = d[bNode[k]] + bOff[k];
+        return out;
+    }
+};
 }
 
 float Demand(const BuildingType& t, float perPerson, int k);
@@ -376,7 +458,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (hl < 5) hl = st.sx / 2;
             std::vector<V2> pts;
             for (float v = minV + 12; v < maxV; v += 25) for (float u = minU + 12; u < maxU; u += 25) if (PolyContains(in.poly, u, v)) pts.push_back({ u, v });
-            const float R = in.walkRadius * 0.8f;   // spare for the walk along streets, not straight
+            const float R = in.walkRadius * in.stopCover;   // spare for the walk along streets, not straight
             // candidate spots: on every lane, away from crossroads
             struct Cand { int lane; float u; };
             std::vector<Cand> cands;
@@ -1944,8 +2026,17 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
     for (auto& p : r.drives) r.roadLength += fabsf(p.u2 - p.u1) + fabsf(p.v2 - p.v1);
     for (auto& p : r.roads) r.roadLength += fabsf(p.u2 - p.u1) + fabsf(p.v2 - p.v1);
 
+    // walking distances along the planned lines (not straight / Manhattan): to the nearest stop and the norm services
+    WalkNet walk(r);
+    std::vector<float> wStop = walk.From(r, [&](size_t k) { return r.buildings[k].stop; });
+    static const char* kNormCat[3] = { "SHOP", "KINDERGARTEN", "SCHOOL" };
+    std::vector<float> wNorm[3];
+    for (int k = 0; k < 3; ++k) wNorm[k] = walk.From(r, [&](size_t i) { return all[r.buildings[i].type].category == kNormCat[k]; });
+    bool anyStopBld = false;
+    for (auto& b : r.buildings) anyStopBld = anyStopBld || b.stop;
     for (auto& b : r.buildings) {
         const BuildingType& t = all[b.type];
+        size_t bi = &b - r.buildings.data();
         bool living = t.category == "LIVING";
         if (living) { r.capacity += t.capacity; ++r.houses; } else { ++r.services; r.jobs += t.workers; }
 
@@ -1960,24 +2051,22 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         if (!living) continue;
         if (!r.stops.empty()) {
             float best = 1e9f;
-            for (auto& s : r.stops) best = std::min(best, fabsf(b.u - s.u) + fabsf(b.v - s.v));
+            if (anyStopBld && wStop[bi] >= 0) best = wStop[bi];
+            else {      // no stop building in the plan, or the house is not joined to the planned lines: straight estimate
+                for (auto& s : r.stops) best = std::min(best, fabsf(b.u - s.u) + fabsf(b.v - s.v));
+                if (anyStopBld) ++r.walkUnjoined;
+            }
             r.maxWalkToStop = std::max(r.maxWalkToStop, best);
             if (best > in.walkRadius) { b.tooFar = true; ++r.farHouses; }
         }
-        float shop = -1;
-        for (auto& s : r.buildings) {
-            if (all[s.type].category != "SHOP") continue;
-            float dist = fabsf(b.u - s.u) + fabsf(b.v - s.v);
-            if (shop < 0 || dist < shop) shop = dist;
-        }
-        r.maxWalkToShop = std::max(r.maxWalkToShop, shop);
         static const char* kNorm[3] = { "SHOP", "KINDERGARTEN", "SCHOOL" };
         for (int k = 0; k < 3; ++k) {
-            float best = -1;
-            for (auto& s : r.buildings) if (all[s.type].category == kNorm[k]) {
+            float best = wNorm[k][bi];
+            if (best < 0) for (auto& s : r.buildings) if (all[s.type].category == kNorm[k]) {   // not joined: straight estimate
                 float dist = fabsf(b.u - s.u) + fabsf(b.v - s.v);
                 if (best < 0 || dist < best) best = dist;
             }
+            if (k == 0) r.maxWalkToShop = std::max(r.maxWalkToShop, best);
             if (best < 0) continue;
             r.normWalk[k] = std::max(r.normWalk[k], best);
             if (best > NormRadius(kNorm[k])) ++r.normFar[k];
@@ -2026,7 +2115,7 @@ float NormRadius(const std::string& cat) {
     if (cat == "KINDERGARTEN") return 350; if (cat == "SCHOOL") return 500; if (cat == "SHOP") return 400; return 0;
 }
 
-PlanResult MakePlan(const PlanInput& inRaw) {
+static PlanResult MakePlanOnce(const PlanInput& inRaw) {
     DIAG_SCOPE("plan.MakePlan");
     PlanInput in = inRaw;       // node capacities from the game's formulas for the node types the plan uses
     for (auto& t : catalog::All()) {
@@ -2136,4 +2225,19 @@ PlanResult MakePlan(const PlanInput& inRaw) {
         if (score < 1000) break;
     }
     return best;
+}
+
+// Auto stops are spread by straight cover; the walk along the planned lines is longer. While houses are still out of
+// walking reach of every stop, the stops are spread again with a smaller cover radius (a few rounds).
+PlanResult MakePlan(const PlanInput& inRaw) {
+    PlanResult r = MakePlanOnce(inRaw);
+    if (!inRaw.autoStops || inRaw.stopType < 0) return r;
+    PlanInput in = inRaw;
+    for (int round = 0; round < 3 && r.farHouses > 0; ++round) {
+        in.stopCover -= 0.1f;
+        PlanResult t = MakePlanOnce(in);
+        Log("auto stops: %d houses farther than %.0f m on foot, cover %.1f -> %d stops, %d far", r.farHouses, in.walkRadius, in.stopCover, (int)t.stops.size(), t.farHouses);
+        if (t.farHouses < r.farHouses) r = t;
+    }
+    return r;
 }

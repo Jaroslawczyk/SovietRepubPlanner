@@ -2385,9 +2385,10 @@ void Footer() {
         if (!g_crossPending.empty() || g_crossDone)
             ImGui::TextDisabled(T("Переходы дорожек через улицы: готово %d, ждут достройки улиц %d (мод пробует каждые 30 с)"), g_crossDone, (int)g_crossPending.size());
         if (g_plan.maxWalkToStop >= 0) {
-            if (g_plan.farHouses) ImGui::TextColored(red, T("До остановки до %.0f м — %d домов дальше %.0f м, добавьте остановку."), g_plan.maxWalkToStop, g_plan.farHouses, g_walk);
-            else ImGui::Text(T("До остановки не дальше %.0f м  ·  до магазина не дальше %.0f м"), g_plan.maxWalkToStop, std::max(0.0f, g_plan.maxWalkToShop));
+            if (g_plan.farHouses) ImGui::TextColored(red, T("Пешком до остановки до %.0f м — %d домов дальше %.0f м (обведены красным), добавьте остановку."), g_plan.maxWalkToStop, g_plan.farHouses, g_walk);
+            else ImGui::Text(T("Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  до магазина не дальше %.0f м"), g_plan.maxWalkToStop, std::max(0.0f, g_plan.maxWalkToShop));
         } else if (g_plan.maxWalkToShop >= 0) ImGui::Text(T("До магазина не дальше %.0f м"), g_plan.maxWalkToShop);
+        if (g_plan.walkUnjoined) ImGui::TextColored(red, T("Домов без запланированного пути к остановке: %d (расстояние оценено по прямой)"), g_plan.walkUnjoined);
         {   // Soviet micro-district norms (SNiP II-60-75): shop 400, kindergarten 350, school 500 m
             const char* kName[3] = { T("магазина"), T("детсада"), T("школы") };
             static const float kR[3] = { 400, 350, 500 };
@@ -2740,6 +2741,7 @@ void SelfTest() {
             }
     }
     g_population = stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
+    { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.walk").c_str(), L"r"); if (f) { fscanf(f, "%f", &g_walk); fclose(f); Log("selftest: walk radius %.0f m", g_walk); } }
     g_crossRoad = stMode == 3;
     {   // test district: only a building that is unlocked from the start, no services
         const auto& all = catalog::All();
@@ -2842,9 +2844,9 @@ void Draw() {
             }
         }
         if (g_selfTest == 2 && g_dragStop < 0)
-            Log("plan: %.1f ha, houses %d, capacity %d, services %d, unplaced %d, steep skips %d, roads %.0f m, paths %.0f m, cut %.0f, fill %.0f, tooFar %d, stop walk %.0f m",
+            Log("plan: %.1f ha, houses %d, capacity %d, services %d, unplaced %d, steep skips %d, roads %.0f m, paths %.0f m, cut %.0f, fill %.0f, tooFar %d, stop walk %.0f m, unjoined %d",
                 g_area.sqm / 10000.0f, g_plan.houses, g_plan.capacity, g_plan.services, g_plan.unplaced, g_plan.steepSkipped,
-                g_plan.roadLength, g_plan.pathLength, g_plan.cut, g_plan.fill, g_plan.farHouses, g_plan.maxWalkToStop);
+                g_plan.roadLength, g_plan.pathLength, g_plan.cut, g_plan.fill, g_plan.farHouses, g_plan.maxWalkToStop, g_plan.walkUnjoined);
     }
     if (eng::Ready()) {
         if (g_area.ok && g_open) { DrawWorld(); if (!g_pick) StopsInteraction(); }
