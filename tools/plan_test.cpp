@@ -42,7 +42,9 @@ int main(int argc, char** argv) {
     in.roadType = 1; in.roadV = H / 2; in.stopsU = { W / 2 + 40 }; in.stopType = Find("busstop_big");
     if (in.stopType < 0) in.stopType = Find("bus_stop");
     in.streetSpacing = 220;
-    if (getenv("WALK")) in.walkRadius = (float)atof(getenv("WALK"));
+    if (getenv("MIRROR")) in.houseMirror = true;
+    if (getenv("TILT")) in.houseTilt = (float)atof(getenv("TILT"));
+    if (getenv("WALK"))in.walkRadius = (float)atof(getenv("WALK"));
     for (int k = 0; k < 4; ++k) in.utilBuild[k] = true;
     if (getenv("AUTOSTOPS")) { in.autoStops = true; in.stopsU.clear(); in.stopType = Find("busstop"); }
     PlanResult r = MakePlan(in);
