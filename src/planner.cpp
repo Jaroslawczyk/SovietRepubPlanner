@@ -1455,6 +1455,13 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                               }
                               if (done) break;
                             }
+                            {   // a crossing into a stop's bays is refused (in-game: both crossings at the bay end node, x -304.2):
+                                // no straight link here, the path search leads the entrance to the footpaths instead
+                                float cu = o.u + n.u * (bestT + crossT) / 2, cv = o.v + n.v * (bestT + crossT) / 2;
+                                bool byStop = false;
+                                for (auto& sb : r.buildings) if (sb.stop && fabsf(sb.u - cu) < sb.w / 2 + 6 && fabsf(sb.v - cv) < sb.d / 2 + 6) byStop = true;
+                                if (byStop) { extra.pop_back(); break; }
+                            }
                             if (in.crossLinks && nearJunction) noCross.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT });
                             if (in.crossLinks && !nearJunction) { crossAt.push_back(extra.size()); extra.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT }); }
                             r.pedPts.push_back(o); done = true; ++r.straightLinks; break;
