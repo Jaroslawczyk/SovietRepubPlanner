@@ -225,10 +225,12 @@ void BuildFrame(Area& a, bool resetRoad) {
     }
 }
 
+void SetIndArea(const std::vector<V3>& pts); extern bool g_pickInd;
 bool g_pickPark = false;             // the outline being drawn is a park zone (parks.inl)
 void SetParkArea(const std::vector<V3>& pts);
 void SetArea(const std::vector<V3>& pts) {
     if (g_pickPark) { g_pickPark = false; SetParkArea(pts); return; }
+    if (g_pickInd) { g_pickInd = false; SetIndArea(pts); return; }
     g_area = Area(); g_area.pts = pts; g_area.ok = true;
     BuildFrame(g_area, true);
     g_dirty = g_areaChanged = true;
@@ -992,6 +994,7 @@ void IndChain(const std::string& res, float perDay, int depth, const std::vector
     out.push_back({ t, n, depth, perDay, res });
     for (auto& c : b.cons) IndChain(c.first, c.second * b.workers * n, depth + 1, prods, out);
 }
+void IndZoneUi();
 void TabIndustry() {
     const auto& all = catalog::All();
     static std::vector<std::string> prods = IndProducts();
@@ -1010,7 +1013,7 @@ void TabIndustry() {
     std::vector<ChainRow> rows;
     IndChain(prods[g_indProduct], g_indPerYear / 365.0f, 0, prods, rows);
     int workers = 0; float mw = 0;
-    if (ImGui::BeginTable("chain", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY, ImVec2(0, ImGui::GetContentRegionAvail().y - 60))) {
+    if (ImGui::BeginTable("chain", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY, ImVec2(0, std::max(140.0f, ImGui::GetContentRegionAvail().y - 300)))) {
         ImGui::TableSetupColumn(T("что"), ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(T("т в сутки"), ImGuiTableColumnFlags_WidthFixed, 90);
         ImGui::TableSetupColumn(T("зданий"), ImGuiTableColumnFlags_WidthFixed, 70);
@@ -1044,6 +1047,7 @@ void TabIndustry() {
     }
     ImGui::Text(T("Всего рабочих %d  ·  электричество ≈ %.1f МВт (по $CONSUMPTION_PER_SECOND)"), workers, mw);
     if (g_plan.capacity > 0) ImGui::Text(T("Свободных рабочих в спланированном районе ≈ %d"), std::max(0, (int)(g_plan.capacity * 0.95f * 0.6f) - g_plan.jobs));
+    IndZoneUi();
 }
 
 // ===== Parks: decoration for the district =====
@@ -1080,9 +1084,9 @@ void TabArea() {
     {   const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
         for (int t = 0; t < 3; ++t) {
             if (t) ImGui::SameLine();
-            bool active = g_pick && !g_pickPark && g_drawTool == t;
+            bool active = g_pick && !g_pickPark && !g_pickInd && g_drawTool == t;
             if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.573f, 0.176f, 0.149f, 1));
-            if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
+            if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = false; g_pickInd = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
             if (active) ImGui::PopStyleColor();
         }
         if (g_drawTool == 2) {
@@ -2443,6 +2447,7 @@ void SelfTest() {
 }
 
 #include "parks.inl"
+#include "industry.inl"
 
 } // namespace
 
@@ -2495,6 +2500,7 @@ void Draw() {
     }
     if (g_parkOpen && !eng::ScriptActive()) ParkPanel();
     ParkTick();
+    IndTick();
     if (g_open && !eng::ScriptActive()) Panel();        // the line script needs the real mouse over the map
     if (g_dirty && (eng::Ready() || !g_area.ok) && !ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive()) {
         Regenerate();
@@ -2519,6 +2525,7 @@ void Draw() {
         if (g_area.ok && g_open) { DrawWorld(); if (!g_pick) StopsInteraction(); }
         else g_hoverStop = g_dragStop = -1;
         if (g_parkOpen || g_parkRun) DrawPark();
+        DrawIndustry();
         if (g_pick) Picking();
     }
 }
