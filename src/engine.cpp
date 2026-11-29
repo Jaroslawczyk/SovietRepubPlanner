@@ -149,13 +149,7 @@ static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
     bool v = orig(s, name) || FakeButton(kind, name);
     if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) DIAG_GUARD("game.tick", GameThreadTick());
     if (v && name && strcmp(name, "MOUSEDRAG") == 0) { if (kind[0] == 'd') t_drag = true; else t_dragPress = true; }
-    // the game's "hide interface" key: the mod hides with it and comes back with it (user, 2026-11-29). Debounced: the
-    // press may be polled more than once in a frame.
-    if (v && name && kind[0] == 'p' && strcmp(name, "TOGGLE_GUI") == 0) {
-        static DWORD lastT = 0; DWORD now = GetTickCount();
-        if (now - lastT > 300) { g_gameGuiHidden = !g_gameGuiHidden; Log("game interface %s - the mod follows", g_gameGuiHidden ? "hidden" : "shown"); }
-        lastT = now;
-    }
+
     static std::vector<std::string> seen; static std::mutex mx; static int trues = 0;
     std::lock_guard<std::mutex> l(mx);
     std::string key = std::string(kind) + (name ? name : "?");
@@ -1395,8 +1389,38 @@ static int AccessRoad(V3 a, V3 back, int roadType) {
     Log("access street from %.0f %.0f: no way the game accepts (%d targets tried, %d probes, %d road points within 400 m, %d more skipped as closer than 15 m to a road node, %d ways dropped for crossing a game line)", a.x, a.z, tried, probes, (int)T.size(), nearNode, crossDrops);
     return 0;
 }
+// RE helper: DistrictPlanner.guidiff - which bytes of the game state flip with the "hide interface" key (snapshot,
+// fake TOGGLE_GUI press, snapshot, press again, snapshot; logged: bytes that changed and came back).
+static void GuiDiffTick() {
+    static int stage = 0, wait = 0; static std::vector<BYTE> s0, s1;
+    const size_t N = 0x20000;
+    auto snap = [&](std::vector<BYTE>& v) { v.assign(N, 0); ReadMem(gx::Game(), v.data(), N); };
+    if (stage == 0) {
+        if (!DeleteFileW((GameDir() + L"DistrictPlanner.guidiff").c_str())) return;
+        snap(s0); strcpy_s(g_fakeBtn, "TOGGLE_GUI"); g_fakeLeft = 1; stage = 1; wait = 90; return;
+    }
+    if (--wait > 0) return;
+    if (stage == 1) { snap(s1); strcpy_s(g_fakeBtn, "TOGGLE_GUI"); g_fakeLeft = 1; stage = 2; wait = 90; return; }
+    std::vector<BYTE> s2; snap(s2);
+    int n = 0;
+    for (size_t i = 0; i < N && n < 60; ++i)
+        if (s0[i] == s2[i] && s1[i] != s0[i] && s0[i] <= 1 && s1[i] <= 1) { Log("GUIDIFF G+0x%zx: %d -> %d -> %d", i, s0[i], s1[i], s2[i]); ++n; }
+    Log("GUIDIFF done, %d candidate bytes", n);
+    stage = 0;
+}
+// The game's interface shown / hidden (the "hide interface" key, G): byte G+0xffc, 1 shown, 0 hidden - found with
+// DistrictPlanner.guidiff in build 26898154 (2026-11-29). Counting TOGGLE_GUI presses went out of step: one real key
+// press read as two (user: the mod stayed with the interface hidden and vanished when it came back).
+bool GameGuiHiddenNow() {
+    if (!gx::Supported() || !Ready()) return false;
+    BYTE b = 1; if (!ReadMem(gx::Game() + 0xffc, &b, 1)) return false;
+    bool h = b == 0;
+    static bool last = false; if (h != last) { last = h; Log("game interface %s - the mod follows", h ? "hidden" : "shown"); }
+    return h;
+}
 static void GameThreadTick() {
     if (!gx::Supported()) return;
+    GuiDiffTick();
     if (g_dumpTools.exchange(false)) gx::DumpTools();
     if (g_dumpLoad.exchange(false)) DumpLoadNow();
     if (g_dumpRoads.exchange(false)) DumpRoadsNow();
