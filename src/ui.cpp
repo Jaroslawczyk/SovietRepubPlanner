@@ -68,7 +68,7 @@ float g_infParallelDist = 22.0f;    // axis to axis, m
 bool  g_infSmooth = true;           // corners of the route rounded
 int   g_infStationsCfg = -1;        // test override of "stations in intermediate points" (-1 = panel)
 bool  g_infOpposite = false;        // the parallel line drawn from the far end (one-way: traffic the other way)
-void SettingsSave(); void SettingsLoad();
+void SettingsSave(); void SettingsLoad(); extern float g_zoneNorm[6];
 std::vector<ServiceRule> g_services = {     // labels are translated with T() where shown
     { "SHOP",          "Магазин",                true,  2000, -1, nullptr, 0.25f, "shop_prior,shop_beta,shop_lipa,shop_mier" },   // full assortment only
     { "PUB",           "Пивная",                 true,  3000, -1, "pub", 0.10f, "pub" },
@@ -300,6 +300,7 @@ void BuildFrame(Area& a, bool resetRoad) {
 }
 
 void SetIndArea(const std::vector<V3>& pts); extern bool g_pickInd;
+void ReadyDistrictsUi(); void ReadyParksUi(); void ReadyIndustryUi(); void StampTick();   // presets.inl
 bool g_pickPark = false;             // the outline being drawn is a park zone (parks.inl)
 void SetParkArea(const std::vector<V3>& pts);
 void SetZoneArea(const std::vector<V3>& pts); extern bool g_pickZone, g_zoneSelectTab, g_zoneOpen; void ZoneWindow(); void ZonePanel(); void DrawZone();
@@ -362,6 +363,7 @@ void SettingsSave() {
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.settings.txt").c_str(), L"w");
     if (!f) return;
     fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
+    for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
     fclose(f);
 }
 void SettingsLoad() {
@@ -376,6 +378,7 @@ void SettingsLoad() {
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (key == "infStations") g_infStationsCfg = (int)v;   // test only: 0 / 1 overrides the panel switch
+        else if (key.size() == 9 && key.rfind("zoneNorm", 0) == 0 && key[8] >= '0' && key[8] <= '5') g_zoneNorm[key[8] - '0'] = std::clamp(v, 0.0f, 10.0f);
     }
     fclose(f);
     ApplySportMode();
@@ -1376,7 +1379,7 @@ void TabIndustry() {
             ImGui::TableNextColumn();
             if (c.type >= 0) {
                 int w = (int)ceilf(c.count - 0.01f) * all[c.type].workers; workers += w;
-                mw += ceilf(c.count - 0.01f) * all[c.type].workers * all[c.type].powerPerWorker;
+                mw += ceilf(c.count - 0.01f) * std::max(all[c.type].powerLoad, all[c.type].workers * all[c.type].powerPerWorker);   // the game's load formula (docs/mechanics.md 4.4); the per-worker key alone gave 0.0 for food
                 ImGui::Text("%d", w);
             }
             ImGui::TableNextColumn();
@@ -1403,7 +1406,14 @@ void TabIndustry() {
         }
         ImGui::EndTable();
     }
-    ImGui::Text(T("Всего рабочих %d  ·  электричество ≈ %.1f МВт (по $CONSUMPTION_PER_SECOND)"), workers, mw);
+    for (auto& c : rows) if (c.type < 0 && c.res == "plants" && IndMode(c.res) != 2) {   // crops: fields + farms (industry.inl)
+        int nF = std::clamp((int)ceilf(c.perDay * 365.0f / 450.0f), 1, 12);
+        ImGui::TextWrapped(T("Урожай в промзоне: %d средних полей и %d средних совхозов (оценка ~450 т с поля в год)"), nF, (nF + 2) / 3);
+        break;
+    }
+    ImGui::Text(T("Всего рабочих %d  ·  электричество ≈ %.1f МВт"), workers, mw);
+    if (mw > 0) ImGui::TextDisabled(T("в зону: подстанций %d (по 2,5 МВт), трансформаторов %d (19 МВт), провода от трансформатора к подстанциям"),
+                                    std::max(1, (int)ceilf(mw / 2.25f)), std::max(1, (int)ceilf(mw / 17.1f)));
     if (g_plan.capacity > 0) ImGui::Text(T("Свободных рабочих в спланированном районе ≈ %d"), std::max(0, (int)(g_plan.capacity * 0.95f * 0.6f) - g_plan.jobs));
     if (!trucks.empty()) {
         ImGui::SeparatorText(T("Грузовики"));
@@ -2833,7 +2843,7 @@ void Panel() {
     // scrolling area, about 40 % of the window
     float footer = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.42f);
     if (ImGui::BeginTabBar("##tabs")) {
-        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks } };   // settings and industry: their own buttons (industry left the housing panel, user 2026-11-29)
+        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks } , { T("Готовые"), ReadyDistrictsUi } };   // settings and industry: their own buttons (industry left the housing panel, user 2026-11-29)
         for (auto& t : tabs) {
             if (!ImGui::BeginTabItem(t.name)) continue;
             ImGui::BeginChild("##body", ImVec2(0, std::max(120.0f, ImGui::GetContentRegionAvail().y - footer))); WrapText();
@@ -3062,6 +3072,7 @@ void SelfTest() {
 #include "zone.inl"
 #include "industry.inl"
 #include "transport.inl"
+#include "presets.inl"
 void SettingsPanel() {
     ImGui::SetNextWindowSize(ImVec2(440, 300), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
@@ -3184,6 +3195,23 @@ void Draw() {
         DrawIndustry();
         if (g_pick) Picking();
         InfPicking(); TrPicking(); InfDraw(); TrDraw();
+        StampTick();
+        {   // test: DistrictPlanner.typetest - a window with a focused text field; what arrives in it goes to the log
+            static bool on = false; static char buf[128] = ""; static std::string last;
+            std::wstring tf = GameDir() + L"DistrictPlanner.typetest";
+            if (!on && GetFileAttributesW(tf.c_str()) != INVALID_FILE_ATTRIBUTES) { DeleteFileW(tf.c_str()); on = true; buf[0] = 0; last.clear(); Log("typetest: field open"); }
+            if (on) {
+                ImGui::SetNextWindowPos(ImVec2(700, 300), ImGuiCond_Always);
+                ImGui::Begin("##typetest", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+                ImGui::TextUnformatted("typetest");
+                if (!ImGui::IsAnyItemActive()) ImGui::SetKeyboardFocusHere();
+                ImGui::SetNextItemWidth(300);
+                ImGui::InputText("##tt", buf, sizeof(buf));
+                ImGui::End();
+                if (last != buf) { last = buf; Log("typetest: '%s'", buf); }
+                if (GetFileAttributesW((GameDir() + L"DistrictPlanner.typeoff").c_str()) != INVALID_FILE_ATTRIBUTES) { DeleteFileW((GameDir() + L"DistrictPlanner.typeoff").c_str()); on = false; }
+            }
+        }
     }
 }
 

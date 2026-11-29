@@ -580,23 +580,78 @@ static void InfMakeRoute() {
     // 45 % of the neighbouring pieces and 45 m (rail 120 m) from the corner; with a parallel line the radius must leave
     // the inner line a radius of its own (else the inner arc turned into a loop, in-game 2026-11-29). Skipped next to
     // tunnels / stations / joins, over water and where the arc would stand on a building.
+    // A bend split over a short piece (two corners < 25 m apart turning the same way) left no room for an arc and stayed
+    // two sharp kinks (in game 2026-11-29: 53 and 72 deg): the two corners become one at the crossing of the legs
+    // before and after, when that point is near and on free ground - the arc below then rounds it.
+    if (g_infSmooth && !railNet && pts.size() >= 4) {
+        int merged = 0;
+        for (size_t i = 1; i + 2 < pts.size();) {
+            const V3 &A = pts[i - 1], &B = pts[i], &C = pts[i + 1], &D = pts[i + 2];
+            float lbc = hypotf(C.x - B.x, C.z - B.z);
+            bool fixedHere = tunTo[i] || tunTo[i + 1] || tunTo[i + 2] || skipTo[i] || skipTo[i + 1] || skipTo[i + 2] || (i == 1 && joinStart) || (i + 3 == pts.size() && joinEnd);
+            float d1x = B.x - A.x, d1z = B.z - A.z, d2x = D.x - C.x, d2z = D.z - C.z;
+            float cr1 = d1x * (C.z - B.z) - d1z * (C.x - B.x), cr2 = (C.x - B.x) * d2z - (C.z - B.z) * d2x;
+            float den = d1x * d2z - d1z * d2x;
+            if (lbc < 25 && !fixedHere && cr1 * cr2 > 0 && fabsf(den) > 1e-4f) {
+                float t = ((C.x - A.x) * d2z - (C.z - A.z) * d2x) / den;          // A + t (B - A) = crossing
+                V3 X{ A.x + d1x * t, 0, A.z + d1z * t };
+                float xb = hypotf(X.x - B.x, X.z - B.z), xc = hypotf(X.x - C.x, X.z - C.z);
+                if (t > 1 && xb < 25 && xc < 25 && eng::Occupied(X.x, X.z) != 1 && eng::TerrainHeight(X.x, X.z) >= kInfWater) {
+                    X.y = eng::TerrainHeight(X.x, X.z);
+                    pts[i] = X; pts.erase(pts.begin() + i + 1); tunTo.erase(tunTo.begin() + i + 1); skipTo.erase(skipTo.begin() + i + 1);
+                    ++merged; continue;
+                }
+            }
+            ++i;
+        }
+        if (merged) Log("infrastructure: %d bends over a short piece merged into one corner", merged);
+    }
     std::vector<char> curveTo(pts.size(), 0);                // curveTo[i]: the piece ending at point i is an arc
     if (g_infSmooth && !railNet && pts.size() >= 3) {
         std::vector<V3> np{ pts[0] }; std::vector<char> nt{ tunTo[0] }, ns{ skipTo[0] }, nc{ 0 };
         int rounded = 0;
         const float maxT = railNet ? 120.0f : 45.0f;
         const float minR = (railNet ? 60.0f : 12.0f) + (g_infParallel ? g_infParallelDist : 0.0f);
+        // the straight left between two arcs (or after an unrounded point): 10 m pieces there were refused by the game
+        // and the next arc, starting on nothing, bent the wrong way - the rest of the run was refused (in game
+        // 2026-11-29, 63 of 258 commits); arcs under 14 m were refused the same way
+        const float kMinStraight = 18.0f;
         for (size_t i = 1; i + 1 < pts.size(); ++i) {
-            const V3 P0 = np.back(), P1 = pts[i], P2 = pts[i + 1];
+            V3 P0 = np.back(); const V3 P1 = pts[i], P2 = pts[i + 1];
             float l1 = hypotf(P1.x - P0.x, P1.z - P0.z), l2 = hypotf(P2.x - P1.x, P2.z - P1.z);
             float th = (l1 > 1 && l2 > 1) ? fabsf(remainderf(atan2f(P2.z - P1.z, P2.x - P1.x) - atan2f(P1.z - P0.z, P1.x - P0.x), 6.2831853f)) : 0;
+            // a corner short of room on its incoming leg takes the straight before it too when the point between is a
+            // straight-through joint (under 2 deg, not rounded, not at a portal / station / water): one longer piece
+            while (np.size() >= 2 && !nc.back() && !nt.back() && !ns.back() && th > 0.05f && th < 2.2f) {
+                float need = std::max(minR * tanf(th / 2), 7.0f);
+                if (l1 - kMinStraight >= need) break;
+                const V3& Q = np[np.size() - 2];
+                float a1 = atan2f(P0.z - Q.z, P0.x - Q.x), a2 = atan2f(P1.z - P0.z, P1.x - P0.x);
+                if (fabsf(remainderf(a2 - a1, 6.2831853f)) > 0.035f || hypotf(P1.x - Q.x, P1.z - Q.z) > 120 || P0.y < kInfWater) break;
+                np.pop_back(); nt.pop_back(); ns.pop_back(); nc.pop_back();
+                P0 = np.back(); l1 = hypotf(P1.x - P0.x, P1.z - P0.z);
+                th = fabsf(remainderf(atan2f(P2.z - P1.z, P2.x - P1.x) - atan2f(P1.z - P0.z, P1.x - P0.x), 6.2831853f));
+            }
             bool fixed = tunTo[i] || tunTo[i + 1] || skipTo[i] || skipTo[i + 1] || (i == 1 && joinStart) || (i + 2 == pts.size() && joinEnd)
-                      || P0.y < kInfWater || P1.y < kInfWater || P2.y < kInfWater || nc.back();   // the piece into P1 is already an arc
-            float tl = std::min({ 0.45f * l1, 0.45f * l2, maxT });
+                      || P0.y < kInfWater || P1.y < kInfWater || P2.y < kInfWater;
+            // after an arc the leg into P1 starts at its end point: the straight left between the two arcs must stay a
+            // buildable piece (>= 10 m). Every corner after an arc used to stay sharp - every second bend of a winding
+            // highway was a kink (user, 2026-11-29: "the turns are still not smooth in places")
+            // room on the legs: the incoming leg keeps a buildable straight (>= 10 m) behind whatever came before; the
+            // outgoing one leaves the next corner what its smallest arc needs plus 10 m (a fixed 45 % of each leg kept
+            // 45..72 deg corners of a highway sharp: radius 34 m did not fit, in game 2026-11-29)
+            const float room1 = l1 - kMinStraight;
+            float thN = 0;
+            if (i + 2 < pts.size()) { const V3& P3 = pts[i + 2]; thN = fabsf(remainderf(atan2f(P3.z - P2.z, P3.x - P2.x) - atan2f(P2.z - P1.z, P2.x - P1.x), 6.2831853f)); }
+            const float room2 = std::max(0.45f * l2, l2 - kMinStraight - (thN > 0.012f && thN < 2.2f ? std::max(minR * tanf(thN / 2), 7.0f) : 0.0f));
+            float tl = std::min({ room1, room2, maxT });
             float R = th > 0.01f ? tl / tanf(th / 2) : 0;
             if (R < minR && th > 0.01f) { R = minR; tl = R * tanf(th / 2); }       // tighter is not allowed
-            bool fits = tl <= 0.45f * l1 + 0.01f && tl <= 0.45f * l2 + 0.01f && tl <= maxT + 0.01f;
-            if (fixed || th < 0.07f || th > 2.2f || !fits || R * th < 11 || tl < 5) { np.push_back(P1); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); nc.push_back(0); continue; }
+            bool fits = tl <= room1 + 0.01f && tl <= room2 + 0.01f && tl <= maxT + 0.01f;
+            // even a slight bend (from ~0.7 deg) is an arc: a 2-4 deg kink between two straights shows on a wide road
+            if ((fixed || th > 2.2f || !fits || R * th < 14 || tl < 7) && th > 0.017f)
+                Log("infrastructure: corner %d of %.0f deg kept sharp: legs %.1f / %.1f m, tangent %.1f m, radius %.0f m%s%s", (int)i, th * 57.3f, l1, l2, tl, R, fixed ? ", fixed" : "", fits ? "" : ", no room");
+            if (fixed || th < 0.012f || th > 2.2f || !fits || R * th < 14 || tl < 7) { np.push_back(P1); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); nc.push_back(0); continue; }
             float ux = (P1.x - P0.x) / l1, uz = (P1.z - P0.z) / l1, vx = (P2.x - P1.x) / l2, vz = (P2.z - P1.z) / l2;
             V3 T1{ P1.x - ux * tl, 0, P1.z - uz * tl }, T2{ P1.x + vx * tl, 0, P1.z + vz * tl };
             T1.y = eng::TerrainHeight(T1.x, T1.z); T2.y = eng::TerrainHeight(T2.x, T2.z);
@@ -618,7 +673,17 @@ static void InfMakeRoute() {
             if (!nt[i] && !nt[i + 1] && !ns[i] && !ns[i + 1] && !nc[i] && !nc[i + 1] && hypotf(np[i].x - np[i - 1].x, np[i].z - np[i - 1].z) < 10) { np.erase(np.begin() + i); nt.erase(nt.begin() + i); ns.erase(ns.begin() + i); nc.erase(nc.begin() + i); }
             else ++i;
         }
-        Log("infrastructure: %d corners rounded with arc pieces, %zu -> %zu points", rounded, pts.size(), np.size());
+        {   // check: kinks left between two straight pieces (an arc continues its tangent, so only straight-straight joints count)
+            int kinks = 0; float worst = 0;
+            for (size_t i = 1; i + 1 < np.size(); ++i) {
+                if (nc[i] || nc[i + 1]) continue;
+                float a1 = atan2f(np[i].z - np[i - 1].z, np[i].x - np[i - 1].x), a2 = atan2f(np[i + 1].z - np[i].z, np[i + 1].x - np[i].x);
+                float k = fabsf(remainderf(a2 - a1, 6.2831853f)) * 57.29578f;
+                if (k > 1.0f) ++kinks;
+                worst = std::max(worst, k);
+            }
+            Log("infrastructure: %d corners rounded with arc pieces, %zu -> %zu points; straight joints bent over 1 deg: %d, worst %.1f deg", rounded, pts.size(), np.size(), kinks, worst);
+        }
         pts.swap(np); tunTo.swap(nt); skipTo.swap(ns); curveTo.swap(nc);
     }
     // rail (user, 2026-11-29: "crooked, in torn little pieces", loops and rings in the parallel track): every rail piece is
@@ -768,7 +833,16 @@ static void InfMakeRoute() {
             for (int s = 1; s < 8; ++s) if (eng::Occupied(pc.a.x + (pc.b.x - pc.a.x) * s / 8, pc.a.z + (pc.b.z - pc.a.z) * s / 8) == 1) { ++blocked; break; }
             g_infRoute2.push_back(pc);
         }
-        Log("infrastructure: parallel route %.0f m aside, %d pieces, %d cross a building", g_infParallelDist, (int)g_infRoute2.size(), blocked);
+        int kinks2 = 0; float worst2 = 0;
+        for (size_t k = 1; k < g_infRoute2.size(); ++k) {
+            const InfPiece &p0 = g_infRoute2[k - 1], &p1 = g_infRoute2[k];
+            if (p1.curve || p0.curve) continue;
+            float a1 = atan2f(p0.b.z - p0.a.z, p0.b.x - p0.a.x), a2 = atan2f(p1.b.z - p1.a.z, p1.b.x - p1.a.x);
+            float kk = fabsf(remainderf(a2 - a1, 6.2831853f)) * 57.29578f;
+            if (kk > 1.0f) ++kinks2;
+            worst2 = std::max(worst2, kk);
+        }
+        Log("infrastructure: parallel route %.0f m aside, %d pieces, %d cross a building; straight joints bent over 1 deg: %d, worst %.1f deg", g_infParallelDist, (int)g_infRoute2.size(), blocked, kinks2, worst2);
     }
     char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined);
     g_infNote = b;

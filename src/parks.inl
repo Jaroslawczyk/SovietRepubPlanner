@@ -16,8 +16,13 @@ struct Park {
     std::vector<std::pair<V2, int>> trees;      // position, index into kParkTrees
     bool water = false;
     std::vector<std::vector<V3>> edge;          // overlay: outline of the trimmed ground
+    std::vector<RoadSeg> ringRoads;             // the perimeter street (g_parkRing 2), built before everything else
 } g_park;
 bool  g_parkOpen = false, g_parkDirty = false, g_parkClip = true, g_parkFount = true;
+// road round the park (user, 2026-11-29: "parks have no perimeter road button - a choice between a footpath and a road
+// for cars"): 0 none, 1 footpath along the outline, 2 asphalt street with arcs at the corners; the park's own paths
+// link to it like to any street
+int   g_parkRing = 0;
 float g_parkStep = 36;
 // Park styles (user, 2026-11-28: "a huge set of parks"). layout: 0 grid, 1 ring walk + curved paths + round square,
 // 2 straight alley along the long axis (cross alleys), 3 star of rays from a round square, 4 wandering forest trails.
@@ -104,6 +109,18 @@ void GenPark() {
         };
         for (auto& r : g_plan.roads) planRoads.push_back(conv(r.u1, r.v1, r.u2, r.v2));
         for (auto& r : g_plan.paths) planFoot.push_back(conv(r.u1, r.v1, r.u2, r.v2));
+    }
+    p.ringRoads.clear();
+    std::vector<PathSeg> ringFoot;
+    size_t nPlanRoads0 = planRoads.size(), nPlanFoot0 = planFoot.size();
+    if (g_parkRing > 0 && !g_parkTextMode && a.local.size() >= 3) {
+        // the street axis runs hw + 1 m inside the outline; a footpath 2.5 m inside
+        auto ring = RingRoadAlong(a.local, g_parkRing == 2 ? 4.0f : 1.5f);
+        nPlanRoads0 = planRoads.size(); nPlanFoot0 = planFoot.size();
+        for (auto& rd : ring) {
+            if (g_parkRing == 2) { p.ringRoads.push_back(rd); planRoads.push_back({ rd.u1, rd.v1, rd.u2, rd.v2 }); }
+            else { ringFoot.push_back({ rd.u1, rd.v1, rd.u2, rd.v2 }); planFoot.push_back(ringFoot.back()); }
+        }
     }
     auto nearSet = [](const std::vector<PathSeg>& set, float u, float v, float r) {
         for (auto& s : set) {
@@ -520,6 +537,58 @@ void GenPark() {
         if (found && toRoad) for (auto& q : streetLinks) if (hypotf(q.u - e.u, q.v - e.v) < 35) found = false;
         if (found) { p.links.push_back(best); ++linked; if (toRoad) streetLinks.push_back(e); }
     }
+    // the perimeter ring joins the streets and footpaths outside: up to 4 links for a footpath ring, 2 short streets
+    // for a road ring (a street piece may end on a node of another but not in its middle, so the ring leg is split
+    // where the joining street meets it)
+    if (!p.ringRoads.empty() || !ringFoot.empty()) {
+        const bool road = !p.ringRoads.empty();
+        std::vector<std::pair<float, std::pair<V2, V2>>> cand;      // length, ring point -> outside point
+        auto outside = [&](float u, float v, V2& q) {
+            float best = 40; bool f = false;
+            auto look = [&](const std::vector<PathSeg>& set, size_t n0, bool isRoad) {
+                if (road && !isRoad) return;
+                for (size_t k = 0; k < n0 && k < set.size(); ++k) {
+                    float qu, qv, d = SegDist(set[k], u, v, &qu, &qv);
+                    if (d < best && d > 3) { best = d; q = { qu, qv }; f = true; }
+                }
+            };
+            look(roads, roads.size(), true); look(planRoads, nPlanRoads0, true);
+            look(foot, foot.size(), false); look(planFoot, nPlanFoot0, false);
+            return f ? best : -1.0f;
+        };
+        std::vector<PathSeg> legs;
+        if (road) { for (auto& rd : p.ringRoads) if (!rd.curve) legs.push_back({ rd.u1, rd.v1, rd.u2, rd.v2 }); }
+        else legs = ringFoot;
+        for (size_t li = 0; li < legs.size(); ++li) {
+            const PathSeg& L = legs[li]; float len = hypotf(L.u2 - L.u1, L.v2 - L.v1);
+            for (float t = 12; t <= len - 12; t += 6) {
+                V2 pt{ L.u1 + (L.u2 - L.u1) * t / len, L.v1 + (L.v2 - L.v1) * t / len }, q;
+                float d = outside(pt.u, pt.v, q);
+                if (d > 0) cand.push_back({ d + li * 1e-3f, { pt, q } });
+            }
+        }
+        std::sort(cand.begin(), cand.end(), [](auto& x, auto& y) { return x.first < y.first; });
+        std::vector<V2> used; int maxN = road ? 2 : 4;
+        for (auto& c : cand) {
+            if ((int)used.size() >= maxN) break;
+            bool farOk = true; for (auto& u : used) if (hypotf(u.u - c.second.first.u, u.v - c.second.first.v) < (road ? 120.0f : 60.0f)) farOk = false;
+            if (!farOk) continue;
+            used.push_back(c.second.first);
+            V2 a2 = c.second.first, b2 = c.second.second;
+            if (road) {
+                for (size_t k = 0; k < p.ringRoads.size(); ++k) {       // split the leg at the joint
+                    RoadSeg& rd = p.ringRoads[k];
+                    if (rd.curve || SegDist({ rd.u1, rd.v1, rd.u2, rd.v2 }, a2.u, a2.v) > 0.5f) continue;
+                    RoadSeg second = rd; second.u1 = a2.u; second.v1 = a2.v; rd.u2 = a2.u; rd.v2 = a2.v;
+                    p.ringRoads.insert(p.ringRoads.begin() + k + 1, second);
+                    break;
+                }
+                RoadSeg j{ b2.u, b2.v, a2.u, a2.v, 8.0f };              // from the street outside (a T there) to the ring's node
+                p.ringRoads.push_back(j);
+            } else p.links.push_back({ a2.u, a2.v, b2.u, b2.v });
+        }
+        Log("park: perimeter %s, %d joins to the outside", road ? "street" : "footpath", (int)used.size());
+    }
     // trees, 3 m clear of paths, links and decorations; density 0 = none
     if (dens > 0.01f) {
         const float ts = S.treeStep / (0.45f + dens * 1.1f);
@@ -620,6 +689,7 @@ void GenPark() {
         p.paths.clear(); p.items.clear(); p.links.clear(); p.trees.clear();
         std::vector<std::pair<V2, int>> dots; ParkPlantText(p, dots); p.trees.insert(p.trees.end(), dots.begin(), dots.end());
     }
+    if (!g_parkTextMode) p.paths.insert(p.paths.end(), ringFoot.begin(), ringFoot.end());
     char b[200];
     snprintf(b, sizeof(b), T("%.2f га свободно (обрезано %.2f га), дорожек %d, украшений %d, выходов к дорогам %d"),
              p.cells * kPC * kPC / 10000.0f, p.cutCells * kPC * kPC / 10000.0f, (int)p.paths.size(), (int)p.items.size(), linked);
@@ -718,6 +788,11 @@ void ParkBuild() {
         j.a = LocalToWorld(p.a, q.u1, q.v1, 0); j.b = LocalToWorld(p.a, q.u2, q.v2, 0);
         jobs.push_back(j); g_parkKinds.push_back(1);
     };
+    for (auto& rd : p.ringRoads) {     // the perimeter street first: the park's links end on its axis
+        eng::InstantJob j; j.kind = 1; j.lineType = 1; j.curve = rd.curve;
+        j.a = LocalToWorld(p.a, rd.u1, rd.v1, 0); j.b = LocalToWorld(p.a, rd.u2, rd.v2, 0);
+        jobs.push_back(j); g_parkKinds.push_back(1);
+    }
     for (auto& it : p.items) {
         eng::InstantJob j; j.kind = 0; j.type = all[it.type].id;
         j.a = LocalToWorld(p.a, it.ou, it.ov, 0);
@@ -727,7 +802,7 @@ void ParkBuild() {
     for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] < (int)p.paths.size()) addPiece(pieces[k]);
     for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] >= (int)p.paths.size()) addPiece(pieces[k]);
     g_parkJobsB = (int)p.items.size();
-    g_parkJobsP = (int)pieces.size();
+    g_parkJobsP = (int)pieces.size() + (int)p.ringRoads.size();
     for (auto& t : p.trees) {           // trees last: the game plants saplings that grow over time
         eng::InstantJob j; j.kind = 6; j.type = ParkTreeType(t.second); j.a = LocalToWorld(p.a, t.first.u, t.first.v, 0);
         jobs.push_back(j); g_parkKinds.push_back(2);
@@ -799,6 +874,7 @@ void DrawPark() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     DrawPolyline(dl, [&] { auto o = g_park.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(120, 220, 120, 200), 2.0f);
     for (auto& e : g_park.edge) DrawPolyline(dl, e, IM_COL32(40, 160, 60, 230), 2.0f);
+    for (auto& s : g_park.ringRoads) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(70, 70, 80, 230), 7.0f);
     for (auto& s : g_park.paths) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(225, 200, 150, 240), 3.0f);
     for (auto& s : g_park.links) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(255, 170, 60, 240), 3.0f);
     const auto& all = catalog::All();
@@ -832,12 +908,14 @@ void ParkPanel() {
     ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x, hh + 8));
     // the content scrolls in its own region under the drawn header (it slid over the header and the close cross)
     ImGui::BeginChild("##pbody", ImVec2(0, 0)); WrapText();
-    bool textTab = false;
+    bool textTab = false, readyTab = false;
     if (ImGui::BeginTabBar("##ptabs")) {
         if (ImGui::BeginTabItem(T("Парк"))) ImGui::EndTabItem();
         if (ImGui::BeginTabItem(T("Надпись из растений"))) { textTab = true; ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem(T("Готовые парки"))) { readyTab = true; ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
+    if (readyTab) { ReadyParksUi(); ImGui::EndChild(); ImGui::End(); return; }
     if (textTab != g_parkTextMode) { g_parkTextMode = textTab; if (g_park.ok) g_parkDirty = true; }
 
     ImGui::TextWrapped("%s", textTab ? T("Отметьте зону — в ней будет высажен текст из деревьев или кустов, без дорожек и украшений.") : T("Отметьте зону парка. Если она задевает рамку района, здания или дороги — зона обрезается по свободной земле, дорожки выводятся к ближайшим улицам и тротуарам."));
@@ -882,6 +960,8 @@ void ParkPanel() {
     const char* kinds[] = { T("тропа"), T("гравий"), T("асфальт") };
     ImGui::SetNextItemWidth(FitW(200)); ImGui::Combo(NL(T("покрытие дорожек")), &g_parkPathKind, kinds, 3);
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
+    {   const char* rk[] = { T("нет"), T("пешеходная дорожка"), T("автомобильная улица") };
+        ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::Combo(NL(T("дорога по контуру парка")), &g_parkRing, rk, 3); }
     re |= ParkPlantsUI();
     }
     if (g_park.ok) { FlowSameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }

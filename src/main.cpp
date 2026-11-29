@@ -114,32 +114,107 @@ void* LoadDdsTexture(const std::wstring& path) {
 // Input reaches ImGui through a WH_GETMESSAGE hook instead of subclassing the window: the game re-installs
 // its own window procedure during start-up, and a subclass set before that ends up in an endless call loop.
 static HHOOK g_msgHook = nullptr;
+static bool g_kbPoll = false;          // a mod text field is active: the keyboard comes from the game's key states
 static LRESULT CALLBACK GetMsgProc(int code, WPARAM wp, LPARAM lp) {
     MSG* m = (MSG*)lp;
-    if (code == HC_ACTION && wp == PM_REMOVE && m && m->hwnd == g_hwnd && ImGui::GetCurrentContext()) {
+    if (code == HC_ACTION && wp == PM_REMOVE && m && ImGui::GetCurrentContext()) {
         UINT msg = m->message;
         ImGuiIO& io = ImGui::GetIO();
-        bool anyMouse = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
-        bool wheel = msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL;
-        if (!anyMouse || wheel) ImGui_ImplWin32_WndProcHandler(m->hwnd, msg, m->wParam, m->lParam);
-        // The game does not translate key presses into WM_CHAR (typing into a field did nothing): while a text field
-        // is active and no WM_CHAR has ever come, the character of the key is made here.
-        static bool sawChar = false;
-        if (msg == WM_CHAR) sawChar = true;
-        if (msg == WM_KEYDOWN && io.WantTextInput && !sawChar) {
-            BYTE ks[256]; wchar_t buf[4];
-            if (GetKeyboardState(ks)) {
-                int n = ToUnicode((UINT)m->wParam, (UINT)((m->lParam >> 16) & 0xff), ks, buf, 4, 0);
-                for (int i = 0; i < n; ++i) if (buf[i] >= 32) io.AddInputCharacterUTF16(buf[i]);
-            }
+        bool keyMsg = msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP;
+        if (keyMsg && g_kbPoll) m->message = WM_NULL;          // typed through PollKeyboard; no double letters
+        else if (m->hwnd == g_hwnd) {
+            bool anyMouse = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
+            bool wheel = msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL;
+            if (!anyMouse || wheel) ImGui_ImplWin32_WndProcHandler(m->hwnd, msg, m->wParam, m->lParam);
+            bool mouseMsg = anyMouse && msg != WM_MOUSEMOVE;
+            bool buttonMsg = mouseMsg && msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL;
+            if ((mouseMsg && io.WantCaptureMouse) || (buttonMsg && ui::WantsGameMouse()) || (keyMsg && io.WantTextInput))
+                m->message = WM_NULL;      // the game does not see this message
         }
-        bool mouseMsg = anyMouse && msg != WM_MOUSEMOVE;
-        bool buttonMsg = mouseMsg && msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL;
-        bool keyMsg = msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR;
-        if ((mouseMsg && io.WantCaptureMouse) || (buttonMsg && ui::WantsGameMouse()) || (keyMsg && io.WantTextInput))
-            m->message = WM_NULL;      // the game does not see this message
     }
     return CallNextHookEx(g_msgHook, code, wp, lp);
+}
+
+// Typing into the mod's fields (user, 2026-11-29: "text or digits cannot be typed"). The game takes the keyboard
+// through DirectInput in exclusive mode (a DIEmWin window of DirectInput sits in the process): no WM_KEYDOWN / WM_CHAR
+// reach the window, so neither the message hook nor GetAsyncKeyState see keys. The engine's C3D_INPUT object keeps
+// the DirectInput key states (256 bytes, DIK codes - GetKeyDown is [this+k]); while a mod field is active they are
+// read here, edit keys go to ImGui as keys, the others become characters through the keyboard layout. Alt+Shift or
+// Ctrl+Shift switches the layout (Windows' own switch does not get the keys either).
+static ImGuiKey DikToKey(int d) {
+    switch (d) {
+    case 0x0E: return ImGuiKey_Backspace; case 0xD3: return ImGuiKey_Delete; case 0xCB: return ImGuiKey_LeftArrow;
+    case 0xCD: return ImGuiKey_RightArrow; case 0xC8: return ImGuiKey_UpArrow; case 0xD0: return ImGuiKey_DownArrow;
+    case 0xC7: return ImGuiKey_Home; case 0xCF: return ImGuiKey_End; case 0xC9: return ImGuiKey_PageUp; case 0xD1: return ImGuiKey_PageDown;
+    case 0x1C: return ImGuiKey_Enter; case 0x9C: return ImGuiKey_KeypadEnter; case 0x01: return ImGuiKey_Escape; case 0x0F: return ImGuiKey_Tab;
+    case 0xD2: return ImGuiKey_Insert;
+    case 0x1E: return ImGuiKey_A; case 0x2E: return ImGuiKey_C; case 0x2F: return ImGuiKey_V; case 0x2D: return ImGuiKey_X;
+    case 0x2C: return ImGuiKey_Z; case 0x15: return ImGuiKey_Y;
+    }
+    return ImGuiKey_None;
+}
+static void PollKeyboard(ImGuiIO& io, bool foreground) {
+    static bool prev[256] = {}; static DWORD downAt[256] = {}, lastRep[256] = {};
+    static HKL layout = nullptr; static bool caps = false;
+    const unsigned char* k = eng::KeyStates();
+    bool want = foreground && io.WantTextInput && k;
+    if (!want) {
+        if (g_kbPoll) {           // field left: release what was pressed
+            for (int d = 0; d < 256; ++d) if (prev[d]) { ImGuiKey key = DikToKey(d); if (key != ImGuiKey_None) io.AddKeyEvent(key, false); prev[d] = false; }
+            io.AddKeyEvent(ImGuiMod_Ctrl, false); io.AddKeyEvent(ImGuiMod_Shift, false); io.AddKeyEvent(ImGuiMod_Alt, false);
+            g_kbPoll = false;
+        }
+        return;
+    }
+    if (!g_kbPoll) {              // typing starts: the window's current layout, keys already held do not type
+        layout = GetKeyboardLayout(GetWindowThreadProcessId(g_hwnd, nullptr));
+        caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
+        for (int d = 0; d < 256; ++d) prev[d] = k[d] != 0;
+        g_kbPoll = true;
+        Log("typing: keyboard from the game's key states, layout %p", layout);
+    }
+    bool shift = k[0x2A] || k[0x36], ctrl = k[0x1D] || k[0x9D], alt = k[0x38] || k[0xB8], altGr = k[0xB8] != 0;
+    io.AddKeyEvent(ImGuiMod_Ctrl, ctrl && !altGr); io.AddKeyEvent(ImGuiMod_Shift, shift); io.AddKeyEvent(ImGuiMod_Alt, alt && !altGr);
+    BYTE ks[256] = {};
+    if (shift) ks[VK_SHIFT] = ks[k[0x2A] ? VK_LSHIFT : VK_RSHIFT] = 0x80;
+    if (ctrl || altGr) ks[VK_CONTROL] = ks[VK_LCONTROL] = 0x80;
+    if (alt) { ks[VK_MENU] = 0x80; ks[altGr ? VK_RMENU : VK_LMENU] = 0x80; }
+    if (caps) ks[VK_CAPITAL] = 1;
+    DWORD now = GetTickCount();
+    auto type = [&](int d) {
+        if ((ctrl && !altGr) || (alt && !altGr)) return;                // shortcuts, not letters
+        UINT sc = (UINT)(d & 0x7F) | ((d & 0x80) ? 0xE000u : 0u);
+        UINT vk = MapVirtualKeyExW(sc, MAPVK_VSC_TO_VK_EX, layout);
+        if (!vk || DikToKey(d) != ImGuiKey_None && d != 0x1E && d != 0x2E && d != 0x2F && d != 0x2D && d != 0x2C && d != 0x15) return;
+        if (vk >= VK_NUMPAD0 && vk <= VK_DIVIDE) ks[VK_NUMLOCK] = 1;
+        ks[vk] = 0x80; wchar_t buf[8];
+        int n = ToUnicodeEx(vk, sc & 0xFF, ks, buf, 8, 4, layout);
+        ks[vk] = 0;
+        for (int i = 0; i < n; ++i) if (buf[i] >= 32 && buf[i] != 127) io.AddInputCharacterUTF16(buf[i]);
+    };
+    for (int d = 1; d < 256; ++d) {
+        bool dn = k[d] != 0;
+        if (d == 0x2A || d == 0x36 || d == 0x1D || d == 0x9D || d == 0x38 || d == 0xB8) { prev[d] = dn; continue; }   // modifiers
+        ImGuiKey key = DikToKey(d);
+        if (dn != prev[d]) {
+            prev[d] = dn;
+            if (key != ImGuiKey_None) io.AddKeyEvent(key, dn);
+            if (dn) {
+                downAt[d] = lastRep[d] = now;
+                if (d == 0x3A) { caps = !caps; continue; }
+                type(d);
+            }
+        } else if (dn && d != 0x3A && now - downAt[d] > 450 && now - lastRep[d] > 35) { lastRep[d] = now; type(d); }
+    }
+    // Alt+Shift / Ctrl+Shift: next keyboard layout (on the press of the second key)
+    static bool combo = false;
+    bool c = shift && (alt || ctrl);
+    if (c && !combo) {
+        HKL list[16]; int n = GetKeyboardLayoutList(16, list);
+        for (int i = 0; i < n; ++i) if (list[i] == layout) { layout = list[(i + 1) % n]; break; }
+        Log("typing: layout %p", layout);
+    }
+    combo = c;
 }
 
 static bool InitOverlay(IDXGISwapChain* sc) {
@@ -212,6 +287,7 @@ static void FrameImpl(IDXGISwapChain* sc) {
         }
     }
     {   float w = eng::TakeWheel(); if (w != 0) ImGui::GetIO().AddMouseWheelEvent(0, w); ++eng::g_frame; }
+    DIAG_GUARD("kb.poll", PollKeyboard(ImGui::GetIO(), GetForegroundWindow() == g_hwnd && !eng::g_gameGuiHidden));
     ImGui::NewFrame();
     DIAG_GUARD("eng.BeginFrame", eng::BeginFrame());
     {   // a fault inside the panel must not leave ImGui with open windows: restore its stacks and go on

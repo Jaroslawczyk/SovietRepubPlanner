@@ -145,7 +145,11 @@ static bool FakeButton(const char* kind, const char* name) {
     return false;
 }
 bool g_gameGuiHidden = false;
+// the engine's C3D_INPUT object: its first 256 bytes are the DirectInput key states (DIK codes, GetKeyDown = [this+k])
+void* volatile g_inputObj = nullptr;
+const unsigned char* KeyStates() { return (const unsigned char*)g_inputObj; }
 static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
+    g_inputObj = s;
     bool v = orig(s, name) || FakeButton(kind, name);
     if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) DIAG_GUARD("game.tick", GameThreadTick());
     // typing into a mod text field (user, 2026-11-29: the camera moved and hot keys fired while typing a text): every
@@ -163,7 +167,7 @@ static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
 }
 static bool h_BtnDown(void* s, char* name) { return NamedButton(o_BtnDown, "down", s, name); }
 static bool h_BtnPress(void* s, char* name) { return NamedButton(o_BtnPress, "press", s, name); }
-static bool h_KeyDown(void* s, int k)  { return g_blockKeys ? false : o_KeyDown(s, k); }
+static bool h_KeyDown(void* s, int k)  { g_inputObj = s; return g_blockKeys ? false : o_KeyDown(s, k); }
 static bool h_KeyPress(void* s, int k) { return g_blockKeys ? false : o_KeyPress(s, k); }
 static V3* h_MouseRel(void* s, V3* out) {
     V3* r = o_MouseRel(s, out);

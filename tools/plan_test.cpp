@@ -30,6 +30,11 @@ int main(int argc, char** argv) {
     float W = argc > 1 ? (float)atof(argv[1]) : 500, H = argc > 2 ? (float)atof(argv[2]) : 480;
     PlanInput in;
     in.poly = { { 0, 0 }, { W, 0 }, { W, H }, { 0, H } };
+    if (const char* ps = getenv("POLY")) {           // any outline: POLY="u,v;u,v;..." (irregular district test)
+        in.poly.clear(); float u, v; int n = 0;
+        while (sscanf(ps, "%f,%f%n", &u, &v, &n) == 2) { in.poly.push_back({ u, v }); ps += n; if (*ps == ';') ++ps; else break; }
+        W = 0; H = 0; for (auto& p : in.poly) { W = std::max(W, p.u); H = std::max(H, p.v); }
+    }
     in.population = argc > 3 ? atoi(argv[3]) : 9500;
     in.fillAll = true;
     if (getenv("LAYOUT")) in.layout = atoi(getenv("LAYOUT"));
@@ -57,6 +62,7 @@ int main(int argc, char** argv) {
     PlanResult r = MakePlan(in);
     FILE* f = fopen("plan.txt", "w");
     fprintf(f, "A %g %g\n", W, H);
+    for (auto& q : in.poly) fprintf(f, "O %g %g\n", q.u, q.v);
     const auto& all = catalog::All();
     for (auto& b : r.buildings) fprintf(f, "B %g %g %g %g %d %d %s\n", b.u, b.v, b.w, b.d, b.rot, b.net, all[b.type].category.c_str());
     for (size_t k = 0; k < r.paths.size(); ++k) { auto& p = r.paths[k]; fprintf(f, "P %g %g %g %g %d\n", p.u1, p.v1, p.u2, p.v2, k < r.pathBuild.size() ? (int)r.pathBuild[k] : 1); }
