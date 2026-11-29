@@ -732,6 +732,92 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 else { u += 3; if (++fails > 400) break; }
             }
         }
+        // Infill (user, 2026-11-29: "it says 10 buildings did not fit, but I can still put them there"): the houses
+        // left over try every free spot inside the area, in all four turns - between the rows, behind the services,
+        // at the ends - as long as the lot with its apron is clear of buildings, streets and the outline, the
+        // ground is flat enough and the entrance has a street within 40 m (its footpath comes from the path search
+        // like any other entrance).
+        if (hi < houses.size()) {
+            int added = 0;
+            auto roadClear = [&](float cu, float cv, float w, float d, float extra) {
+                for (auto& rd : r.roads) {
+                    float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
+                    const float hu = w / 2 + rd.width / 2 + extra, hv = d / 2 + rd.width / 2 + extra;
+                    for (int k = 0; k <= 8; ++k) {
+                        float t = k / 8.0f, pu = rd.u1 + du * t, pv = rd.v1 + dv * t;
+                        if (fabsf(pu - cu) < hu && fabsf(pv - cv) < hv) return false;
+                        if (l2 < 1) break;
+                    }
+                    // a long piece: the nearest point too
+                    if (l2 > 1) {
+                        float t = std::clamp(((cu - rd.u1) * du + (cv - rd.v1) * dv) / l2, 0.0f, 1.0f);
+                        float pu = rd.u1 + du * t, pv = rd.v1 + dv * t;
+                        if (fabsf(pu - cu) < hu && fabsf(pv - cv) < hv) return false;
+                    }
+                }
+                return true;
+            };
+            auto lotsClear = [&](float cu, float cv, float w, float d) {
+                for (auto& o : r.buildings) {
+                    float ow = o.w + (o.rotated ? kApron : kSide), od = o.d + (o.rotated ? kSide : kApron);   // the other one's apron too
+                    if (fabsf(o.u - cu) < (w + ow) / 2 && fabsf(o.v - cv) < (d + od) / 2) return false;
+                }
+                return true;
+            };
+            auto nearStreet = [&](float pu, float pv) {
+                float best = 1e9f;
+                for (auto& rd : r.roads) {
+                    float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
+                    float t = l2 > 0 ? std::clamp(((pu - rd.u1) * du + (pv - rd.v1) * dv) / l2, 0.0f, 1.0f) : 0.0f;
+                    best = std::min(best, hypotf(rd.u1 + du * t - pu, rd.v1 + dv * t - pv));
+                }
+                return best;
+            };
+            for (size_t j = hi; j < houses.size() && (in.fillAll || cap < in.population); ++j) {
+                const Item& it = houses[j];
+                const BuildingType& bt = all[it.type];
+                bool placed = false;
+                for (float v = minV + 4; v < maxV - 4 && !placed; v += 3)
+                for (float u = minU + 4; u < maxU - 4 && !placed; u += 3)
+                for (int t = 0; t < 4 && !placed; ++t) {
+                    int rot = (it.rot + t) & 3;
+                    bool sw = (t & 1) != 0;
+                    float lw = sw ? it.d : it.w, ld = sw ? it.w : it.d;        // lot with apron, in plan axes
+                    if (!PolyContains(in.poly, u - lw / 2, v - ld / 2) || !PolyContains(in.poly, u + lw / 2, v - ld / 2) ||
+                        !PolyContains(in.poly, u - lw / 2, v + ld / 2) || !PolyContains(in.poly, u + lw / 2, v + ld / 2)) continue;
+                    if (!lotsClear(u, v, lw, ld) || !roadClear(u, v, lw, ld, 1.0f)) continue;
+                    if (busy(u, v, lw, ld) || heightRange(u, v, lw, ld) > in.maxDiff) continue;
+                    Placed pb{ it.type, u, v, sw ? it.d - kApron : it.w - kSide, sw ? it.w - kSide : it.d - kApron, ((it.rot + t) & 1) != 0 };
+                    pb.rot = rot;
+                    SetOrigin(pb, in, r.buildings.size());
+                    const Conn* ce = nullptr;
+                    for (auto& c : bt.conns) if (c.kind == 0) { ce = &c; break; }
+                    if (ce) {
+                        V2 e = PlacedTurn(pb, ce->x, ce->z); e.u += pb.ou; e.v += pb.ov;
+                        if (nearStreet(e.u, e.v) > 40) continue;
+                        // the entrance must look at a street straight ahead (<= 35 m, no lot in between): an infill house
+                        // facing a back yard stayed unjoined in the game (3 of 4, 2026-11-29)
+                        V2 n = PlacedTurn(pb, ce->dx, ce->dz); float nl = hypotf(n.u, n.v);
+                        if (nl < 0.01f) continue;
+                        n.u /= nl; n.v /= nl;
+                        bool hit = false, blocked = false;
+                        for (float d = 2; d <= 35 && !hit && !blocked; d += 1) {
+                            float pu = e.u + n.u * d, pv = e.v + n.v * d;
+                            for (auto& rd : r.roads) {
+                                float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
+                                float tt = l2 > 0 ? std::clamp(((pu - rd.u1) * du + (pv - rd.v1) * dv) / l2, 0.0f, 1.0f) : 0.0f;
+                                if (hypotf(rd.u1 + du * tt - pu, rd.v1 + dv * tt - pv) < rd.width / 2) { hit = true; break; }
+                            }
+                            for (auto& o : r.buildings) if (fabsf(o.u - pu) < o.w / 2 && fabsf(o.v - pv) < o.d / 2) { blocked = true; break; }
+                        }
+                        if (!hit || blocked) continue;
+                    }
+                    r.buildings.push_back(pb); cap += bt.capacity; ++added; placed = true;
+                }
+                if (placed) { std::swap(houses[hi], houses[j]); ++hi; }
+            }
+            if (added) Log("plan: infill - %d more houses in the gaps (any turn)", added);
+        }
         r.unplaced += (int)(houses.size() - hi) + unplacedSvc;
     } else if (!in.blocks) {
     size_t i = 0;
