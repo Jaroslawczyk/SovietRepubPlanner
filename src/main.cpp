@@ -198,6 +198,7 @@ static void FrameImpl(IDXGISwapChain* sc) {
         ImGuiIO& mio = ImGui::GetIO();
         bool active = GetForegroundWindow() == g_hwnd;
         POINT pt;
+        eng::g_gameGuiHidden = eng::GameGuiHiddenNow();
         if (eng::g_gameGuiHidden) active = false;      // hidden with the game's interface: our windows take no mouse
         if (active && GetCursorPos(&pt) && ScreenToClient(g_hwnd, &pt)) mio.AddMousePosEvent((float)pt.x, (float)pt.y);
         else if (eng::g_gameGuiHidden) mio.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
