@@ -236,8 +236,10 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 std::string got;
                 for (int guard = 0; need > 0.5f && guard < 20; ++guard) {
                     int pick = -1;
-                    for (int t : pool) { float c = (float)all[t].workers * all[t].serve; if (c <= need * 1.25f && (pick < 0 || c > (float)all[pick].workers * all[pick].serve)) pick = t; }
-                    if (pick < 0) for (int t : pool) { float c = (float)all[t].workers * all[t].serve; if (pick < 0 || c < (float)all[pick].workers * all[pick].serve) pick = t; }
+                    auto cp = [&](int t) { return (float)all[t].workers * all[t].serve; };
+                    auto area = [&](int t) { return all[t].sx * all[t].sz; };   // equal capacity: the smaller lot (kino_druzba 26x41 m, not kino 37x55)
+                    for (int t : pool) { float c = cp(t); if (c <= need * 1.25f && (pick < 0 || c > cp(pick) || (c == cp(pick) && area(t) < area(pick)))) pick = t; }
+                    if (pick < 0) for (int t : pool) { float c = cp(t); if (pick < 0 || c < cp(pick) || (c == cp(pick) && area(t) < area(pick))) pick = t; }
                     items.push_back(MakeItem(pick));
                     need -= (float)all[pick].workers * all[pick].serve;
                     got += " " + all[pick].id;
@@ -705,6 +707,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         };
         // utility nodes at their spots
         int unplacedSvc = 0;
+        std::vector<Item> failedSvc;        // services that found no lot in the rows: the infill tries them first
         if (sites) for (int k = 0; k < 4; ++k) {
             if (!in.utilBuild[k] || utilType[k][0] < 0) continue;
             for (size_t s = 0; s < sites[k].size(); ++s) {
@@ -726,7 +729,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             int bt = -1; for (size_t t = 0; t < all.size(); ++t) if (all[t].id == "heating_plant_small") bt = (int)t;
             if (bt >= 0) {
                 auto farScore = [&](float u, float v) { return hypotf(u - centre.u, v - centre.v); };
-                if (!placeBest(MakeItem(bt), farScore, -1, 0, 0)) ++unplacedSvc;
+                if (!placeBest(MakeItem(bt), farScore, -1, 0, 0)) { ++unplacedSvc; failedSvc.push_back(MakeItem(bt)); }
             }
         }
         for (auto& it : svcs) {
@@ -737,34 +740,18 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 float dc = hypotf(u - centre.u, v - centre.v);
                 return dmin > 1e8f ? -dc : dmin - 0.05f * dc;
             };
-            if (!placeBest(it, score, -1, 0, 0)) ++unplacedSvc;
+            if (!placeBest(it, score, -1, 0, 0)) { ++unplacedSvc; failedSvc.push_back(it); }
         }
-        // houses: lane by lane, both sides, from the main street outwards
         size_t hi = 0; int cap = 0;
-        for (auto& ln : lanes) for (int side = -1; side <= 1 && hi < houses.size(); side += 2) {
-            float u = ln.L + margin;
-            int fails = 0;
-            while (hi < houses.size() && u < ln.R - margin && (in.fillAll || cap < in.population)) {
-                const Item& it = houses[hi];
-                float cu = u + (it.w - kSide) / 2;
-                bool ok = tryAt(it, ln, side, cu, -1, 0, 0, true);
-                if (!ok) {   // a gap too small for this one: the next smaller type in the queue may still fit
-                    for (size_t j = hi + 1; j < houses.size() && !ok; ++j) {
-                        if (houses[j].type == it.type || houses[j].w >= it.w) continue;
-                        float cj = u + (houses[j].w - kSide) / 2;
-                        if (tryAt(houses[j], ln, side, cj, -1, 0, 0, true)) { std::swap(houses[hi], houses[j]); cu = cj; ok = true; }
-                    }
-                }
-                if (ok) { const Item& pl = houses[hi]; cap += all[pl.type].capacity; ++hi; u = cu + (pl.w - kSide) / 2 + std::max(gap, 2.0f); fails = 0; }
-                else { u += 3; if (++fails > 400) break; }
-            }
-        }
+        // services that found no lot in the rows try the free gaps before the houses take them (a 37 x 55 m cinema
+        // never fitted after the houses, in-game 2026-11-29)
         // Infill (user, 2026-11-29: "it says 10 buildings did not fit, but I can still put them there"): the houses
         // left over try every free spot inside the area, in all four turns - between the rows, behind the services,
         // at the ends - as long as the lot with its apron is clear of buildings, streets and the outline, the
         // ground is flat enough and the entrance has a street within 40 m (its footpath comes from the path search
         // like any other entrance).
-        if (hi < houses.size()) {
+        auto infill = [&](bool svcOnly) {
+        if (hi < houses.size() || !failedSvc.empty()) {
             int added = 0, courtHouses = 0;
             auto roadClear = [&](float cu, float cv, float w, float d, float extra) {
                 for (auto& rd : r.roads) {
@@ -847,8 +834,15 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     }
                 }
             }
-            for (size_t j = hi; j < houses.size() && (in.fillAll || cap < in.population); ++j) {
-                const Item& it = houses[j];
+            // services that did not fit (a cinema in the 2026-11-29 test) first, then the houses
+            std::vector<Item> queue = failedSvc; failedSvc.clear();
+            const size_t nSvcQ = queue.size();
+            if (!svcOnly) for (size_t j = hi; j < houses.size(); ++j) queue.push_back(houses[j]);
+            int svcAdded = 0;
+            for (size_t qi = 0; qi < queue.size(); ++qi) {
+                const bool isSvc = qi < nSvcQ;
+                if (!isSvc && !(in.fillAll || cap < in.population)) break;
+                const Item& it = queue[qi];
                 const BuildingType& bt = all[it.type];
                 bool placed = false;
                 for (float v = minV + 4; v < maxV - 4 && !placed; v += 3)
@@ -864,8 +858,9 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     Placed pb{ it.type, u, v, sw ? it.d - kApron : it.w - kSide, sw ? it.w - kSide : it.d - kApron, ((it.rot + t) & 1) != 0 };
                     pb.rot = rot;
                     SetOrigin(pb, in, r.buildings.size());
-                    const Conn* ce = nullptr;
-                    for (auto& c : bt.conns) if (c.kind == 0) { ce = &c; break; }
+                    const Conn* ce = nullptr;     // a service with vehicles looks at the street with its road exit
+                    if (bt.needsRoad) for (auto& c : bt.conns) if (c.kind == 1) { ce = &c; break; }
+                    if (!ce) for (auto& c : bt.conns) if (c.kind == 0) { ce = &c; break; }
                     if (ce) {
                         V2 e = PlacedTurn(pb, ce->x, ce->z); e.u += pb.ou; e.v += pb.ov;
                         if (nearStreet(e.u, e.v) > 40) continue;
@@ -900,14 +895,42 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                             usedCourt = true;
                         }
                     }
-                    r.buildings.push_back(pb); cap += bt.capacity; ++added; placed = true; if (usedCourt) ++courtHouses;
+                    r.buildings.push_back(pb); if (!isSvc) { cap += bt.capacity; ++added; } placed = true; if (usedCourt) ++courtHouses;
                 }
-                if (placed) { std::swap(houses[hi], houses[j]); ++hi; }
+                if (placed && isSvc) { ++svcAdded; --unplacedSvc; }
+                else if (!placed && isSvc) failedSvc.push_back(it);   // tried again after the houses
+                else if (placed) {                 // the house queue keeps its order: move this one to houses[hi]
+                    for (size_t j = hi; j < houses.size(); ++j) if (houses[j].type == it.type) { std::swap(houses[hi], houses[j]); break; }
+                    ++hi;
+                }
             }
+            if (svcAdded) Log("plan: infill - %d services that did not fit in the rows placed in gaps", svcAdded);
             // courtyard paths are kept only when houses face them
             if (courtHouses) for (auto& cp : court) r.paths.push_back(cp);
             if (added) Log("plan: infill - %d more houses in the gaps (any turn), %d of them facing a courtyard path", added, courtHouses);
         }
+        };
+        infill(true);
+        // houses: lane by lane, both sides, from the main street outwards
+        for (auto& ln : lanes) for (int side = -1; side <= 1 && hi < houses.size(); side += 2) {
+            float u = ln.L + margin;
+            int fails = 0;
+            while (hi < houses.size() && u < ln.R - margin && (in.fillAll || cap < in.population)) {
+                const Item& it = houses[hi];
+                float cu = u + (it.w - kSide) / 2;
+                bool ok = tryAt(it, ln, side, cu, -1, 0, 0, true);
+                if (!ok) {   // a gap too small for this one: the next smaller type in the queue may still fit
+                    for (size_t j = hi + 1; j < houses.size() && !ok; ++j) {
+                        if (houses[j].type == it.type || houses[j].w >= it.w) continue;
+                        float cj = u + (houses[j].w - kSide) / 2;
+                        if (tryAt(houses[j], ln, side, cj, -1, 0, 0, true)) { std::swap(houses[hi], houses[j]); cu = cj; ok = true; }
+                    }
+                }
+                if (ok) { const Item& pl = houses[hi]; cap += all[pl.type].capacity; ++hi; u = cu + (pl.w - kSide) / 2 + std::max(gap, 2.0f); fails = 0; }
+                else { u += 3; if (++fails > 400) break; }
+            }
+        }
+        infill(false);
         r.unplaced += (int)(houses.size() - hi) + unplacedSvc;
     } else if (!in.blocks) {
     size_t i = 0;

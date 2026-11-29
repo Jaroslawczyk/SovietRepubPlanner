@@ -1787,6 +1787,9 @@ void InstantStart() {
             for (size_t k = 0; k < all.size(); ++k) if (!dead[k]) for (int e = 0; e < 2; ++e)
                 if (hypotf(at(*all[k], e).u - n.u, at(*all[k], e).v - n.v) < 0.5f) { ++cnt; if (k != i) { j = k; ej = e; } }
             if (cnt != 2 || j <= i || curv[j]) continue;
+            // a street piece and a driveway are never merged or rounded together: the short-L chord turned a ring piece
+            // into a slanted "driveway" to a substation, built first, and the next ring piece bent into it (2026-11-29)
+            if ((i >= nS) != (j >= nS)) continue;
             bool stop = false; for (auto& sp : g_plan.stops) if (hypotf(sp.u - n.u, sp.v - n.v) < 20) stop = true;   // a stop's road connection
             if (stop) continue;
             V2 fi = at(*all[i], 1 - ei), fj = at(*all[j], 1 - ej);
