@@ -977,9 +977,17 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             bool roadTurn = false; int roadRot = 0; float rfw = 0, rfd = 0, roadWant = 1;
             if (util && all[it.type].needsRoad && roadHalf > 0) {
                 const BuildingType& t = all[it.type];
-                float pu = u + it.w / 2, pv = (vlo + vhi) / 2, nearV = roadV, bd = 1e9f;
-                for (auto& rd : r.roads) if (fabsf(rd.v1 - rd.v2) < 0.01f && fabsf(rd.v1 - pv) < bd) { bd = fabsf(rd.v1 - pv); nearV = rd.v1; }
-                roadWant = nearV < pv ? -1.0f : 1.0f;
+                // the street is looked for from the row's own edges and only where it runs past the node (u overlap):
+                // nearest to the row's middle picked the far street in a block of two back-to-back rows and the heat
+                // point faced the houses behind it, with no driveway (user screenshot + village log 2026-11-29)
+                float pu = u + it.w / 2, dBelow = 1e9f, dAbove = 1e9f;
+                for (auto& rd : r.roads) {
+                    if (fabsf(rd.v1 - rd.v2) >= 0.01f || pu < std::min(rd.u1, rd.u2) || pu > std::max(rd.u1, rd.u2)) continue;
+                    if (rd.v1 <= vlo + 0.1f) dBelow = std::min(dBelow, vlo - rd.v1);
+                    if (rd.v1 >= vhi - 0.1f) dAbove = std::min(dAbove, rd.v1 - vhi);
+                }
+                if (dBelow > 1e8f && dAbove > 1e8f) roadWant = north ? -1.0f : 1.0f;
+                else roadWant = fabsf(dBelow - dAbove) < 1.0f ? (north ? -1.0f : 1.0f) : dBelow < dAbove ? -1.0f : 1.0f;
                 for (auto& c : t.conns) if (c.kind == 1) {
                     float l = hypotf(c.dx, c.dz);
                     for (int rr = 0; rr < 4 && l > 0.01f; ++rr) if (Turn(rr, c.dx, c.dz).v * roadWant > 0.7f * l) { roadRot = rr; roadTurn = true; break; }
@@ -1737,7 +1745,10 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                             (void)alongEnd;
                             if (!atJunction && tt < bestT) bestT = tt;
                         }
-                        if (bestT > 60 || bestT < 10) continue;   // shorter: the game turns it into a slanted stub into the junction
+                        if (bestT > 60 || bestT < 10) {   // shorter: the game turns it into a slanted stub into the junction
+                            Log("plan: straight driveway for '%s' rot %d: exit %.1f %.1f dir %.2f %.2f, street ahead %.1f m - none usable", t.id.c_str(), b.rot, o.u, o.v, n.u, n.v, bestT);
+                            continue;
+                        }
                         bool clear = true;
                         for (auto& b2 : r.buildings) {
                             if (&b2 == &b) continue;
@@ -1746,7 +1757,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                 if (fabsf(u - b2.u) < b2.w / 2 + 3.5f && fabsf(v - b2.v) < b2.d / 2 + 3.5f) clear = false;
                             }
                         }
-                        if (!clear) continue;
+                        if (!clear) { Log("plan: straight driveway for '%s' rot %d: %.1f m ahead blocked by a building", t.id.c_str(), b.rot, bestT); continue; }
                         bestLine = { o, { o.u + n.u * bestT, o.v + n.v * bestT } };
                         best = bestT; ++r.straightDrives;
                         Log("plan: straight driveway for '%s' at u %.0f v %.0f, %.0f m", t.id.c_str(), b.u, b.v, bestT);

@@ -504,9 +504,10 @@ void GenPark() {
             for (auto& s : set) {
                 float qu, qv, d = SegDist(s, e.u, e.v, &qu, &qv);
                 if (d >= bestD || d < 3) continue;
-                float tu = qu, tv = qv;
-                if (road) { tu += (qu - e.u) / d * 8; tv += (qv - e.v) / d * 8; }   // across the street
-                bestD = d; best = { e.u, e.v, tu, tv }; found = true; toRoad = road;
+                // to a street: the link ends ON its axis (the game joins it there, v0.96). Crossing 8 m past the axis
+                // was refused whole and built in halves through the axis; the game crashed during such a park build
+                // (2026-11-29, seed P-5-80-100-50-14132, six links over village streets)
+                bestD = d; best = { e.u, e.v, qu, qv }; found = true; toRoad = road;
             }
         };
         look(foot, false); look(planFoot, false); look(roads, true); look(planRoads, true);
@@ -591,6 +592,39 @@ void SetParkArea(const std::vector<V3>& pts) {
     for (size_t i = 0; i < n; ++i) { const V3 &x = pts[i], &y = pts[(i + 1) % n]; float l = hypotf(y.x - x.x, y.z - x.z); if (l > bl) { bl = l; best = i; } }
     const V3 &x = pts[best], &y = pts[(best + 1) % n];
     a.ux = (y.x - x.x) / bl; a.uz = (y.z - x.z) / bl; a.vx = -a.uz; a.vz = a.ux; a.o = x;
+    {   // the park's axes follow the streets in and round the zone (user, 2026-11-29: the boulevard was not parallel
+        // to the streets already there): length-weighted mean direction of game road pieces within 40 m of the
+        // outline's box, taken modulo 90 deg; the outline's longest side when there are none
+        float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+        for (auto& q : pts) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); z0 = std::min(z0, q.z); z1 = std::max(z1, q.z); }
+        x0 -= 40; x1 += 40; z0 -= 40; z1 += 40;
+        std::vector<std::vector<V3>> L; eng::ListNetLines(0xf7a0, L);
+        // histogram of directions modulo 90 deg in 5-deg bins, weighted by length and nearness to the zone's centre
+        // (a plain mean mixed the near slanted street with straight ones further off: in-game 2026-11-29)
+        float cxm = (x0 + x1) / 2, czm = (z0 + z1) / 2, rad = std::max(x1 - x0, z1 - z0) / 2;
+        float bins[18] = {}, tot = 0;
+        for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
+            float mx = (l[k].x + l[k + 1].x) / 2, mz = (l[k].z + l[k + 1].z) / 2;
+            if (mx < x0 || mx > x1 || mz < z0 || mz > z1) continue;
+            float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, len = hypotf(dx, dz);
+            if (len < 3) continue;
+            float ang = atan2f(dz, dx); while (ang < 0) ang += kPi / 2; while (ang >= kPi / 2) ang -= kPi / 2;
+            float w = len / (1 + hypotf(mx - cxm, mz - czm) / std::max(20.0f, rad * 0.5f));
+            bins[std::min(17, (int)(ang / (kPi / 36)))] += w; tot += len;
+        }
+        int bb = 0; float bw = 0;
+        for (int k = 0; k < 18; ++k) { float w = bins[k] + 0.5f * (bins[(k + 17) % 18] + bins[(k + 1) % 18]); if (w > bw) { bw = w; bb = k; } }
+        float sc = 0, ss = 0, bsum = 0;
+        for (int d = -1; d <= 1; ++d) { int k = (bb + d + 18) % 18; float ang4 = 4 * (k + 0.5f) * (kPi / 36); sc += cosf(ang4) * bins[k]; ss += sinf(ang4) * bins[k]; bsum += bins[k]; }
+        float allW = 0; for (float w : bins) allW += w;
+        if (tot > 30 && bsum > 0.4f * allW) {                    // one direction clearly leads
+            float ang = atan2f(ss, sc) / 4, base = atan2f(a.uz, a.ux);
+            while (ang - base > kPi / 4) ang -= kPi / 2;        // the quarter turn nearest the outline's own axis
+            while (ang - base < -kPi / 4) ang += kPi / 2;
+            a.ux = cosf(ang); a.uz = sinf(ang); a.vx = -a.uz; a.vz = a.ux;
+            Log("park: axes follow the streets nearby (%.0f m of road, %.1f deg)", tot, ang * 180 / kPi);
+        }
+    }
     a.minU = a.minV = 1e9f; a.maxU = a.maxV = -1e9f;
     for (auto& q : pts) { V2 l = WorldToLocal(a, q); a.local.push_back(l); a.minU = std::min(a.minU, l.u); a.maxU = std::max(a.maxU, l.u); a.minV = std::min(a.minV, l.v); a.maxV = std::max(a.maxV, l.v); }
     GenPark();
@@ -735,27 +769,27 @@ void ParkPanel() {
     ImGui::BeginDisabled(!eng::Ready());
     const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
     for (int t = 0; t < 3; ++t) {
-        if (t) ImGui::SameLine();
+        if (t) FlowSameLine();
         bool active = g_pick && g_pickPark && g_drawTool == t;
         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.43f, 0.22f, 1));
         if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = !active; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
         if (active) ImGui::PopStyleColor();
     }
     if (g_drawTool == 2 && g_pickPark) {
-        ImGui::SetNextItemWidth(160); ImGui::SliderFloat(T("радиус кисти, м"), &g_brushR, 10, 150, "%.0f");
-        if (g_pick && !g_brushCells.empty()) { ImGui::SameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
+        ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(T("радиус кисти, м"), &g_brushR, 10, 150, "%.0f");
+        if (g_pick && !g_brushCells.empty()) { FlowSameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     }
     ImGui::EndDisabled();
     bool re = false;
     re |= ImGui::Checkbox(T("обрезать по рамке района"), &g_parkClip);
     // each set shown with the game's picture of its main object (tool_<id>.png)
     static const char* kSetIcon[] = { "fountain2", "tree_beech", "fountain3", "monument_statue_big", "tree_poplar", "monument_star", "playground_football", "co_ferris_wheel", "tree_pine" };
-    if (void* ic = Icon(kSetIcon[g_parkStyle % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); ImGui::SameLine(); }
-    ImGui::SetNextItemWidth(220);
+    if (void* ic = Icon(kSetIcon[g_parkStyle % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
+    ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::BeginCombo(T("набор"), T(kParkStyles[g_parkStyle].name))) {
         for (int k = 0; k < kParkStyleN; ++k) {
             ImGui::PushID(k);
-            if (void* ic = Icon(kSetIcon[k % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); ImGui::SameLine(); }
+            if (void* ic = Icon(kSetIcon[k % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); FlowSameLine(); }
             if (ImGui::Selectable(T(kParkStyles[k].name), k == g_parkStyle, 0, ImVec2(0, 24))) { g_parkStyle = k; g_parkStep = kParkStyles[k].step; re = true; }
             ImGui::SetItemTooltip("%s", T(kParkStyles[k].tip));
             ImGui::PopID();
@@ -763,15 +797,15 @@ void ParkPanel() {
         ImGui::EndCombo();
     }
     ImGui::TextWrapped("%s", T(kParkStyles[g_parkStyle].tip));
-    ImGui::SetNextItemWidth(200); re |= ImGui::SliderFloat(T("шаг дорожек, м"), &g_parkStep, 16, 90, "%.0f");
-    ImGui::SetNextItemWidth(200); re |= ImGui::SliderInt(T("плотность: деревья, площадки"), &g_parkDensity, 0, 100, "%d %%");
-    ImGui::SetNextItemWidth(200); re |= ImGui::SliderInt(T("декор: памятники, статуи, фонтаны"), &g_parkDecor, 0, 100, "%d %%");
-    ImGui::TextUnformatted(T("сид")); ImGui::SameLine();
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(T("шаг дорожек, м"), &g_parkStep, 16, 90, "%.0f");
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(T("плотность: деревья, площадки"), &g_parkDensity, 0, 100, "%d %%");
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(T("декор: памятники, статуи, фонтаны"), &g_parkDecor, 0, 100, "%d %%");
+    ImGui::TextUnformatted(T("сид")); FlowSameLine();
     re |= SeedRow("park", g_parkSeedText, sizeof(g_parkSeedText), ParkSeedCompose, ParkSeedParse, g_parkSeed);
     const char* kinds[] = { T("тропа"), T("гравий"), T("асфальт") };
-    ImGui::SetNextItemWidth(200); ImGui::Combo(T("покрытие дорожек"), &g_parkPathKind, kinds, 3);
+    ImGui::SetNextItemWidth(FitW(200)); ImGui::Combo(T("покрытие дорожек"), &g_parkPathKind, kinds, 3);
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
-    if (g_park.ok) { ImGui::SameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }
+    if (g_park.ok) { FlowSameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }
     if (re && g_park.ok && !ImGui::IsMouseDown(0)) GenPark();
     else if (re && g_park.ok) g_parkDirty = true;
     if (g_parkDirty && g_park.ok && !ImGui::IsMouseDown(0)) { g_parkDirty = false; GenPark(); }
@@ -779,7 +813,7 @@ void ParkPanel() {
     ImGui::BeginDisabled(!g_park.ok || g_park.paths.empty() || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Построить парк"), ImVec2(220, 0))) ParkBuild();
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    FlowSameLine();
     if (ImGui::Button(T("Сбросить"), ImVec2(120, 0))) { g_park = Park(); g_parkNote.clear(); }
     ImGui::End();
 }

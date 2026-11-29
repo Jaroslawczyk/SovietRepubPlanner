@@ -1457,27 +1457,27 @@ void IndZoneUi() {
     ImGui::BeginDisabled(!eng::Ready());
     const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
     for (int t = 0; t < 3; ++t) {
-        if (t) ImGui::SameLine();
+        if (t) FlowSameLine();
         bool active = g_pick && g_pickInd && g_drawTool == t;
         if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickInd = !active; g_pickPark = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
     }
-    if (g_drawTool == 2 && g_pickInd && g_pick && !g_brushCells.empty()) { ImGui::SameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
+    if (g_drawTool == 2 && g_pickInd && g_pick && !g_brushCells.empty()) { FlowSameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     ImGui::EndDisabled();
     bool re = false;
-    ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("отступ от улицы, м"), &g_indSetback, 6, 20, "%.0f");
-    ImGui::SameLine(); ImGui::SetNextItemWidth(160); re |= ImGui::SliderFloat(T("зазор между зданиями, м"), &g_indGap, 3, 20, "%.0f");
+    ImGui::SetNextItemWidth(FitW(160)); re |= ImGui::SliderFloat(T("отступ от улицы, м"), &g_indSetback, 6, 20, "%.0f");
+    FlowSameLine(); ImGui::SetNextItemWidth(FitW(160)); re |= ImGui::SliderFloat(T("зазор между зданиями, м"), &g_indGap, 3, 20, "%.0f");
     re |= ImGui::Checkbox(T("узлы сетей в зоне (подстанция, вода, канализация, тепло)"), &g_indNodes);
     re |= ImGui::Checkbox(T("конвейеры между заводами цепочки"), &g_indConv);
     re |= ImGui::Checkbox(T("остановки и пешеходные дорожки (тип остановки и пешая доступность — из настроек района)"), &g_indStops);
-    ImGui::SameLine(); ImGui::TextDisabled("(?)"); ImGui::SetItemTooltip("%s", T("Узлы обслуживают заводы в радиусе. Подвести к ним линии от источников (трансформатор, водокачка, котельная) пока нужно самому или вкладкой «Сети» района."));
+    FlowSameLine(); ImGui::TextDisabled("(?)"); ImGui::SetItemTooltip("%s", T("Узлы обслуживают заводы в радиусе. Подвести к ним линии от источников (трансформатор, водокачка, котельная) пока нужно самому или вкладкой «Сети» района."));
     if (re && g_indZone.ok && !ImGui::IsMouseDown(0)) GenIndustry();
     if (!g_indNote.empty()) ImGui::TextWrapped("%s", g_indNote.c_str());
     ImGui::BeginDisabled(!g_indZone.ok || g_indZone.items.empty() || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Построить промзону"), ImVec2(220, 0))) IndBuild();
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    FlowSameLine();
     if (ImGui::Button(T("Разложить заново"), ImVec2(160, 0)) && g_indZone.ok) GenIndustry();
-    ImGui::SameLine();
+    FlowSameLine();
     if (ImGui::Button(T("Сбросить##ind"), ImVec2(110, 0))) { g_indZone = IndZone(); g_indNote.clear(); }
 }
 
