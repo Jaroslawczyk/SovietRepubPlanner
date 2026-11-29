@@ -1457,11 +1457,11 @@ void IndZoneUi() {
     ImGui::BeginDisabled(!eng::Ready());
     const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
     for (int t = 0; t < 3; ++t) {
-        if (t) FlowSameLine();
+        if (t) FlowSameLine(118 + 4);
         bool active = g_pick && g_pickInd && g_drawTool == t;
         if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickInd = !active; g_pickPark = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
     }
-    if (g_drawTool == 2 && g_pickInd && g_pick && !g_brushCells.empty()) { FlowSameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
+    if (g_drawTool == 2 && g_pickInd && g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     ImGui::EndDisabled();
     bool re = false;
     ImGui::SetNextItemWidth(FitW(160)); re |= ImGui::SliderFloat(T("отступ от улицы, м"), &g_indSetback, 6, 20, "%.0f");
@@ -1475,9 +1475,9 @@ void IndZoneUi() {
     ImGui::BeginDisabled(!g_indZone.ok || g_indZone.items.empty() || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Построить промзону"), ImVec2(220, 0))) IndBuild();
     ImGui::EndDisabled();
-    FlowSameLine();
+    FlowSameLine(BtnW(T("Разложить заново"), false));
     if (ImGui::Button(T("Разложить заново"), ImVec2(160, 0)) && g_indZone.ok) GenIndustry();
-    FlowSameLine();
+    FlowSameLine(BtnW(T("Сбросить##ind"), false));
     if (ImGui::Button(T("Сбросить##ind"), ImVec2(110, 0))) { g_indZone = IndZone(); g_indNote.clear(); }
 }
 
@@ -1486,7 +1486,7 @@ bool g_indOpen = false;
 void IndPanel() {
     ImGui::SetNextWindowSize(ImVec2(640, 720), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(820, 110), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("##dp_industry", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
+    if (!ImGui::Begin("##dp_industry", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos(); float ww = ImGui::GetWindowWidth(); const float hh = 36;
     dl->AddRectFilled(wp, ImVec2(wp.x + ww, wp.y + hh), IM_COL32(150, 82, 36, 255), ImGui::GetStyle().WindowRounding, ImDrawFlags_RoundCornersTop);
@@ -1498,7 +1498,7 @@ void IndPanel() {
     dl->AddLine(ImVec2(c.x - 6, c.y - 6), ImVec2(c.x + 6, c.y + 6), IM_COL32(255, 240, 220, 230), 2.5f);
     dl->AddLine(ImVec2(c.x - 6, c.y + 6), ImVec2(c.x + 6, c.y - 6), IM_COL32(255, 240, 220, 230), 2.5f);
     ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x, hh + 8));
-    ImGui::BeginChild("##indbody", ImVec2(0, 0));
+    ImGui::BeginChild("##indbody", ImVec2(0, 0)); WrapText();
     TabIndustry();
     ImGui::EndChild();
     ImGui::End();

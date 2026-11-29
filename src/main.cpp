@@ -1,4 +1,6 @@
 // dinput8.dll proxy: loads with the game, hooks IDXGISwapChain::Present and draws the ImGui panel.
+#include <mutex>
+#include <cfloat>
 #include "common.h"
 #include <d3d11.h>
 #include <wincodec.h>
@@ -27,6 +29,7 @@ std::string WideToUtf8(const std::wstring& w) {
 }
 static bool g_logStarted = false;
 void Log(const char* fmt, ...) {
+    static std::mutex mx; std::lock_guard<std::mutex> lock(mx);   // the planner thread logs too
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.log").c_str(), g_logStarted ? L"a" : L"w");
     g_logStarted = true;
     if (!f) return;
@@ -195,7 +198,9 @@ static void FrameImpl(IDXGISwapChain* sc) {
         ImGuiIO& mio = ImGui::GetIO();
         bool active = GetForegroundWindow() == g_hwnd;
         POINT pt;
+        if (eng::g_gameGuiHidden) active = false;      // hidden with the game's interface: our windows take no mouse
         if (active && GetCursorPos(&pt) && ScreenToClient(g_hwnd, &pt)) mio.AddMousePosEvent((float)pt.x, (float)pt.y);
+        else if (eng::g_gameGuiHidden) mio.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
         static const int vk[3] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON };
         static bool down[3] = {};
         bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
@@ -216,7 +221,9 @@ static void FrameImpl(IDXGISwapChain* sc) {
     eng::g_blockMouseButtons = io.WantCaptureMouse || ui::WantsGameMouse();
     eng::g_blockMouseMove = io.WantCaptureMouse;
     eng::g_hideMouse = false;   // reporting an off-screen cursor made the game edge-scroll the camera
-    io.MouseDrawCursor = io.WantCaptureMouse && !ui::WantsGameMouse();   // game cursor is under the panel, draw our own
+    // over a mod window our own cursor is drawn - also while a brush / outline pick is on (user, 2026-11-29: with the
+    // brush active the cursor vanished over the card and buttons had to be clicked blind)
+    io.MouseDrawCursor = ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) || (io.WantCaptureMouse && !ui::WantsGameMouse());
     eng::g_blockKeys = io.WantTextInput;
     ImGui::Render();
     DIAG_GUARD("eng.LevelTick", eng::LevelTick());
@@ -230,7 +237,7 @@ static void FrameImpl(IDXGISwapChain* sc) {
     ID3D11RenderTargetView* oldRtv = nullptr; ID3D11DepthStencilView* oldDsv = nullptr;
     g_ctx->OMGetRenderTargets(1, &oldRtv, &oldDsv);
     g_ctx->OMSetRenderTargets(1, &rtv, nullptr);
-    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    if (!eng::g_gameGuiHidden) ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     g_ctx->OMSetRenderTargets(1, &oldRtv, oldDsv);
     if (oldRtv) oldRtv->Release();
     if (oldDsv) oldDsv->Release();

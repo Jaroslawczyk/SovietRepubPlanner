@@ -532,15 +532,20 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             float hl = 0;
             for (auto& c : st.conns) if (c.kind == 1) hl = std::max(hl, fabsf(c.x));
             if (hl < 5) hl = st.sx / 2;
+            // sample grids grow with the area (a 2 x 2 km district: 6000 points x 3000 spots x 16 stops took ~10 s per
+            // round and 9 rounds froze the game, 2026-11-29): at most ~2000 points and ~800 candidate spots
+            const float ptStep = std::max(25.0f, sqrtf((maxU - minU) * (maxV - minV) / 2000.0f));
             std::vector<V2> pts;
-            for (float v = minV + 12; v < maxV; v += 25) for (float u = minU + 12; u < maxU; u += 25) if (PolyContains(in.poly, u, v)) pts.push_back({ u, v });
+            for (float v = minV + 12; v < maxV; v += ptStep) for (float u = minU + 12; u < maxU; u += ptStep) if (PolyContains(in.poly, u, v)) pts.push_back({ u, v });
             const float R = in.walkRadius * in.stopCover;   // spare for the walk along streets, not straight
             // candidate spots: on every lane, away from crossroads
             struct Cand { int lane; float u; };
             std::vector<Cand> cands;
+            float laneTot = 0; for (auto& ln : lanes) laneTot += std::max(0.0f, ln.R - ln.L);
+            const float cStep = std::max(20.0f, laneTot / 800.0f);
             for (size_t li = 0; li < lanes.size(); ++li) {
                 const Lane& ln = lanes[li];
-                for (float u = ln.L + hl + 20; u < ln.R - hl - 20; u += 20) {
+                for (float u = ln.L + hl + 20; u < ln.R - hl - 20; u += cStep) {
                     bool nearCross = false;
                     for (float x : vus) if (fabsf(u - x) < hl + 16) nearCross = true;
                     if (!nearCross) cands.push_back({ (int)li, u });
@@ -567,13 +572,30 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 }
                 return covered * 1e7 - walk;
             };
+            // the same score with one more stop c, given each point's distance to the stops already counted (dBase):
+            // O(points) per candidate instead of O(points x stops)
+            auto scoreWith = [&](const std::vector<float>& dBase, int c) {
+                double covered = 0, walk = 0; V2 q = cv(c);
+                for (size_t k = 0; k < pts.size(); ++k) {
+                    float d = std::min(dBase[k], hypotf(pts[k].u - q.u, pts[k].v - q.v));
+                    if (d <= R) covered += 1;
+                    walk += std::min(d, 3 * R);
+                }
+                return covered * 1e7 - walk;
+            };
+            auto nearestExcept = [&](const std::vector<int>& chosen, int skip) {
+                std::vector<float> d(pts.size(), 1e9f);
+                for (size_t k = 0; k < chosen.size(); ++k) if ((int)k != skip) { V2 q = cv(chosen[k]); for (size_t j = 0; j < pts.size(); ++j) d[j] = std::min(d[j], hypotf(pts[j].u - q.u, pts[j].v - q.v)); }
+                return d;
+            };
             // 1) greedy: add stops while they cover new ground (as before)
             std::vector<int> chosen;
             for (int it = 0; it < 16 && !cands.empty(); ++it) {
+                std::vector<float> dB = nearestExcept(chosen, -1);
                 double base = score(chosen), bestS = base; int bestC = -1;
                 for (size_t c = 0; c < cands.size(); ++c) {
                     if (tooClose((int)c, chosen, -1)) continue;
-                    chosen.push_back((int)c); double sc = score(chosen); chosen.pop_back();
+                    double sc = scoreWith(dB, (int)c);
                     if (sc > bestS + 5e6) { bestS = sc; bestC = (int)c; }      // must cover at least one new point
                 }
                 if (bestC < 0) break;
@@ -586,9 +608,10 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 bool moved = false;
                 for (size_t i = 0; i < chosen.size(); ++i) {
                     double bestS = score(chosen); int bestC = chosen[i];
+                    std::vector<float> dX = nearestExcept(chosen, (int)i);
                     for (size_t c = 0; c < cands.size(); ++c) {
                         if ((int)c == chosen[i] || tooClose((int)c, chosen, (int)i)) continue;
-                        int keep = chosen[i]; chosen[i] = (int)c; double sc = score(chosen); chosen[i] = keep;
+                        double sc = scoreWith(dX, (int)c);
                         if (sc > bestS + 1) { bestS = sc; bestC = (int)c; }
                     }
                     if (bestC != chosen[i]) { chosen[i] = bestC; moved = true; }
