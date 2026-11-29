@@ -195,25 +195,25 @@ void TrPanel() {
     if (ImGui::Button(g_trPick ? T("Готово (ПКМ)") : T("Точки на карте"))) g_trPick = !g_trPick;
     FlowSameLine(BtnW(T("Очистить"), false)); if (ImGui::Button(T("Очистить"))) g_trPts.clear();
     FlowSameLine(); ImGui::TextDisabled("%s", T("A, остановки, B — щелчками по земле"));
-    if (g_trPts.size() < 2) { ImGui::SetNextItemWidth(FitW(120)); ImGui::InputFloat(T("Длина маршрута, км"), &g_trKm, 0.5f, 5.0f, "%.1f"); }
+    if (g_trPts.size() < 2) { ImGui::SetNextItemWidth(FitW(120)); ImGui::InputFloat(NL(T("Длина маршрута, км")), &g_trKm, 0.5f, 5.0f, "%.1f"); }
     else ImGui::Text(T("Длина маршрута: %.1f км, остановок между A и B: %d"), TrKm(), (int)g_trPts.size() - 2);
-    ImGui::SetNextItemWidth(FitW(120)); ImGui::InputInt(T("Пассажиров в день в одну сторону"), &g_trPerDay, 100, 1000); g_trPerDay = std::max(0, g_trPerDay);
-    ImGui::SetNextItemWidth(FitW(120)); ImGui::SliderInt(T("Доля часа пик, %"), &g_trPeakPct, 5, 40);
-    ImGui::SetNextItemWidth(FitW(120)); ImGui::InputInt(T("Год"), &g_trYear, 1, 10); FlowSameLine(CheckW(T("только доступные в этом году"))); ImGui::Checkbox(T("только доступные в этом году"), &g_trOnlyNow);
+    ImGui::SetNextItemWidth(FitW(120)); ImGui::InputInt(NL(T("Пассажиров в день в одну сторону")), &g_trPerDay, 100, 1000); g_trPerDay = std::max(0, g_trPerDay);
+    ImGui::SetNextItemWidth(FitW(120)); ImGui::SliderInt(NL(T("Доля часа пик, %")), &g_trPeakPct, 5, 40);
+    ImGui::SetNextItemWidth(FitW(120)); ImGui::InputInt(NL(T("Год")), &g_trYear, 1, 10); FlowSameLine(CheckW(T("только доступные в этом году"))); ImGui::Checkbox(T("только доступные в этом году"), &g_trOnlyNow);
     {   const char* curs[3] = { T("любая валюта"), T("за рубли"), T("за доллары") };
-        ImGui::SetNextItemWidth(FitW(150)); ImGui::Combo(T("валюта"), &g_trCur, curs, 3);
+        ImGui::SetNextItemWidth(FitW(150)); ImGui::Combo(NL(T("валюта")), &g_trCur, curs, 3);
         FlowSameLine();
         static std::vector<std::string> countries;
         if (countries.empty()) { for (auto& v : g_trVeh) if (!v.country.empty() && std::find(countries.begin(), countries.end(), v.country) == countries.end()) countries.push_back(v.country); std::sort(countries.begin(), countries.end()); }
         ImGui::SetNextItemWidth(FitW(170));
-        if (ImGui::BeginCombo(T("страна"), g_trCountry.empty() ? T("все страны") : g_trCountry.c_str())) {
+        if (ImGui::BeginCombo(NL(T("страна")), g_trCountry.empty() ? T("все страны") : g_trCountry.c_str())) {
             if (ImGui::Selectable(T("все страны"), g_trCountry.empty())) g_trCountry.clear();
             for (auto& c : countries) if (ImGui::Selectable(c.c_str(), c == g_trCountry)) g_trCountry = c;
             ImGui::EndCombo();
         }
     }
     {   const char* sorts[5] = { T("по пригодности"), T("по цене всего маршрута"), T("по скорости"), T("по вместимости"), T("по эффективности") };
-        ImGui::SetNextItemWidth(FitW(220)); ImGui::Combo(T("сортировка"), &g_trSort, sorts, 5);
+        ImGui::SetNextItemWidth(FitW(220)); ImGui::Combo(NL(T("сортировка")), &g_trSort, sorts, 5);
         ImGui::SetItemTooltip("%s", T("Эффективность — сколько мест в час даёт весь парк машин на каждую 1000 цены покупки (считает мод)."));
     }
     auto res = TrCompute();
@@ -759,7 +759,12 @@ static void InfMakeRoute() {
             pc.curve = curveTo[i] && i0 + 1 == i;
             if (pc.bridge) pc.ha = pc.hb = 0;
             if (pc.tunnel) pc.ha = pc.hb = kInfPortal;
-            if (!pc.bridge && !pc.tunnel) { pc.ha = std::clamp(pc.ha, -6.0f, 12.0f); pc.hb = std::clamp(pc.hb, -6.0f, 12.0f); }
+            if (!pc.bridge && !pc.tunnel) {
+                // the parallel line lies on its own ground: small cuts / fills copied from the main line's profile made
+                // its arc pieces refused (in-game 2026-11-29: 4 of 4 arcs with -0.6..-1.4 m); only real embankments
+                // and cuttings (over 2 m) are kept
+                pc.ha = fabsf(pc.ha) < 2 ? 0.0f : std::clamp(pc.ha, -6.0f, 12.0f); pc.hb = fabsf(pc.hb) < 2 ? 0.0f : std::clamp(pc.hb, -6.0f, 12.0f);
+            }
             for (int s = 1; s < 8; ++s) if (eng::Occupied(pc.a.x + (pc.b.x - pc.a.x) * s / 8, pc.a.z + (pc.b.z - pc.a.z) * s / 8) == 1) { ++blocked; break; }
             g_infRoute2.push_back(pc);
         }
@@ -797,10 +802,39 @@ static void InfBuild() {
         j.curve = rail ? jobs.size() > nSt : p.curve;        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
         jobs.push_back(j);
     }
-    for (size_t q = 0; q < g_infRoute2.size(); ++q) {        // the parallel line, after the main one
-        // "opposite direction": the line is drawn from its far end (one-way roads / tracks run the other way)
-        InfPiece p = g_infRoute2[g_infOpposite ? g_infRoute2.size() - 1 - q : q]; const bool rail = g_infNet == 1;
-        if (g_infOpposite) { std::swap(p.a, p.b); std::swap(p.ha, p.hb); }
+    // "opposite direction": the line is drawn from its far end - only where direction matters (one-lane one-way road,
+    // rail); the game refused every arc piece drawn backwards (in-game 2026-11-29: 5 of 5), so those arcs become
+    // three straight chords
+    const bool oneWay = g_infNet == 1 || kInfRoads[g_infKind].type == 8;
+    const bool rev = g_infOpposite && oneWay;
+    std::vector<InfPiece> par;
+    for (size_t q = 0; q < g_infRoute2.size(); ++q) {
+        InfPiece p = g_infRoute2[rev ? g_infRoute2.size() - 1 - q : q];
+        if (rev) { std::swap(p.a, p.b); std::swap(p.ha, p.hb); }
+        if (rev && p.curve && g_infNet == 0) {
+            // the arc between a and b, tangent to the previous piece: approximated by its chord split in three, bowed
+            // out by the arc's sagitta (the middle of the arc lies off the chord)
+            V3 m{ (p.a.x + p.b.x) / 2, 0, (p.a.z + p.b.z) / 2 };
+            const InfPiece& prev = par.empty() ? p : par.back();
+            float tx = prev.b.x - prev.a.x, tz = prev.b.z - prev.a.z, tl = hypotf(tx, tz);
+            float cx = p.b.x - p.a.x, cz = p.b.z - p.a.z, cl = hypotf(cx, cz);
+            V3 q1 = p.a, q2 = p.b;
+            if (tl > 0.1f && cl > 0.1f) {
+                float sinA = (tx * cz - tz * cx) / (tl * cl), sag = cl / 2 * tanf(asinf(std::clamp(sinA, -0.99f, 0.99f)) / 2);
+                float nx = -cz / cl, nz = cx / cl;
+                q1 = { p.a.x + cx / 3 - nx * sag * 0.9f, 0, p.a.z + cz / 3 - nz * sag * 0.9f };
+                q2 = { p.a.x + cx * 2 / 3 - nx * sag * 0.9f, 0, p.a.z + cz * 2 / 3 - nz * sag * 0.9f };
+            }
+            q1.y = eng::TerrainHeight(q1.x, q1.z); q2.y = eng::TerrainHeight(q2.x, q2.z); (void)m;
+            InfPiece a1 = p, a2 = p, a3 = p; a1.b = q1; a2.a = q1; a2.b = q2; a3.a = q2;
+            a1.curve = a2.curve = a3.curve = false; a1.hb = a2.ha = a2.hb = a3.ha = (p.ha + p.hb) / 2;
+            if (cl >= 30) { par.push_back(a1); par.push_back(a2); par.push_back(a3); continue; }
+            p.curve = false;
+        }
+        par.push_back(p);
+    }
+    for (size_t q = 0; q < par.size(); ++q) {               // the parallel line, after the main one
+        InfPiece p = par[q]; const bool rail = g_infNet == 1;
         const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
                          : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
@@ -866,7 +900,7 @@ void InfPanel() {
     };
     {   const char* nets[2] = { T("дорога"), T("железная дорога") };
         if (void* ic = EdIcon(g_infNet ? "infrastructure_rails.png" : "infrastructure_roads.png")) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
-        ImGui::SetNextItemWidth(FitW(230)); if (ImGui::Combo(T("сеть"), &g_infNet, nets, 2)) g_infRoute.clear(); }
+        ImGui::SetNextItemWidth(FitW(230)); if (ImGui::Combo(NL(T("сеть")), &g_infNet, nets, 2)) g_infRoute.clear(); }
     #define INF_N(a) (int)(sizeof(a) / sizeof(a[0]))
     if (g_infNet == 0) kindCombo(T("вид"), g_infKind, kInfRoads, INF_N(kInfRoads));
     else kindCombo(T("вид"), g_infRailKind, kInfRails, INF_N(kInfRails));
@@ -882,7 +916,7 @@ void InfPanel() {
             const auto& types = InfStationTypes(); const auto& all = catalog::All();
             if (g_infStationType >= 0) if (void* ic = Icon(all[g_infStationType].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
             ImGui::SetNextItemWidth(FitW(260));
-            if (ImGui::BeginCombo(T("станция"), g_infStationType >= 0 ? all[g_infStationType].name.c_str() : "-")) {
+            if (ImGui::BeginCombo(NL(T("станция")), g_infStationType >= 0 ? all[g_infStationType].name.c_str() : "-")) {
                 for (int t : types) {
                     ImGui::PushID(t);
                     if (void* ic = Icon(all[t].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); FlowSameLine(); }
@@ -900,12 +934,12 @@ void InfPanel() {
     if (g_infParallel) ImGui::SetItemTooltip("%s", T("Параллельная линия строится от дальнего конца: для односторонних дорог и путей движение по ней идёт навстречу основной."));
     if (g_infParallel) {
         ImGui::Indent(); ImGui::SetNextItemWidth(std::min(140.0f, ImGui::GetContentRegionAvail().x * 0.45f));
-        if (ImGui::InputFloat(T("расстояние между осями, м"), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 18.0f, 200.0f); g_infRoute.clear(); SettingsSave(); }
+        if (ImGui::InputFloat(NL(T("расстояние между осями, м")), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 22.0f, 200.0f); g_infRoute.clear(); SettingsSave(); }
         ImGui::Unindent();
     }
     ImGui::SetItemTooltip("%s", T("Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка)."));
     ImGui::SetNextItemWidth(FitW(220));
-    if (ImGui::BeginCombo(T("режим"), T(kInfModes[g_infMode].name))) {
+    if (ImGui::BeginCombo(NL(T("режим")), T(kInfModes[g_infMode].name))) {
         for (int k = 0; k < 4; ++k) { if (ImGui::Selectable(T(kInfModes[k].name), k == g_infMode)) { g_infMode = k; g_infRoute.clear(); } ImGui::SetItemTooltip("%s", T(kInfModes[k].tip)); }
         ImGui::EndCombo();
     }
@@ -960,7 +994,7 @@ static void ToolButton(const char* id, ImVec2 pos, bool& open, const char* tip, 
         for (int k = 0; k < 8; ++k) { float a = k * 0.785f; dl->AddLine(ImVec2(c.x + cosf(a) * 10, c.y + sinf(a) * 10), ImVec2(c.x + cosf(a) * 19, c.y + sinf(a) * 19), brown, 6.0f); }
         dl->AddCircleFilled(c, 14, brown); dl->AddCircleFilled(c, 6, IM_COL32(233, 222, 196, 255));
     }
-    ButtonGameIcon(dl, p, sz, pict == 0 ? "infrastructure_roads.png" : pict == 1 ? "tool_busstop.png" : "system_map_settings.png", open, IM_COL32(146, 45, 38, 255));
+    ButtonGameIcon(dl, p, sz, pict == 0 ? "infrastructure_roads.png" : pict == 1 ? "tool_busstop.png" : pict == 3 ? "icon_graph.png" : "system_map_settings.png", open, IM_COL32(146, 45, 38, 255));
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);

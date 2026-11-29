@@ -616,7 +616,10 @@ void GenPark() {
             }
         }
     }
-    if (g_parkTextOn) { std::vector<std::pair<V2, int>> dots; ParkPlantText(p, dots); p.trees.insert(p.trees.end(), dots.begin(), dots.end()); }
+    if (g_parkTextMode) {                    // the inscription tab: only the letters, no paths, decorations or trees
+        p.paths.clear(); p.items.clear(); p.links.clear(); p.trees.clear();
+        std::vector<std::pair<V2, int>> dots; ParkPlantText(p, dots); p.trees.insert(p.trees.end(), dots.begin(), dots.end());
+    }
     char b[200];
     snprintf(b, sizeof(b), T("%.2f га свободно (обрезано %.2f га), дорожек %d, украшений %d, выходов к дорогам %d"),
              p.cells * kPC * kPC / 10000.0f, p.cutCells * kPC * kPC / 10000.0f, (int)p.paths.size(), (int)p.items.size(), linked);
@@ -776,7 +779,7 @@ void ParkTick() {
                     int mode = 0, used = 0; sscanf(line, "%d %n", &mode, &used);
                     g_parkTreeMode = std::clamp(mode, 0, 4);
                     char* txt = line + used; txt[strcspn(txt, "\r\n")] = 0;
-                    strncpy(g_parkText, txt, sizeof(g_parkText) - 1); g_parkTextOn = g_parkText[0] != 0;
+                    strncpy(g_parkText, txt, sizeof(g_parkText) - 1); g_parkTextOn = g_parkText[0] != 0; g_parkTextMode = g_parkTextOn;
                     Log("park test: planting mode %d, text '%s'", g_parkTreeMode, g_parkText);
                 }
             }
@@ -827,8 +830,17 @@ void ParkPanel() {
     dl->AddLine(ImVec2(c.x - 6, c.y - 6), ImVec2(c.x + 6, c.y + 6), IM_COL32(255, 240, 220, 230), 2.5f);
     dl->AddLine(ImVec2(c.x - 6, c.y + 6), ImVec2(c.x + 6, c.y - 6), IM_COL32(255, 240, 220, 230), 2.5f);
     ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x, hh + 8));
+    // the content scrolls in its own region under the drawn header (it slid over the header and the close cross)
+    ImGui::BeginChild("##pbody", ImVec2(0, 0)); WrapText();
+    bool textTab = false;
+    if (ImGui::BeginTabBar("##ptabs")) {
+        if (ImGui::BeginTabItem(T("Парк"))) ImGui::EndTabItem();
+        if (ImGui::BeginTabItem(T("Надпись из растений"))) { textTab = true; ImGui::EndTabItem(); }
+        ImGui::EndTabBar();
+    }
+    if (textTab != g_parkTextMode) { g_parkTextMode = textTab; if (g_park.ok) g_parkDirty = true; }
 
-    ImGui::TextWrapped("%s", T("Отметьте зону парка. Если она задевает рамку района, здания или дороги — зона обрезается по свободной земле, дорожки выводятся к ближайшим улицам и тротуарам."));
+    ImGui::TextWrapped("%s", textTab ? T("Отметьте зону — в ней будет высажен текст из деревьев или кустов, без дорожек и украшений.") : T("Отметьте зону парка. Если она задевает рамку района, здания или дороги — зона обрезается по свободной земле, дорожки выводятся к ближайшим улицам и тротуарам."));
     ImGui::BeginDisabled(!eng::Ready());
     const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
     for (int t = 0; t < 3; ++t) {
@@ -839,17 +851,19 @@ void ParkPanel() {
         if (active) ImGui::PopStyleColor();
     }
     if (g_drawTool == 2 && g_pickPark) {
-        ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(T("радиус кисти, м"), &g_brushR, 10, 150, "%.0f");
+        ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(NL(T("радиус кисти, м")), &g_brushR, 10, 150, "%.0f");
         if (g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     }
     ImGui::EndDisabled();
     bool re = false;
     re |= ImGui::Checkbox(T("обрезать по рамке района"), &g_parkClip);
+    if (textTab) re |= ParkTextUI();
+    else {
     // each set shown with the game's picture of its main object (tool_<id>.png)
     static const char* kSetIcon[] = { "fountain2", "tree_beech", "fountain3", "monument_statue_big", "tree_poplar", "monument_star", "playground_football", "co_ferris_wheel", "tree_pine" };
     if (void* ic = Icon(kSetIcon[g_parkStyle % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
     ImGui::SetNextItemWidth(FitW(220));
-    if (ImGui::BeginCombo(T("набор"), T(kParkStyles[g_parkStyle].name))) {
+    if (ImGui::BeginCombo(NL(T("набор")), T(kParkStyles[g_parkStyle].name))) {
         for (int k = 0; k < kParkStyleN; ++k) {
             ImGui::PushID(k);
             if (void* ic = Icon(kSetIcon[k % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); FlowSameLine(); }
@@ -860,25 +874,27 @@ void ParkPanel() {
         ImGui::EndCombo();
     }
     ImGui::TextWrapped("%s", T(kParkStyles[g_parkStyle].tip));
-    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(T("шаг дорожек, м"), &g_parkStep, 16, 90, "%.0f");
-    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(T("плотность: деревья, площадки"), &g_parkDensity, 0, 100, "%d %%");
-    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(T("декор: памятники, статуи, фонтаны"), &g_parkDecor, 0, 100, "%d %%");
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("шаг дорожек, м")), &g_parkStep, 16, 90, "%.0f");
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("плотность: деревья, площадки")), &g_parkDensity, 0, 100, "%d %%");
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("декор: памятники, статуи, фонтаны")), &g_parkDecor, 0, 100, "%d %%");
     ImGui::TextUnformatted(T("сид")); FlowSameLine();
     re |= SeedRow("park", g_parkSeedText, sizeof(g_parkSeedText), ParkSeedCompose, ParkSeedParse, g_parkSeed);
     const char* kinds[] = { T("тропа"), T("гравий"), T("асфальт") };
-    ImGui::SetNextItemWidth(FitW(200)); ImGui::Combo(T("покрытие дорожек"), &g_parkPathKind, kinds, 3);
+    ImGui::SetNextItemWidth(FitW(200)); ImGui::Combo(NL(T("покрытие дорожек")), &g_parkPathKind, kinds, 3);
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
     re |= ParkPlantsUI();
+    }
     if (g_park.ok) { FlowSameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }
     if (re && g_park.ok && !ImGui::IsMouseDown(0)) GenPark();
     else if (re && g_park.ok) g_parkDirty = true;
     if (g_parkDirty && g_park.ok && !ImGui::IsMouseDown(0)) { g_parkDirty = false; GenPark(); }
     if (!g_parkNote.empty()) ImGui::TextWrapped("%s", g_parkNote.c_str());
-    ImGui::BeginDisabled(!g_park.ok || g_park.paths.empty() || eng::InstantBusy() || !eng::InstantSupported());
+    ImGui::BeginDisabled(!g_park.ok || (g_park.paths.empty() && g_park.trees.empty()) || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Построить парк"), ImVec2(220, 0))) ParkBuild();
     ImGui::EndDisabled();
     FlowSameLine(BtnW(T("Сбросить"), false));
     if (ImGui::Button(T("Сбросить"), ImVec2(120, 0))) { g_park = Park(); g_parkNote.clear(); }
+    ImGui::EndChild();
     ImGui::End();
 }
 

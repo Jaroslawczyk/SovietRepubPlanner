@@ -1464,8 +1464,8 @@ void IndZoneUi() {
     if (g_drawTool == 2 && g_pickInd && g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     ImGui::EndDisabled();
     bool re = false;
-    ImGui::SetNextItemWidth(FitW(160)); re |= ImGui::SliderFloat(T("отступ от улицы, м"), &g_indSetback, 6, 20, "%.0f");
-    FlowSameLine(); ImGui::SetNextItemWidth(FitW(160)); re |= ImGui::SliderFloat(T("зазор между зданиями, м"), &g_indGap, 3, 20, "%.0f");
+    ImGui::SetNextItemWidth(FitW(160)); re |= ImGui::SliderFloat(NL(T("отступ от улицы, м")), &g_indSetback, 6, 20, "%.0f");
+    FlowSameLine(); ImGui::SetNextItemWidth(FitW(160)); re |= ImGui::SliderFloat(NL(T("зазор между зданиями, м")), &g_indGap, 3, 20, "%.0f");
     re |= ImGui::Checkbox(T("узлы сетей в зоне (подстанция, вода, канализация, тепло)"), &g_indNodes);
     re |= ImGui::Checkbox(T("конвейеры между заводами цепочки"), &g_indConv);
     re |= ImGui::Checkbox(T("остановки и пешеходные дорожки (тип остановки и пешая доступность — из настроек района)"), &g_indStops);
