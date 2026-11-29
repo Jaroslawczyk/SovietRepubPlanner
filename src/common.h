@@ -169,7 +169,9 @@ struct ServiceRule {
     int   minCount = 1;     // at least this many (sport "mixed": two pitches)
 };
 struct PlanInput {
-    int extraNorm[3] = { 0, 0, 0 };   // shops / kindergartens / schools added on top of the demand (houses past the walking norm)
+    std::vector<std::pair<V2, int>> forceSvc;       // service type put in place of the house slot of a street row nearest the point
+    int extraNorm[3] = { 0, 0, 0 };
+    float extraNeed[3] = { 0, 0, 0 };   // places each of those extra ones should hold (sizes the building, not always the smallest)   // shops / kindergartens / schools added on top of the demand (houses past the walking norm)
     int ringCorners = 0;             // ring road corners: 0 arcs, 1 crossings with 12 m stubs              // shops added on top of the demand (houses past the walking norm)
     std::vector<V2> poly;                           // district outline
     int   population = 1000;
@@ -230,6 +232,7 @@ struct Placed {
     bool stop = false;                              // a stop the street runs through
     bool mirror = false;                            // the game's mirror flag (model z negated before turning)
     float tilt = 0;                                 // extra turn beyond the quarter turns, radians (housing variety)
+    float normD[3] = { -1, -1, -1 };                // house: walk to the nearest shop / kindergarten / school (-1 none)
 };
 // A model point (or direction) of a placed building in plan axes, relative to its origin: mirror, quarter turns, tilt.
 inline V2 PlacedTurn(const Placed& b, float x, float z) {
