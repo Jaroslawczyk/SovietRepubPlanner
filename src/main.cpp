@@ -38,6 +38,41 @@ void Log(const char* fmt, ...) {
 }
 
 // ---------- dinput8 proxy ----------
+// The game takes the keyboard in DirectInput exclusive mode: Windows then gets neither the Win key nor Alt+Tab (user,
+// 2026-11-29: "cannot switch to another window"). The keyboard device is asked for non-exclusive mode instead (still
+// foreground only); the game reads the same key states. IDirectInput8::CreateDevice is slot 3,
+// IDirectInputDevice8::SetCooperativeLevel slot 13; the vtables are shared by all objects of a class.
+static const GUID kSysKeyboard = { 0x6F1D2B61, 0xD5A0, 0x11CF, { 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+typedef HRESULT(STDMETHODCALLTYPE* DICreateDevice_t)(void*, REFGUID, void**, void*);
+typedef HRESULT(STDMETHODCALLTYPE* DISetCoop_t)(void*, HWND, DWORD);
+static DICreateDevice_t o_CreateDevice = nullptr;
+static DISetCoop_t o_SetCoop = nullptr;
+static void* volatile g_diKeyboard = nullptr;
+static void PatchSlot(void* obj, int slot, void* fn, void** orig) {
+    void** vt = *(void***)obj;
+    if (vt[slot] == fn) return;
+    DWORD old;
+    if (!VirtualProtect(&vt[slot], sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) return;
+    if (!*orig) *orig = vt[slot];
+    vt[slot] = fn;
+    VirtualProtect(&vt[slot], sizeof(void*), old, &old);
+}
+static HRESULT STDMETHODCALLTYPE h_SetCoop(void* dev, HWND w, DWORD flags) {
+    DWORD f = flags;
+    if (dev == g_diKeyboard && (flags & 0x1)) f = (flags & ~(0x1u | 0x10u)) | 0x2;   // EXCLUSIVE, NOWINKEY -> NONEXCLUSIVE
+    Log("dinput: SetCooperativeLevel %s flags 0x%lx -> 0x%lx", dev == g_diKeyboard ? "keyboard" : "device", flags, f);
+    return o_SetCoop(dev, w, f);
+}
+static HRESULT STDMETHODCALLTYPE h_CreateDevice(void* di, REFGUID g, void** dev, void* outer) {
+    HRESULT hr = o_CreateDevice(di, g, dev, outer);
+    if (SUCCEEDED(hr) && dev && *dev) {
+        if (IsEqualGUID(g, kSysKeyboard)) g_diKeyboard = *dev;
+        PatchSlot(*dev, 13, (void*)h_SetCoop, (void**)&o_SetCoop);
+    }
+    return hr;
+}
+static void HookDirectInput(void* di) { PatchSlot(di, 3, (void*)h_CreateDevice, (void**)&o_CreateDevice); }
+
 typedef HRESULT(WINAPI* DI8Create_t)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
 extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE inst, DWORD ver, REFIID riid, LPVOID* out, LPUNKNOWN outer) {
     static DI8Create_t real = nullptr;
@@ -46,7 +81,9 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE inst, DWORD ver, REFIID r
         HMODULE h = LoadLibraryW((std::wstring(path) + L"\\dinput8.dll").c_str());
         if (h) real = (DI8Create_t)GetProcAddress(h, "DirectInput8Create");
     }
-    return real ? real(inst, ver, riid, out, outer) : E_FAIL;
+    HRESULT hr = real ? real(inst, ver, riid, out, outer) : E_FAIL;
+    if (SUCCEEDED(hr) && out && *out) HookDirectInput(*out);
+    return hr;
 }
 
 // ---------- overlay ----------
@@ -122,6 +159,9 @@ static LRESULT CALLBACK GetMsgProc(int code, WPARAM wp, LPARAM lp) {
         ImGuiIO& io = ImGui::GetIO();
         bool keyMsg = msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP;
         if (keyMsg && g_kbPoll) m->message = WM_NULL;          // typed through PollKeyboard; no double letters
+        else if (m->hwnd == g_hwnd && (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP || msg == WM_SYSCHAR)) {
+            m->message = WM_NULL;   // the game reads keys through DirectInput; Alt alone would open the window menu and stop the game
+        }
         else if (m->hwnd == g_hwnd) {
             bool anyMouse = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
             bool wheel = msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL;
@@ -152,6 +192,27 @@ static ImGuiKey DikToKey(int d) {
     case 0x2C: return ImGuiKey_Z; case 0x15: return ImGuiKey_Y;
     }
     return ImGuiKey_None;
+}
+// Win key / Alt+Tab (user, 2026-11-29: "cannot switch to another window"): each press is logged with what the
+// window and the mod were doing, and whether the game kept the foreground a second later.
+static void SysKeyDiag() {
+    static bool winPrev = false, tabPrev = false; static DWORD checkAt = 0; static const char* what = "";
+    const unsigned char* k = eng::KeyStates();
+    bool win = (GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000 || (k && (k[0xDB] || k[0xDC]));
+    bool tab = ((GetAsyncKeyState(VK_MENU) & 0x8000) && (GetAsyncKeyState(VK_TAB) & 0x8000)) || (k && k[0x38] && k[0x0F]);
+    if ((win && !winPrev) || (tab && !tabPrev)) {
+        what = win ? "Win" : "Alt+Tab";
+        RECT clip{}; GetClipCursor(&clip);
+        Log("syskey: %s pressed, game in front %d, mod text field %d, mouse over mod %d, cursor clip %ld,%ld-%ld,%ld",
+            what, GetForegroundWindow() == g_hwnd, (int)g_kbPoll, (int)ImGui::GetIO().WantCaptureMouse, clip.left, clip.top, clip.right, clip.bottom);
+        checkAt = GetTickCount() + 1000;
+    }
+    if (checkAt && GetTickCount() > checkAt) {
+        checkAt = 0;
+        wchar_t cls[64] = {}; GetClassNameW(GetForegroundWindow(), cls, 64);
+        Log("syskey: 1 s after %s the game is %s (foreground class %ls)", what, GetForegroundWindow() == g_hwnd ? "STILL IN FRONT" : "left", cls);
+    }
+    winPrev = win; tabPrev = tab;
 }
 static void PollKeyboard(ImGuiIO& io, bool foreground) {
     static bool prev[256] = {}; static DWORD downAt[256] = {}, lastRep[256] = {};
@@ -288,6 +349,7 @@ static void FrameImpl(IDXGISwapChain* sc) {
     }
     {   float w = eng::TakeWheel(); if (w != 0) ImGui::GetIO().AddMouseWheelEvent(0, w); ++eng::g_frame; }
     DIAG_GUARD("kb.poll", PollKeyboard(ImGui::GetIO(), GetForegroundWindow() == g_hwnd && !eng::g_gameGuiHidden));
+    DIAG_GUARD("kb.sys", SysKeyDiag());
     ImGui::NewFrame();
     DIAG_GUARD("eng.BeginFrame", eng::BeginFrame());
     {   // a fault inside the panel must not leave ImGui with open windows: restore its stacks and go on
