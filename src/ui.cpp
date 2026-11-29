@@ -2550,7 +2550,12 @@ void InstantUi() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(T("Узлы: водораспределитель, канализационная станция, тепловой пункт, подстанция;\nпо отдельности и с радиусами — во вкладке «Сети». Уже стоящие узлы рядом учитываются."));
     }
     char t[160]; snprintf(t, sizeof(t), T("Построить всё сразу — %d зданий, улицы, подъезды, дорожки"), (int)g_plan.buildings.size());
-    if (g_planBusy) ImGui::TextColored(ImVec4(0.65f, 0.35f, 0.05f, 1), T("Считаю план… %.0f с (игра не замирает)"), (GetTickCount() - g_planT0) / 1000.0f);
+    if (g_planBusy) {       // countdown (user, 2026-11-29: "add a countdown - not clear whether it is doing anything"); the planner stops its rounds by ~1 min
+        float el = (GetTickCount() - g_planT0) / 1000.0f, left = 60.0f - el;
+        if (left > 0) ImGui::TextColored(ImVec4(0.65f, 0.35f, 0.05f, 1), T("Считаю план… осталось ~%.0f с (прошло %.0f с, игра не замирает)"), left, el);
+        else ImGui::TextColored(ImVec4(0.65f, 0.35f, 0.05f, 1), T("Считаю план… заканчиваю (прошло %.0f с)"), el);
+        ImGui::ProgressBar(std::min(1.0f, el / 60.0f), ImVec2(-1, 0), "");
+    }
     ImGui::BeginDisabled(g_planBusy || (g_plan.buildings.empty() && g_plan.paths.empty()));
     if (ImGui::Button(t, ImVec2(-FLT_MIN, 0))) InstantStart();
     ImGui::EndDisabled();
