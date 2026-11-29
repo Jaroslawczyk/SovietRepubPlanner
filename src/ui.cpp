@@ -5,6 +5,10 @@
 #include <queue>
 #include "common.h"
 #include "imgui.h"
+// Cards follow the panel width (user, 2026-11-29: buttons and text must wrap when the card is narrowed): the next item
+// goes to a new line when less than nextW is left on this one, and fixed widths shrink to what the line has.
+static inline void FlowSameLine(float nextW = 140.0f) { ImGui::SameLine(); if (ImGui::GetContentRegionAvail().x < nextW) ImGui::NewLine(); }
+static inline float FitW(float w) { return std::min(w, std::max(60.0f, ImGui::GetContentRegionAvail().x - 90.0f)); }
 #include <cfloat>
 #include <cmath>
 #include <algorithm>
@@ -41,6 +45,11 @@ const int kStopCount = 8;
 bool  g_crossRoad = false;          // a second street across the first one
 int   g_roadKind = 2;               // street surface for instant building: 0 gravel, 1 asphalt
 int   g_pathKind = 1;               // footpath: 0 dirt trail, 1 gravel, 2 asphalt
+// infrastructure tool choices kept in DistrictPlanner.settings.txt (see SettingsSave)
+bool  g_infParallel = false;        // a second road / track beside the route
+float g_infParallelDist = 22.0f;    // axis to axis, m
+bool  g_infSmooth = true;           // corners of the route rounded
+void SettingsSave(); void SettingsLoad();
 std::vector<ServiceRule> g_services = {     // labels are translated with T() where shown
     { "SHOP",          "Магазин",                true,  2000, -1, nullptr, 0.25f, "shop_prior,shop_beta,shop_lipa,shop_mier" },   // full assortment only
     { "PUB",           "Пивная",                 true,  3000, -1, "pub", 0.10f, "pub" },
@@ -50,6 +59,7 @@ std::vector<ServiceRule> g_services = {     // labels are translated with T() wh
     { "KINO",          "Кинотеатр / культура",   true,  5000, -1, "kino", 0.10f, "kino,kino_druzba" },
     { "SPORT",         "Спорт: футбольное поле", true,  3000, -1, "playground_football" },
     { "SPORT",         "Спорт: теннис",          false, 2500, -1, "playground_tenis" },   // off: the user asked for no tennis courts (2026-11-29)
+    { "SPORT",         "Спорт: крытый зал",      false, 5000, -1, "DLC3_sports_hall" },   // indoor, works in winter (DLC3)
     { "ATTRACTION",    "Бассейн / пляж",         false, 8000, -1, "co_swimmingpool" },
     { "MONUMENT",      "Памятник",               true,  4000, -1, "monument_statue_small" },
     { "MONUMENT",      "Фонтан",                 true,  3000, -1, "fountain1" },
@@ -115,14 +125,14 @@ bool SeedRow(const char* id, char* buf, int n, void (*compose)(), bool (*parse)(
     ImGuiID me = ImGui::GetID("##seed");
     if (editing != me) compose();
     bool ch = false;
-    ImGui::SetNextItemWidth(150);
+    ImGui::SetNextItemWidth(FitW(150));
     if (ImGui::InputText("##seed", buf, (size_t)n, ImGuiInputTextFlags_EnterReturnsTrue)) ch = parse(buf);
     if (ImGui::IsItemActive()) editing = me; else if (editing == me) editing = 0;
     ImGui::SetItemTooltip("%s", T("Сид: та же строка на том же участке даёт тот же результат. Впишите и нажмите Enter."));
-    ImGui::SameLine(); if (ImGui::SmallButton(T("Копировать"))) ImGui::SetClipboardText(buf);
-    ImGui::SameLine();
+    FlowSameLine(); if (ImGui::SmallButton(T("Копировать"))) ImGui::SetClipboardText(buf);
+    FlowSameLine();
     if (ImGui::SmallButton(T("Вставить"))) { const char* c = ImGui::GetClipboardText(); if (c && parse(c)) ch = true; }
-    ImGui::SameLine();
+    FlowSameLine();
     if (ImGui::SmallButton(T("Другой вариант"))) { num = (num * 1103515245u + 12345u + GetTickCount()) % 99991u + 1; ch = true; }
     ImGui::PopID();
     if (ch) compose();
@@ -299,6 +309,48 @@ void InitDefaults() {
         if (s.typeIndex < 0) s.enabled = false;
     }
     g_inited = true;
+    SettingsLoad();
+}
+
+// Sports grounds (user, 2026-11-29): open (football pitch), indoor (sports hall / swimming pool - they work in winter)
+// or mixed. Tennis stays off unless ticked by hand in "Services".
+int g_sportMode = 0;                // 0 open, 1 indoor, 2 mixed
+void ApplySportMode() {
+    for (auto& s : g_services) {
+        if (!s.prefer) continue;
+        std::string p = s.prefer;
+        if (p == "playground_football") s.enabled = g_sportMode != 1 && s.typeIndex >= 0;
+        else if (p == "DLC3_sports_hall" || p == "co_swimmingpool") s.enabled = g_sportMode != 0 && s.typeIndex >= 0;
+    }
+    g_dirty = true;
+}
+bool SportModeCombo() {
+    const char* modes[3] = { T("открытые площадки"), T("крытые (работают зимой)"), T("вперемешку") };
+    ImGui::SetNextItemWidth(std::min(260.0f, ImGui::GetContentRegionAvail().x * 0.6f));
+    if (!ImGui::Combo(T("спорт"), &g_sportMode, modes, 3)) return false;
+    ApplySportMode(); SettingsSave(); return true;
+}
+
+// Player choices kept between game sessions: DistrictPlanner.settings.txt, "key value" lines.
+void SettingsSave() {
+    FILE* f = _wfopen((GameDir() + L"DistrictPlanner.settings.txt").c_str(), L"w");
+    if (!f) return;
+    fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth);
+    fclose(f);
+}
+void SettingsLoad() {
+    FILE* f = _wfopen((GameDir() + L"DistrictPlanner.settings.txt").c_str(), L"r");
+    if (!f) return;
+    char k[64]; float v;
+    while (fscanf(f, "%63s %f", k, &v) == 2) {
+        std::string key = k;
+        if (key == "sportMode") g_sportMode = std::clamp((int)v, 0, 2);
+        else if (key == "infParallel") g_infParallel = v != 0;
+        else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 18.0f, 200.0f);
+        else if (key == "infSmooth") g_infSmooth = v != 0;
+    }
+    fclose(f);
+    ApplySportMode();
 }
 
 // Steep ground inside the outline: orange above 12 %, red above 25 %.
@@ -354,10 +406,21 @@ void AutoHouses(const Area& a, PlanInput& in) {
     in.houseTypes.push_back(pick); in.houseWeights.push_back(2);
     g_autoNote = all[pick].name;
     auto at = std::find(c.begin(), c.end(), pick);
+    // graded mix (user, 2026-11-29: "not three 200-storey towers - small houses at the edges, houses with courtyards
+    // nearer the centre and along the main street"): the planner fills the streets from the main street outwards with
+    // the biggest houses first, so a smaller kind ends up at the edges and a bigger kind (1.8-4x, at most 240
+    // residents) in the middle
     if (at != c.begin()) {
-        int smaller = *(at - 1);
-        if (all[smaller].capacity * 2 >= all[pick].capacity) { in.houseTypes.push_back(smaller); in.houseWeights.push_back(1); g_autoNote += " + " + all[smaller].name; }
+        int smaller = -1;
+        for (auto it2 = at; it2 != c.begin();) { --it2; if (all[*it2].capacity * 3 >= all[pick].capacity && all[*it2].capacity < all[pick].capacity) { smaller = *it2; break; } }
+        if (smaller >= 0) { in.houseTypes.push_back(smaller); in.houseWeights.push_back(2); g_autoNote += " + " + all[smaller].name; }
     }
+    int bigger = -1;
+    for (auto it2 = at + 1; it2 != c.end(); ++it2) {
+        int cp = all[*it2].capacity;
+        if (cp >= all[pick].capacity * 1.8f && cp <= all[pick].capacity * 4 && cp <= 240) bigger = *it2;   // the largest in range
+    }
+    if (bigger >= 0) { in.houseTypes.push_back(bigger); in.houseWeights.push_back(1); g_autoNote += " + " + all[bigger].name; }
 }
 
 void BuildRaster(const Area& a, const std::vector<std::vector<V2>>& roads) {
@@ -1026,12 +1089,12 @@ void HouseIconGrid(const std::function<bool(const BuildingType&)>& passes) {
     ImGui::BeginChild("sel", ImVec2(0, 0));
     for (size_t i = 0; i < g_houseSel.size(); ++i) if (g_houseSel[i]) {
         ImGui::PushID((int)i);
-        if (void* t = Icon(all[i].id)) { ImGui::Image((ImTextureID)(intptr_t)t, ImVec2(26, 26)); ImGui::SameLine(); }
-        ImGui::SetNextItemWidth(58);
+        if (void* t = Icon(all[i].id)) { ImGui::Image((ImTextureID)(intptr_t)t, ImVec2(26, 26)); FlowSameLine(); }
+        ImGui::SetNextItemWidth(FitW(58));
         if (ImGui::DragInt("##share", &g_houseShare[i], 1.0f, 0, 100, "%d")) { g_houseShare[i] = std::clamp(g_houseShare[i], 0, 100); g_dirty = true; }
         ImGui::SetItemTooltip(T("Вес этого типа. Потяните мышью или дважды кликните и введите число.\nСправа — получившаяся доля среди домов района."));
-        ImGui::SameLine(); ImGui::Text("%3d %%  %s — %d", shareSum > 0 ? (int)lroundf(100.0f * g_houseShare[i] / shareSum) : 0, all[i].name.c_str(), all[i].capacity);
-        ImGui::SameLine(); if (ImGui::SmallButton("x")) ToggleHouse((int)i, false);
+        FlowSameLine(); ImGui::Text("%3d %%  %s — %d", shareSum > 0 ? (int)lroundf(100.0f * g_houseShare[i] / shareSum) : 0, all[i].name.c_str(), all[i].capacity);
+        FlowSameLine(); if (ImGui::SmallButton("x")) ToggleHouse((int)i, false);
         ImGui::PopID();
     }
     ImGui::EndChild();
@@ -1190,18 +1253,18 @@ void TabIndustry() {
     static std::vector<std::string> prods = IndProducts();
     ImGui::TextWrapped("%s", T("Цепочка производства по данным игры: сколько заводов, рабочих и сырья нужно на заданный выпуск в год. Для каждого звена выберите завод (если их несколько), как везти сырьё и нужен ли склад."));
     if (g_indProduct < 0) for (size_t i = 0; i < prods.size(); ++i) if (prods[i] == "steel") g_indProduct = (int)i;
-    ImGui::SetNextItemWidth(220);
+    ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::BeginCombo(T("продукт"), g_indProduct >= 0 ? prods[g_indProduct].c_str() : "-")) {
         for (size_t i = 0; i < prods.size(); ++i) {
-            if (void* ic = ResIcon(prods[i])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(18, 18)); ImGui::SameLine(); }
+            if (void* ic = ResIcon(prods[i])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(18, 18)); FlowSameLine(); }
             if (ImGui::Selectable(prods[i].c_str(), (int)i == g_indProduct)) g_indProduct = (int)i;
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine(); ImGui::SetNextItemWidth(130);
+    FlowSameLine(); ImGui::SetNextItemWidth(FitW(130));
     ImGui::InputFloat(T("т в год"), &g_indPerYear, 1000, 10000, "%.0f");
     g_indPerYear = std::max(0.0f, g_indPerYear);
-    ImGui::SameLine(); ImGui::SetNextItemWidth(90);
+    FlowSameLine(); ImGui::SetNextItemWidth(FitW(90));
     ImGui::InputInt(T("год"), &g_indYear, 0); g_indYear = std::clamp(g_indYear, 1900, 2100);
     ImGui::SetItemTooltip("%s", T("Год для выбора грузовиков, которые продаются."));
     if (g_indProduct < 0) return;
@@ -1224,9 +1287,9 @@ void TabIndustry() {
             ImGui::PushID((int)k);
             ImGui::TableNextRow(); ImGui::TableNextColumn();
             ImGui::Indent(c.depth * 14.0f);
-            if (void* ic = ResIcon(c.res)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(20, 20)); ImGui::SameLine(); }
+            if (void* ic = ResIcon(c.res)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(20, 20)); FlowSameLine(); }
             if (c.type >= 0) {
-                if (void* tex = Icon(all[c.type].id)) { ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(20, 20)); ImGui::SameLine(); }
+                if (void* tex = Icon(all[c.type].id)) { ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(20, 20)); FlowSameLine(); }
                 auto list = IndProducers(c.res);
                 if (list.size() > 1) {           // another building that makes the same (alternative recipe)
                     ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - 70));
@@ -1280,7 +1343,7 @@ void TabIndustry() {
     if (!trucks.empty()) {
         ImGui::SeparatorText(T("Грузовики"));
         for (auto& t : trucks) {
-            if (void* ic = ResIcon(t.res)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(18, 18)); ImGui::SameLine(); }
+            if (void* ic = ResIcon(t.res)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(18, 18)); FlowSameLine(); }
             if (t.own && !t.found) { ImGui::TextColored(ImVec4(0.65f, 0.1f, 0.1f, 1), T("%s: своё здание не найдено на карте — поставьте его"), t.res.c_str()); continue; }
             ImGui::TextWrapped(T("%s, %.0f т/сут, %.1f км%s: %s"), t.res.c_str(), t.perDay, t.km, t.own ? T(" (своё здание)") : T(" (внутри зоны)"), IndTruckPlan(t.res, t.perDay, t.km).c_str());
         }
@@ -1293,12 +1356,13 @@ void TabIndustry() {
 bool g_parks = true;
 void TabParks() {
     ImGui::TextWrapped("%s", T("Парки и благоустройство: памятники, фонтаны, аттракционы и площадки берутся из вкладки «Службы» (строки «Памятник», «Фонтан», «Парк», спорт). Здесь — сколько их на жителей."));
+    SportModeCombo();
     for (auto& s : g_services) {
         std::string c = s.category;
         if (c != "MONUMENT" && c != "ATTRACTION" && c != "SPORT") continue;
         ImGui::PushID((int)(&s - g_services.data()));
         if (ImGui::Checkbox(T(s.label), &s.enabled)) g_dirty = true;
-        ImGui::SameLine(260); ImGui::SetNextItemWidth(120);
+        ImGui::SameLine(260); ImGui::SetNextItemWidth(FitW(120));
         if (ImGui::InputInt(T("на N жит."), &s.perResidents, 500)) { s.perResidents = std::clamp(s.perResidents, 100, 100000); g_dirty = true; }
         ImGui::PopID();
     }
@@ -1320,24 +1384,24 @@ void TabArea() {
     ImGui::BeginDisabled(!eng::Ready());
     {   const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
         for (int t = 0; t < 3; ++t) {
-            if (t) ImGui::SameLine();
+            if (t) FlowSameLine();
             bool active = g_pick && !g_pickPark && !g_pickInd && g_drawTool == t;
             if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.573f, 0.176f, 0.149f, 1));
             if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = false; g_pickInd = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
             if (active) ImGui::PopStyleColor();
         }
         if (g_drawTool == 2) {
-            ImGui::SetNextItemWidth(160); ImGui::SliderFloat(T("радиус кисти, м"), &g_brushR, 10, 150, "%.0f");
-            if (g_pick && !g_brushCells.empty()) { ImGui::SameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
+            ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(T("радиус кисти, м"), &g_brushR, 10, 150, "%.0f");
+            if (g_pick && !g_brushCells.empty()) { FlowSameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
         }
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    FlowSameLine();
     if (g_area.ok) {
         ImGui::Text(T("%.1f га, %d точек"), g_area.sqm / 10000.0f, (int)g_area.pts.size());
-        ImGui::SameLine();
+        FlowSameLine();
         if (ImGui::SmallButton(T("Сбросить"))) { g_area.ok = false; g_dirty = g_areaChanged = true; }
-        ImGui::SameLine();
+        FlowSameLine();
         if (ImGui::SmallButton(T("К плану"))) {      // the view flies to the middle of the area
             V3 c{ 0, 0, 0 }; for (auto& p : g_area.pts) { c.x += p.x / g_area.pts.size(); c.z += p.z / g_area.pts.size(); }
             V3 now;
@@ -1346,10 +1410,10 @@ void TabArea() {
         ImGui::SetItemTooltip(T("Перенести камеру к участку плана."));
     } else ImGui::TextDisabled(T("участок не выбран"));
     ImGui::TextDisabled(T("Кликайте по карте углы района любой формы, замкните кликом по первой точке."));
-    ImGui::SetNextItemWidth(220);
+    ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::Checkbox(T("выровнять сетку по дорогам игры"), &g_alignRoads) && g_area.ok) { BuildFrame(g_area, true); g_dirty = g_areaChanged = true; }
     ImGui::SetItemTooltip(T("Улицы плана идут вдоль дорог, которые уже есть в игре, главная улица ложится на самую длинную из них."));
-    if (g_alignRoads && g_area.ok) { ImGui::SameLine(); if (g_alignedTo) ImGui::TextDisabled(T("по %d отрезкам дорог"), g_alignedTo); else ImGui::TextDisabled(T("дорог игры рядом нет")); }
+    if (g_alignRoads && g_area.ok) { FlowSameLine(); if (g_alignedTo) ImGui::TextDisabled(T("по %d отрезкам дорог"), g_alignedTo); else ImGui::TextDisabled(T("дорог игры рядом нет")); }
     if (ImGui::SliderFloat(T("поворот застройки, °"), &g_angle, -90.0f, 90.0f, "%.0f") && g_area.ok) {
         BuildFrame(g_area, true); g_dirty = g_areaChanged = true;
     }
@@ -1357,17 +1421,17 @@ void TabArea() {
     ImGui::SeparatorText(T("Рельеф"));
     ImGui::Checkbox(T("показывать крутые склоны (оранжевый > 12 %, красный > 25 %)"), &g_showSlope);
     ImGui::Checkbox(T("показывать выравнивание: объёмные здания и жёлтые линии среза / насыпи"), &g_showLevel);
-    ImGui::SetNextItemWidth(220);
+    ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::SliderFloat(T("допустимый перепад под зданием, м"), &g_maxDiff, 0.5f, 12.0f, "%.1f")) g_dirty = true;
 
     ImGui::SeparatorText(T("Население"));
-    ImGui::SetNextItemWidth(220);
+    ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::InputInt(T("жителей"), &g_population, 100, 1000)) { g_population = std::clamp(g_population, 10, 200000); g_dirty = true; }
-    ImGui::SetNextItemWidth(220);
+    ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::SliderInt(T("плотность застройки, %"), &g_density, 0, 100)) g_dirty = true;
     ImGui::SetItemTooltip(T("Сжимает промежутки между зданиями (14 → 3 м) и полосы дорожек между рядами (9 → 5 м).\nНа большой плотности игре может не хватить места под площадки у входов."));
     {   const char* lays[] = { T("авто (по размеру домов)"), T("деревня / пригород: дома вдоль улиц"), T("микрорайоны: кварталы с дворами"), T("параллельные полосы") };
-        ImGui::SetNextItemWidth(320);
+        ImGui::SetNextItemWidth(FitW(320));
         if (ImGui::Combo(T("тип застройки"), &g_layout, lays, IM_ARRAYSIZE(lays))) g_dirty = true;
         ImGui::SetItemTooltip(T("Деревня — улицы через две глубины участка, дома с обеих сторон фасадом к улице, службы раскиданы равномерно.\nМикрорайоны — для многоэтажек: кварталы, дома по краю, во дворах школы и сады."));
     }
@@ -1381,10 +1445,10 @@ void TabArea() {
     ImGui::SetItemTooltip(T("Дома ставятся, пока помещаются, без оглядки на число жителей выше."));
     if (ImGui::Checkbox(T("зеркалить часть домов"), &g_houseMirror)) { HouseSeedCompose(); g_dirty = true; }
     ImGui::SetItemTooltip("%s", T("Примерно каждый второй ряд домов (выбор по сиду) ставится зеркально — вход остаётся к дорожке, улица выглядит разнообразнее."));
-    ImGui::SetNextItemWidth(160);
+    ImGui::SetNextItemWidth(FitW(160));
     if (ImGui::SliderInt(T("доворот домов, °"), &g_houseTilt, 0, 5)) { HouseSeedCompose(); g_dirty = true; }
     ImGui::SetItemTooltip("%s", T("Каждый дом поворачивается на случайный угол до заданного (по сиду), насколько позволяет его участок. 0 — ровные ряды."));
-    ImGui::TextUnformatted(T("сид застройки")); ImGui::SameLine();
+    ImGui::TextUnformatted(T("сид застройки")); FlowSameLine();
     if (SeedRow("house", g_houseSeedText, sizeof(g_houseSeedText), HouseSeedCompose, HouseSeedParse, g_houseSeed)) g_dirty = true;
     ImGui::SetItemTooltip("%s", T("H-0 — обычный порядок. Другой номер перемешивает, какой дом и какая служба где стоит (при нескольких типах домов)."));
 
@@ -1399,31 +1463,31 @@ void TabArea() {
 
 void TabHouses() {
     const auto& all = catalog::All();
-    ImGui::SetNextItemWidth(200);
+    ImGui::SetNextItemWidth(FitW(200));
     ImGui::InputTextWithHint("##filter", T("поиск по названию"), g_filter, sizeof(g_filter));
-    ImGui::SameLine(); ImGui::Checkbox(T("только выбранные"), &g_onlySelected);
+    FlowSameLine(); ImGui::Checkbox(T("только выбранные"), &g_onlySelected);
     // filter: how many residents, which wall material (the material decides what the building site needs)
-    ImGui::SetNextItemWidth(220);
+    ImGui::SetNextItemWidth(FitW(220));
     ImGui::DragIntRange2(T("жителей в доме"), &g_resMin, &g_resMax, 1.0f, 0, 1000, T("от %d"), T("до %d"));
     const char* mats[] = { T("любой материал"), T("кирпич"), T("панели"), T("дерево") };
     static const char* matKeys[] = { "", "brick", "panel", "wood" };
-    ImGui::SameLine(); ImGui::SetNextItemWidth(150); ImGui::Combo("##mat", &g_matFilter, mats, IM_ARRAYSIZE(mats));
+    FlowSameLine(); ImGui::SetNextItemWidth(FitW(150)); ImGui::Combo("##mat", &g_matFilter, mats, IM_ARRAYSIZE(mats));
     auto passes = [&](const BuildingType& b) {
         if (b.capacity < g_resMin || b.capacity > g_resMax) return false;
         if (g_matFilter > 0 && b.material.find(matKeys[g_matFilter]) == std::string::npos) return false;
         return true;
     };
-    ImGui::SameLine();
+    FlowSameLine();
     if (ImGui::SmallButton(T("Выбрать по фильтру"))) {
         for (int i : g_houseOrder) if (passes(catalog::All()[i])) g_houseSel[i] = 1; else g_houseSel[i] = 0;
         g_autoHouse = false;
         g_dirty = true;
     }
     ImGui::SetItemTooltip(T("Отмечает все дома, подходящие под фильтр, и снимает остальные."));
-    ImGui::SameLine();
+    FlowSameLine();
     if (ImGui::SmallButton(T("Снять все"))) { std::fill(g_houseSel.begin(), g_houseSel.end(), 0); g_autoHouse = false; g_dirty = true; }
     if (ImGui::RadioButton(T("иконки"), g_houseIcons)) g_houseIcons = true;
-    ImGui::SameLine(); if (ImGui::RadioButton(T("таблица"), !g_houseIcons)) g_houseIcons = false;
+    FlowSameLine(); if (ImGui::RadioButton(T("таблица"), !g_houseIcons)) g_houseIcons = false;
     if (g_houseIcons) { HouseIconGrid(passes); return; }
     // scrolls sideways in a narrow panel instead of squeezing the name column to nothing (user screenshot 2026-11-29)
     const ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
@@ -1456,10 +1520,10 @@ void TabHouses() {
             ImGui::SetItemTooltip("%s", b.id.c_str());
             ImGui::TableNextColumn();
             if (sel) {      // share of this type among the houses of the district
-                ImGui::SetNextItemWidth(58);
+                ImGui::SetNextItemWidth(FitW(58));
                 if (ImGui::DragInt("##share", &g_houseShare[i], 1.0f, 0, 100, "%d")) { g_houseShare[i] = std::clamp(g_houseShare[i], 0, 100); g_dirty = true; }
                 ImGui::SetItemTooltip(T("Вес этого типа. Потяните мышью или дважды кликните и введите число.\nСправа — получившаяся доля среди домов района."));
-                ImGui::SameLine(); ImGui::Text("%d %%", shareSum > 0 ? (int)lroundf(100.0f * g_houseShare[i] / shareSum) : 0);
+                FlowSameLine(); ImGui::Text("%d %%", shareSum > 0 ? (int)lroundf(100.0f * g_houseShare[i] / shareSum) : 0);
             }
             ImGui::PopID();
             ImGui::TableNextColumn(); ImGui::Text("%d", b.capacity);
@@ -2412,8 +2476,8 @@ void TabRoads() {
         ImGui::SeparatorText(T("Покрытие"));
         const char* rk[] = { T("гравийная дорога"), T("асфальтовая дорога"), T("асфальтовая с тротуарами") };
         const char* pk[] = { T("тропинка"), T("гравийная дорожка"), T("асфальтовая дорожка") };
-        ImGui::SetNextItemWidth(280); ImGui::Combo(T("улицы и подъезды"), &g_roadKind, rk, 3);
-        ImGui::SetNextItemWidth(280); ImGui::Combo(T("дорожки"), &g_pathKind, pk, 3);
+        ImGui::SetNextItemWidth(FitW(280)); ImGui::Combo(T("улицы и подъезды"), &g_roadKind, rk, 3);
+        ImGui::SetNextItemWidth(FitW(280)); ImGui::Combo(T("дорожки"), &g_pathKind, pk, 3);
         ImGui::TextDisabled(T("Используется кнопкой «Построить всё сразу» внизу панели."));
         ImGui::TextDisabled(T("Зелёные точки — пешеходные входы зданий, оранжевые квадраты — подъезды для машин."));
         const ImVec4 red(0.65f, 0.1f, 0.1f, 1);
@@ -2441,7 +2505,7 @@ void TabRoads() {
     }
     ImGui::SeparatorText(T("Улица через район"));
     const char* types[] = { T("без дороги (только дорожки)"), T("улица, 2 полосы"), T("проспект, 4 полосы") };
-    ImGui::SetNextItemWidth(280);
+    ImGui::SetNextItemWidth(FitW(280));
     if (ImGui::Combo(T("тип дороги"), &g_roadType, types, 3)) g_dirty = true;
     if (ImGui::Checkbox(T("вторая улица поперёк (перекрёсток в середине)"), &g_crossRoad)) g_dirty = true;
     if (ImGui::SliderFloat(T("улица через каждые, м (0 — одна)"), &g_streetGap, 0.0f, 600.0f, "%.0f")) { if (g_streetGap < 80) g_streetGap = 0; g_dirty = true; }
@@ -2454,7 +2518,7 @@ void TabRoads() {
         const auto& all = catalog::All();
         auto nameOf = [&](const char* id) -> std::string { for (auto& t : all) if (t.id == id) return t.name; return id; };
         std::string cur = kStopIds[g_stopKind][0] ? nameOf(kStopIds[g_stopKind]) : std::string(T("только отметить место"));
-        ImGui::SetNextItemWidth(280);
+        ImGui::SetNextItemWidth(FitW(280));
         if (ImGui::BeginCombo(T("вид остановки"), cur.c_str())) {
             for (int k = 0; k < kStopCount; ++k) {
                 std::string nm = kStopIds[k][0] ? nameOf(kStopIds[k]) : std::string(T("только отметить место"));
@@ -2469,7 +2533,7 @@ void TabRoads() {
     for (size_t i = 0; i < g_stops.size(); ++i) {
         ImGui::PushID((int)i);
         ImGui::BulletText(T("Остановка %d"), (int)i + 1);
-        if (g_stops.size() > 1) { ImGui::SameLine(); if (ImGui::SmallButton(T("убрать"))) removeAt = (int)i; }
+        if (g_stops.size() > 1) { FlowSameLine(); if (ImGui::SmallButton(T("убрать"))) removeAt = (int)i; }
         ImGui::PopID();
     }
     if (removeAt >= 0) { g_stops.erase(g_stops.begin() + removeAt); g_dirty = true; }
@@ -2484,7 +2548,7 @@ void TabRoads() {
     ImGui::TextDisabled(T("Остановку (синий кружок на карте) можно перетащить мышью:\nулица пройдёт через неё, район перестроится."));
 
     ImGui::SeparatorText(T("Пешая доступность"));
-    ImGui::SetNextItemWidth(280);
+    ImGui::SetNextItemWidth(FitW(280));
     if (ImGui::SliderFloat(T("сколько идут до остановки, м"), &g_walk, 150.0f, 900.0f, "%.0f")) g_dirty = true;
     ImGui::TextDisabled(T("Дома дальше этого расстояния обводятся красным."));
 }
@@ -2498,13 +2562,13 @@ void TabUtils() {
         ImGui::PushStyleColor(ImGuiCol_CheckMark, ImGui::ColorConvertU32ToFloat4(kUtilCol[k]));
         if (ImGui::Checkbox(T(kUtilName[k]), &g_utilBuild[k])) { g_dirty = true; g_utilShow[k] = g_utilBuild[k]; }
         ImGui::PopStyleColor();
-        ImGui::SameLine(); ImGui::Checkbox(T("показывать"), &g_utilShow[k]);
-        if (k == 3) { ImGui::SameLine(); ImGui::Checkbox(T("кабель под землёй"), &g_powerUnder); ImGui::SameLine(); if (ImGui::Checkbox(T("своя подстанция"), &g_powerTrafo)) g_dirty = true; }
+        FlowSameLine(); ImGui::Checkbox(T("показывать"), &g_utilShow[k]);
+        if (k == 3) { FlowSameLine(); ImGui::Checkbox(T("кабель под землёй"), &g_powerUnder); FlowSameLine(); if (ImGui::Checkbox(T("своя подстанция"), &g_powerTrafo)) g_dirty = true; }
         if (ImGui::Checkbox(T("учитывать уже стоящие узлы (свои или поставлю сам)"), &g_utilExisting[k])) g_dirty = true;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(T("Узлы этой сети, которые уже стоят рядом, обслуживают дома в своём радиусе —\nтам план новых узлов не ставит. Чтобы поставить узел самому, поставьте его и пересоберите план."));
-        ImGui::SetNextItemWidth(200);
+        ImGui::SetNextItemWidth(FitW(200));
         if (ImGui::SliderFloat(T("радиус узла, м"), &g_utilRadius[k], 60.0f, 600.0f, "%.0f")) g_dirty = true;
-        ImGui::SetNextItemWidth(120);
+        ImGui::SetNextItemWidth(FitW(120));
         if (k < 2) ImGui::TextDisabled(T("Нагрузка по формуле игры: жилой дом — жители × 0,045; службы — (рабочие + специалисты) × 0,02."));
         else ImGui::TextDisabled(k == 2 ? T("Нагрузка по формуле игры: жилой дом — жители × 0,7; службы — по рабочим и посетителям.")
                                           : T("Нагрузка по формуле игры: жилой дом — жители × 0,002 МВт; службы — по рабочим и посетителям, не меньше 0,05 МВт."));
@@ -2653,9 +2717,9 @@ void Footer() {
                 ImGui::BeginDisabled(!cursor);
                 if (ImGui::Button(T("Уже выбрано — ставить"), ImVec2(w3 * 1.4f, 0))) { if (start(seqType)) seqRunning = true; }
                 ImGui::EndDisabled();
-                ImGui::SameLine();
+                FlowSameLine();
                 if (ImGui::Button(T("Пропустить"), ImVec2(w3 * 0.8f, 0))) { seqDone.push_back(seqType); seqType = -1; }
-                ImGui::SameLine();
+                FlowSameLine();
                 if (ImGui::Button(T("Стоп"), ImVec2(-FLT_MIN, 0))) seq = false;
             }
         } else if (!types.empty() || !seqDone.empty()) {

@@ -172,19 +172,19 @@ void TrPanel() {
     ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Общественный транспорт: калькулятор"));
     ImGui::Separator();
     if (ImGui::Button(g_trPick ? T("Готово (ПКМ)") : T("Точки на карте"))) g_trPick = !g_trPick;
-    ImGui::SameLine(); if (ImGui::Button(T("Очистить"))) g_trPts.clear();
-    ImGui::SameLine(); ImGui::TextDisabled("%s", T("A, остановки, B — щелчками по земле"));
-    if (g_trPts.size() < 2) { ImGui::SetNextItemWidth(120); ImGui::InputFloat(T("Длина маршрута, км"), &g_trKm, 0.5f, 5.0f, "%.1f"); }
+    FlowSameLine(); if (ImGui::Button(T("Очистить"))) g_trPts.clear();
+    FlowSameLine(); ImGui::TextDisabled("%s", T("A, остановки, B — щелчками по земле"));
+    if (g_trPts.size() < 2) { ImGui::SetNextItemWidth(FitW(120)); ImGui::InputFloat(T("Длина маршрута, км"), &g_trKm, 0.5f, 5.0f, "%.1f"); }
     else ImGui::Text(T("Длина маршрута: %.1f км, остановок между A и B: %d"), TrKm(), (int)g_trPts.size() - 2);
-    ImGui::SetNextItemWidth(120); ImGui::InputInt(T("Пассажиров в день в одну сторону"), &g_trPerDay, 100, 1000); g_trPerDay = std::max(0, g_trPerDay);
-    ImGui::SetNextItemWidth(120); ImGui::SliderInt(T("Доля часа пик, %"), &g_trPeakPct, 5, 40);
-    ImGui::SetNextItemWidth(120); ImGui::InputInt(T("Год"), &g_trYear, 1, 10); ImGui::SameLine(); ImGui::Checkbox(T("только доступные в этом году"), &g_trOnlyNow);
+    ImGui::SetNextItemWidth(FitW(120)); ImGui::InputInt(T("Пассажиров в день в одну сторону"), &g_trPerDay, 100, 1000); g_trPerDay = std::max(0, g_trPerDay);
+    ImGui::SetNextItemWidth(FitW(120)); ImGui::SliderInt(T("Доля часа пик, %"), &g_trPeakPct, 5, 40);
+    ImGui::SetNextItemWidth(FitW(120)); ImGui::InputInt(T("Год"), &g_trYear, 1, 10); FlowSameLine(); ImGui::Checkbox(T("только доступные в этом году"), &g_trOnlyNow);
     {   const char* curs[3] = { T("любая валюта"), T("за рубли"), T("за доллары") };
-        ImGui::SetNextItemWidth(150); ImGui::Combo(T("валюта"), &g_trCur, curs, 3);
-        ImGui::SameLine();
+        ImGui::SetNextItemWidth(FitW(150)); ImGui::Combo(T("валюта"), &g_trCur, curs, 3);
+        FlowSameLine();
         static std::vector<std::string> countries;
         if (countries.empty()) { for (auto& v : g_trVeh) if (!v.country.empty() && std::find(countries.begin(), countries.end(), v.country) == countries.end()) countries.push_back(v.country); std::sort(countries.begin(), countries.end()); }
-        ImGui::SetNextItemWidth(170);
+        ImGui::SetNextItemWidth(FitW(170));
         if (ImGui::BeginCombo(T("страна"), g_trCountry.empty() ? T("все страны") : g_trCountry.c_str())) {
             if (ImGui::Selectable(T("все страны"), g_trCountry.empty())) g_trCountry.clear();
             for (auto& c : countries) if (ImGui::Selectable(c.c_str(), c == g_trCountry)) g_trCountry = c;
@@ -206,7 +206,7 @@ void TrPanel() {
             if (v.kind != kinds[ki] || shown >= 3) continue;
             ++shown;
             ImGui::PushID(r.veh);
-            if (void* t = TrTex(v)) { ImGui::Image((ImTextureID)t, ImVec2(96, 48)); ImGui::SameLine(); }
+            if (void* t = TrTex(v)) { ImGui::Image((ImTextureID)t, ImVec2(96, 48)); FlowSameLine(); }
             ImGui::BeginGroup();
             ImGui::PushTextWrapPos(0.0f);       // long lines wrap at the panel edge instead of being cut
             ImGui::Text("%s  (%d-%d)", v.name.c_str(), v.y1, v.y2);
@@ -315,7 +315,7 @@ static int g_infKind = 2, g_infBridgeKind = 3;
 static bool g_infBridgeOn = true;            // bridges over water: the game refused raised road pieces with every bridge
                                              // tool tried (road_bridge, _concrete, _wood; sub 0/1) - test switch only
 struct InfPiece { V3 a, b; float ha, hb; bool bridge = false, tunnel = false; int join = 0; };   // join: 1 a, 2 b lies on an existing track
-static std::vector<InfPiece> g_infRoute; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0, g_infTunnels = 0, g_infCuts = 0;
+static std::vector<InfPiece> g_infRoute, g_infRoute2; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0, g_infTunnels = 0, g_infCuts = 0;
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
 // the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge piece from bank to bank.
 const float kInfWater = 0.5f;
@@ -474,7 +474,7 @@ static bool InfRouteLeg(V3 A, V3 B, const InfModeDef& M0, std::vector<V3>& out, 
     return true;
 }
 static void InfMakeRoute() {
-    g_infRoute.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0; g_infTunnels = 0; g_infCuts = 0;
+    g_infRoute.clear(); g_infRoute2.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0; g_infTunnels = 0; g_infCuts = 0;
     if (g_infPts.size() < 2) return;
     const InfModeDef& M = kInfModes[g_infMode];
     std::vector<PathSeg> roads;
@@ -544,6 +544,49 @@ static void InfMakeRoute() {
             pts.push_back(nodes[k]); tunTo.push_back(0); skipTo.push_back(kindTo[k] == 2);
         }
     }
+    // rounded corners (user, 2026-11-29: "the way goes in sharp pieces"): a road corner over 8 deg becomes an arc of
+    // pieces >= 11 m (the game refuses road pieces under ~9 m), each kink <= 12 deg, tangent points at most 40 % of the
+    // neighbouring pieces and 45 m from the corner. Skipped next to tunnels / stations / joins, over water and where an
+    // arc point would stand on a building. Rail is left alone: its pieces are already built as arcs (curve=true).
+    if (g_infSmooth && !railNet && pts.size() >= 3) {
+        std::vector<V3> np{ pts[0] }; std::vector<char> nt{ tunTo[0] }, ns{ skipTo[0] };
+        int rounded = 0;
+        for (size_t i = 1; i + 1 < pts.size(); ++i) {
+            const V3 &P0 = np.back(), &P1 = pts[i], &P2 = pts[i + 1];
+            float l1 = hypotf(P1.x - P0.x, P1.z - P0.z), l2 = hypotf(P2.x - P1.x, P2.z - P1.z);
+            float th = (l1 > 1 && l2 > 1) ? fabsf(remainderf(atan2f(P2.z - P1.z, P2.x - P1.x) - atan2f(P1.z - P0.z, P1.x - P0.x), 6.2831853f)) : 0;
+            bool fixed = tunTo[i] || tunTo[i + 1] || skipTo[i] || skipTo[i + 1] || (i == 1 && joinStart) || (i + 2 == pts.size() && joinEnd)
+                      || P0.y < kInfWater || P1.y < kInfWater || P2.y < kInfWater;
+            float tl = std::min({ 0.4f * l1, 0.4f * l2, 45.0f });
+            int k = (int)ceilf(th / 0.21f);                       // pieces of the arc, <= 12 deg each
+            float R = th > 0.01f ? tl / tanf(th / 2) : 0, arc = R * th;
+            while (k > 1 && arc / k < 11) --k;
+            if (fixed || th < 0.14f || arc < 11 || tl < 6) { np.push_back(P1); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); continue; }
+            float ux = (P1.x - P0.x) / l1, uz = (P1.z - P0.z) / l1, vx = (P2.x - P1.x) / l2, vz = (P2.z - P1.z) / l2;
+            V3 T1{ P1.x - ux * tl, 0, P1.z - uz * tl };
+            float side = ux * vz - uz * vx >= 0 ? 1.0f : -1.0f;   // turn to the left (+) or right (-)
+            float cx = T1.x - uz * side * R, cz = T1.z + ux * side * R;
+            float a0 = atan2f(T1.z - cz, T1.x - cx);
+            std::vector<V3> arcPts;
+            for (int m = 0; m <= k; ++m) { float a = a0 + side * th * m / k; V3 q{ cx + R * cosf(a), 0, cz + R * sinf(a) }; q.y = eng::TerrainHeight(q.x, q.z); arcPts.push_back(q); }
+            bool ok = true;
+            for (size_t m = 0; m + 1 < arcPts.size() && ok; ++m) for (int s = 0; s <= 4 && ok; ++s) {
+                float x = arcPts[m].x + (arcPts[m + 1].x - arcPts[m].x) * s / 4, z = arcPts[m].z + (arcPts[m + 1].z - arcPts[m].z) * s / 4;
+                ok = eng::Occupied(x, z) != 1 && eng::TerrainHeight(x, z) >= kInfWater;
+            }
+            if (!ok) { np.push_back(P1); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); continue; }
+            for (auto& q : arcPts) { np.push_back(q); nt.push_back(0); ns.push_back(0); }
+            ++rounded;
+        }
+        np.push_back(pts.back()); nt.push_back(tunTo.back()); ns.push_back(skipTo.back());
+        // pieces left under 10 m between two arcs: the shared point dropped
+        for (size_t i = 1; i + 1 < np.size();) {
+            if (!nt[i] && !nt[i + 1] && !ns[i] && !ns[i + 1] && hypotf(np[i].x - np[i - 1].x, np[i].z - np[i - 1].z) < 10) { np.erase(np.begin() + i); nt.erase(nt.begin() + i); ns.erase(ns.begin() + i); }
+            else ++i;
+        }
+        Log("infrastructure: %d corners rounded, %zu -> %zu points", rounded, pts.size(), np.size());
+        pts.swap(np); tunTo.swap(nt); skipTo.swap(ns);
+    }
     // height profile: the road's own height at every point, steeper than the mode allows -> the low side is raised
     // (two passes, forward and back), at most 12 m over the ground; ha = height over the ground
     // over water: the points in the water are dropped, the two dry points round them become one bridge piece (the
@@ -594,6 +637,48 @@ static void InfMakeRoute() {
         if (!pc.bridge && !pc.tunnel && (pc.ha > 1 || pc.hb > 1)) ++g_infRaised;
         if (!pc.bridge && !pc.tunnel && (pc.ha < -1 || pc.hb < -1)) ++g_infCuts;
     }
+    // parallel route (user, 2026-11-29): the same way shifted sideways by g_infParallelDist (axis to axis), the shift
+    // taken along the corner bisector so both lines keep the distance; the same heights (deck / cutting levels) and
+    // the same bridge / tunnel pieces. Ends are not joined to anything; through-station pieces are left out.
+    g_infRoute2.clear();
+    if (g_infParallel && pts.size() >= 2) {
+        std::vector<V3> op(pts.size());
+        for (size_t i = 0; i < pts.size(); ++i) {
+            float nx = 0, nz = 0;
+            auto addN = [&](const V3& a, const V3& b) { float l = hypotf(b.x - a.x, b.z - a.z); if (l > 0.01f) { nx += -(b.z - a.z) / l; nz += (b.x - a.x) / l; } };
+            if (i > 0) addN(pts[i - 1], pts[i]);
+            if (i + 1 < pts.size()) addN(pts[i], pts[i + 1]);
+            float nl = hypotf(nx, nz); if (nl < 0.01f) { nx = 0; nz = 1; nl = 1; }
+            nx /= nl; nz /= nl;
+            float sc = 1.0f;                                    // bisector: longer shift at a corner, capped at 2x
+            if (i > 0 && i + 1 < pts.size()) { float l = hypotf(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z); if (l > 0.01f) sc = std::min(2.0f, 1.0f / std::max(0.5f, fabsf(-(pts[i + 1].z - pts[i].z) / l * nx + (pts[i + 1].x - pts[i].x) / l * nz))); }
+            op[i] = { pts[i].x + nx * g_infParallelDist * sc, 0, pts[i].z + nz * g_infParallelDist * sc };
+            op[i].y = eng::TerrainHeight(op[i].x, op[i].z);
+        }
+        // on the inner side of an arc the shifted pieces get short (the game refuses road pieces under ~9 m): points
+        // closer than 11 m to the last kept one are dropped (never next to a bridge / tunnel / station piece)
+        std::vector<size_t> keep{ 0 };
+        for (size_t i = 1; i < pts.size(); ++i) {
+            bool plain = !bridgeTo[i] && !tunTo[i] && !skipTo[i] && (i + 1 == pts.size() || (!bridgeTo[i + 1] && !tunTo[i + 1] && !skipTo[i + 1]));
+            if (plain && i + 1 < pts.size() && hypotf(op[i].x - op[keep.back()].x, op[i].z - op[keep.back()].z) < 11) continue;
+            // inside a sharp corner the shifted line runs backwards (crossed loop at the route start, in-game 2026-11-29)
+            size_t lk = keep.back();
+            if (plain && i + 1 < pts.size() && (op[i].x - op[lk].x) * (pts[i].x - pts[lk].x) + (op[i].z - op[lk].z) * (pts[i].z - pts[lk].z) <= 0) continue;
+            keep.push_back(i);
+        }
+        int blocked = 0;
+        for (size_t kk = 1; kk < keep.size(); ++kk) {
+            size_t i = keep[kk], i0 = keep[kk - 1];
+            if (skipTo[i]) continue;
+            InfPiece pc{ op[i0], op[i], h[i0] - op[i0].y, h[i] - op[i].y, bridgeTo[i] != 0, tunTo[i] != 0 };
+            if (pc.bridge) pc.ha = pc.hb = 0;
+            if (pc.tunnel) pc.ha = pc.hb = kInfPortal;
+            if (!pc.bridge && !pc.tunnel) { pc.ha = std::clamp(pc.ha, -6.0f, 12.0f); pc.hb = std::clamp(pc.hb, -6.0f, 12.0f); }
+            for (int s = 1; s < 8; ++s) if (eng::Occupied(pc.a.x + (pc.b.x - pc.a.x) * s / 8, pc.a.z + (pc.b.z - pc.a.z) * s / 8) == 1) { ++blocked; break; }
+            g_infRoute2.push_back(pc);
+        }
+        Log("infrastructure: parallel route %.0f m aside, %d pieces, %d cross a building", g_infParallelDist, (int)g_infRoute2.size(), blocked);
+    }
     char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined);
     g_infNote = b;
     float lo = 1e9f, hi = -1e9f; V3 low{}; for (auto& q : pts) { if (q.y < lo) { lo = q.y; low = q; } hi = std::max(hi, q.y); }
@@ -626,6 +711,15 @@ static void InfBuild() {
         j.curve = rail && jobs.size() > nSt;                  // rail: an arc continuing the previous piece, as the game's rail tool draws
         jobs.push_back(j);
     }
+    for (size_t q = 0; q < g_infRoute2.size(); ++q) {        // the parallel line, after the main one
+        const InfPiece& p = g_infRoute2[q]; const bool rail = g_infNet == 1;
+        const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
+                         : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
+                         : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
+        eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
+        j.curve = rail && q > 0;
+        jobs.push_back(j);
+    }
     eng::QueueInstant(jobs);
     char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
     Log("infrastructure: %d road pieces queued", (int)jobs.size());
@@ -638,7 +732,8 @@ void InfDraw() {
         for (auto& p : g_infPts) { V3 w = p; w.y += 1; line.push_back(w); }
         DrawPolyline(dl, line, IM_COL32(90, 90, 90, 150), 2.0f);
     }
-    for (auto& pc : g_infRoute) {             // pieces coloured by grade; raised ones orange
+    std::vector<InfPiece> drawn = g_infRoute; if (!g_infRoute.empty()) drawn.insert(drawn.end(), g_infRoute2.begin(), g_infRoute2.end());
+    for (auto& pc : drawn) {                  // pieces coloured by grade; raised ones orange
         float g = fabsf((pc.b.y + pc.hb) - (pc.a.y + pc.ha)) / std::max(1.0f, hypotf(pc.b.x - pc.a.x, pc.b.z - pc.a.z));
         ImU32 col = pc.tunnel ? IM_COL32(150, 80, 200, 240) : pc.bridge ? IM_COL32(70, 140, 230, 240) : pc.ha < -1 || pc.hb < -1 ? IM_COL32(150, 110, 70, 240) : pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
         std::vector<V3> seg;
@@ -666,15 +761,15 @@ void InfPanel() {
     ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Инфраструктура: дорога между точками"));
     ImGui::Separator();
     if (ImGui::Button(g_infPick ? T("Готово (ПКМ)") : T("Точки на карте"))) g_infPick = !g_infPick;
-    ImGui::SameLine(); if (ImGui::Button(T("Очистить"))) { g_infPts.clear(); g_infRoute.clear(); }
-    ImGui::SameLine(); if (!g_infPts.empty() && ImGui::Button(T("Убрать последнюю"))) { g_infPts.pop_back(); g_infRoute.clear(); }
+    FlowSameLine(); if (ImGui::Button(T("Очистить"))) { g_infPts.clear(); g_infRoute.clear(); }
+    FlowSameLine(); if (!g_infPts.empty() && ImGui::Button(T("Убрать последнюю"))) { g_infPts.pop_back(); g_infRoute.clear(); }
     auto kindCombo = [](const char* label, int& cur, const InfKind* list, int n) {
-        if (void* ic = Icon(list[cur].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); ImGui::SameLine(); }
-        ImGui::SetNextItemWidth(230);
+        if (void* ic = Icon(list[cur].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
+        ImGui::SetNextItemWidth(FitW(230));
         if (ImGui::BeginCombo(label, T(list[cur].name))) {
             for (int k = 0; k < n; ++k) {
                 ImGui::PushID(k);
-                if (void* ic = Icon(list[k].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); ImGui::SameLine(); }
+                if (void* ic = Icon(list[k].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); FlowSameLine(); }
                 if (ImGui::Selectable(T(list[k].name), k == cur, 0, ImVec2(0, 24))) cur = k;
                 ImGui::PopID();
             }
@@ -682,8 +777,8 @@ void InfPanel() {
         }
     };
     {   const char* nets[2] = { T("дорога"), T("железная дорога") };
-        if (void* ic = EdIcon(g_infNet ? "infrastructure_rails.png" : "infrastructure_roads.png")) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); ImGui::SameLine(); }
-        ImGui::SetNextItemWidth(230); if (ImGui::Combo(T("сеть"), &g_infNet, nets, 2)) g_infRoute.clear(); }
+        if (void* ic = EdIcon(g_infNet ? "infrastructure_rails.png" : "infrastructure_roads.png")) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
+        ImGui::SetNextItemWidth(FitW(230)); if (ImGui::Combo(T("сеть"), &g_infNet, nets, 2)) g_infRoute.clear(); }
     #define INF_N(a) (int)(sizeof(a) / sizeof(a[0]))
     if (g_infNet == 0) kindCombo(T("вид"), g_infKind, kInfRoads, INF_N(kInfRoads));
     else kindCombo(T("вид"), g_infRailKind, kInfRails, INF_N(kInfRails));
@@ -697,12 +792,12 @@ void InfPanel() {
         if (ImGui::Checkbox(T("станции в промежуточных точках"), &g_infStations)) g_infRoute.clear();
         if (g_infStations) {
             const auto& types = InfStationTypes(); const auto& all = catalog::All();
-            if (g_infStationType >= 0) if (void* ic = Icon(all[g_infStationType].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); ImGui::SameLine(); }
-            ImGui::SetNextItemWidth(260);
+            if (g_infStationType >= 0) if (void* ic = Icon(all[g_infStationType].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
+            ImGui::SetNextItemWidth(FitW(260));
             if (ImGui::BeginCombo(T("станция"), g_infStationType >= 0 ? all[g_infStationType].name.c_str() : "-")) {
                 for (int t : types) {
                     ImGui::PushID(t);
-                    if (void* ic = Icon(all[t].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); ImGui::SameLine(); }
+                    if (void* ic = Icon(all[t].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); FlowSameLine(); }
                     if (ImGui::Selectable(all[t].name.c_str(), t == g_infStationType, 0, ImVec2(0, 24))) { g_infStationType = t; g_infRoute.clear(); }
                     ImGui::PopID();
                 }
@@ -711,8 +806,15 @@ void InfPanel() {
         }
     }
     if (ImGui::Checkbox(T("примыкать к своей сети у концов"), &g_infJoin)) g_infRoute.clear();
+    if (g_infNet == 0 && ImGui::Checkbox(T("сглаживать углы пути"), &g_infSmooth)) { g_infRoute.clear(); SettingsSave(); }
+    if (ImGui::Checkbox(T("параллельный путь"), &g_infParallel)) { g_infRoute.clear(); SettingsSave(); }
+    if (g_infParallel) {
+        ImGui::Indent(); ImGui::SetNextItemWidth(std::min(140.0f, ImGui::GetContentRegionAvail().x * 0.45f));
+        if (ImGui::InputFloat(T("расстояние между осями, м"), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 18.0f, 200.0f); g_infRoute.clear(); SettingsSave(); }
+        ImGui::Unindent();
+    }
     ImGui::SetItemTooltip("%s", T("Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка)."));
-    ImGui::SetNextItemWidth(220);
+    ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::BeginCombo(T("режим"), T(kInfModes[g_infMode].name))) {
         for (int k = 0; k < 4; ++k) { if (ImGui::Selectable(T(kInfModes[k].name), k == g_infMode)) { g_infMode = k; g_infRoute.clear(); } ImGui::SetItemTooltip("%s", T(kInfModes[k].tip)); }
         ImGui::EndCombo();
@@ -721,10 +823,10 @@ void InfPanel() {
     ImGui::Text(T("Точек: %d"), (int)g_infPts.size());
     ImGui::BeginDisabled(g_infPts.size() < 2);
     if (ImGui::Button(T("Проложить путь"))) InfMakeRoute();
-    ImGui::SameLine();
+    FlowSameLine();
     if (ImGui::Button(T("Другой вариант"))) { g_infSeed = g_infSeed * 1103515245u + 12345u; InfMakeRoute(); }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    FlowSameLine();
     ImGui::BeginDisabled(g_infRoute.empty() || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Построить"))) InfBuild();
     ImGui::EndDisabled();
@@ -823,6 +925,7 @@ static void UiTestTick() {
             if (!eng::InstantBusy() && ViewCentre(c) && DeleteFileW(fi.c_str())) {
                 g_infMode = std::clamp(mode % 10, 0, 3); g_infNet = mode >= 10 ? 1 : 0; /* mode + 10 = rail */ g_infSeed = seed; g_infPts.clear(); g_infOpen = true;
                 for (size_t k = 0; k + 1 < v.size(); k += 2) { V3 p{ c.x + v[k], 0, c.z + v[k + 1] }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
+                SettingsLoad();                                   // test: the parallel / smoothing choices from the file
                 InfMakeRoute();
                 if (build && !g_infRoute.empty()) InfBuild();
             }
