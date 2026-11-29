@@ -4,7 +4,7 @@
 // construction stages per resource (delivered / needed), workers now / needed; prices from the resource objects.
 // Included from ui.cpp after parks.inl.
 
-bool g_pickZone = false, g_zoneSelectTab = false;
+bool g_pickZone = false, g_zoneSelectTab = false, g_zoneOpen = false;   // own window and toolbar button (user: not a planner tab)
 struct ZoneArea { bool ok = false; std::vector<V3> pts; };
 static ZoneArea g_zone;
 static int g_zoneLoad = 95;             // load of the workplaces, %
@@ -42,12 +42,12 @@ void ZonePanel() {
         if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickZone = !active; g_pickPark = g_pickInd = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
     }
     if (g_drawTool == 2 && g_pickZone) {
-        ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(T("радиус кисти, м"), &g_brushR, 10, 300, "%.0f");
+        ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(NL(T("радиус кисти, м")), &g_brushR, 10, 300, "%.0f");
         if (g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     }
     ImGui::EndDisabled();
-    ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderInt(T("загрузка рабочих мест, %"), &g_zoneLoad, 10, 100);
-    ImGui::SetNextItemWidth(FitW(160)); ImGui::InputFloat(T("людей на место (смены, круглосуточно)"), &g_zoneShift, 0.1f, 0.5f, "%.1f");
+    ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderInt(NL(T("загрузка рабочих мест, %")), &g_zoneLoad, 10, 100);
+    ImGui::SetNextItemWidth(FitW(160)); ImGui::InputFloat(NL(T("людей на место (смены, круглосуточно)")), &g_zoneShift, 0.1f, 0.5f, "%.1f");
     g_zoneShift = std::clamp(g_zoneShift, 1.0f, 6.0f);
     if (!g_zone.ok) { ImGui::TextDisabled("%s", T("Зона не выбрана.")); return; }
     if (GetTickCount() - g_zoneT > 3000) {                   // refreshed every 3 s while the tab is open
@@ -141,13 +141,21 @@ void DrawZone() {
         std::wstring zf = GameDir() + L"DistrictPlanner.zonetest";
         if (FILE* f = _wfopen(zf.c_str(), L"r")) {
             float x = 0, z = 0, h = 200; int got = fscanf(f, "%f %f %f", &x, &z, &h); fclose(f); DeleteFileW(zf.c_str());
-            if (got >= 2) { SetZoneArea({ { x - h, 0, z - h }, { x + h, 0, z - h }, { x + h, 0, z + h }, { x - h, 0, z + h } }); g_zoneSelectTab = true; g_open = true; Log("zone test: %.0f %.0f +-%.0f", x, z, h); }
+            if (got >= 2) { SetZoneArea({ { x - h, 0, z - h }, { x + h, 0, z - h }, { x + h, 0, z + h }, { x - h, 0, z + h } }); g_zoneOpen = true; Log("zone test: %.0f %.0f +-%.0f", x, z, h); }
         }
     }
-    if (!g_zone.ok || !g_open) return;
+    if (!g_zone.ok || !g_zoneOpen) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     auto o = g_zone.pts; if (!o.empty()) o.push_back(o[0]);
     for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.5f;
     DrawPolyline(dl, o, IM_COL32(230, 180, 40, 220), 2.5f);
     for (auto& b : g_zoneB) { ImVec2 sp; V3 p = b.pos; p.y += 2; if (Proj(p, sp)) dl->AddCircleFilled(sp, 4, b.site ? IM_COL32(240, 120, 30, 230) : IM_COL32(80, 160, 230, 200)); }
+}
+
+void ZoneWindow() {
+    ImGui::SetNextWindowSize(ImVec2(560, 640), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(T("Зона##dp_zone"), &g_zoneOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
+    ZonePanel();
+    ImGui::End();
 }

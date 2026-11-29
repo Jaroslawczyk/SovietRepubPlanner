@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
     if (getenv("SEED")) in.seed = (unsigned)atoi(getenv("SEED"));
     if (getenv("POP")) in.fillAll = false;
     if (getenv("RING")) in.ringRoad = true;
+    if (getenv("RINGX")) in.ringCorners = 1;
     if (getenv("AUTOSTOPS")) { in.autoStops = true; in.stopsU.clear(); in.stopType = Find("busstop"); }
     in.gap = 1.45f; in.band = 4.85f;
     in.houseTypes = { Find("residental_brick_2") };

@@ -8,6 +8,7 @@ bool  g_parkTreesOn = true, g_parkBushesOn = true;
 std::vector<std::string> g_parkTreeSel;     // game forest type names the player picked (empty = automatic)
 int   g_parkTreeMode = 0;                   // 0 the set's own, 1 random, 2 along paths and objects, 3 balance, 4 patterns
 bool  g_parkTextOn = false;
+bool  g_parkTextMode = false;              // the panel shows the inscription tab: the zone gets only letters
 char  g_parkText[64] = "";
 std::vector<std::string> g_parkTextSel;     // plants for the letters (empty = automatic: bushes, else small trees)
 
@@ -201,12 +202,26 @@ static bool ParkPlantsUI() {
     multi(T("виды растений"), g_parkTreeSel);
     if (types.empty()) ImGui::TextDisabled("%s", T("виды появятся, когда загружена карта"));
     const char* modes[5] = { T("как в наборе"), T("случайно"), T("вдоль дорожек и объектов"), T("баланс"), T("узоры и фигуры") };
-    ImGui::SetNextItemWidth(FitW(220)); re |= ImGui::Combo(T("посадка"), &g_parkTreeMode, modes, 5);
-    re |= ImGui::Checkbox(T("надпись из растений"), &g_parkTextOn);
-    if (g_parkTextOn) {
-        ImGui::SetNextItemWidth(FitW(260));
-        if (ImGui::InputText(T("текст (латиница или кириллица)"), g_parkText, sizeof(g_parkText))) re = true;
-        multi(T("растения для букв"), g_parkTextSel);
+    ImGui::SetNextItemWidth(FitW(220)); re |= ImGui::Combo(NL(T("посадка")), &g_parkTreeMode, modes, 5);
+    return re;
+}
+// the inscription tab: text and the plants for the letters
+static bool ParkTextUI() {
+    bool re = false;
+    ImGui::TextUnformatted(T("текст (латиница или кириллица)"));
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##ptext", g_parkText, sizeof(g_parkText))) re = true;
+    static std::vector<std::string> types; static DWORD lastT = 0;
+    if (types.empty() && GetTickCount() - lastT > 2000) { lastT = GetTickCount(); types = eng::TreeTypes(); }
+    std::string prev = g_parkTextSel.empty() ? std::string(T("авто — кусты")) : std::to_string(g_parkTextSel.size()) + T(" вид(ов)");
+    ImGui::SetNextItemWidth(FitW(240));
+    if (ImGui::BeginCombo(NL(T("растения для букв")), prev.c_str())) {
+        if (ImGui::Selectable(T("авто — кусты"), g_parkTextSel.empty(), ImGuiSelectableFlags_NoAutoClosePopups)) { g_parkTextSel.clear(); re = true; }
+        for (auto& t : types) {
+            bool on = std::find(g_parkTextSel.begin(), g_parkTextSel.end(), t) != g_parkTextSel.end();
+            if (ImGui::Selectable(t.c_str(), on, ImGuiSelectableFlags_NoAutoClosePopups)) { if (on) g_parkTextSel.erase(std::find(g_parkTextSel.begin(), g_parkTextSel.end(), t)); else g_parkTextSel.push_back(t); re = true; }
+        }
+        ImGui::EndCombo();
     }
     return re;
 }

@@ -256,7 +256,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             }
         }
         int n = (int)ceilf((float)base / (float)std::max(1, s.perResidents));
-        for (int i = 0; i < std::max(1, n); ++i) items.push_back(MakeItem(s.typeIndex));
+        for (int i = 0; i < std::max(std::max(1, s.minCount), n); ++i) items.push_back(MakeItem(s.typeIndex));
         if (std::string(s.category) == "SHOP") for (int e = 0; e < in.extraShops; ++e) items.push_back(MakeItem(s.typeIndex));
     }
     int cap = 0;
@@ -433,6 +433,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 float turn = acosf(std::clamp(d1.u * d2.u + d1.v * d2.v, -1.0f, 1.0f));
                 float rr = std::min({ 18.0f, l1 * 0.4f, l2 * 0.4f });
                 round[i] = turn > 0.05f && rr > 4;      // every real corner is an arc: a kink between two pieces is refused
+                if (in.ringCorners == 1 && turn > 0.6f) round[i] = 0;   // a crossing with stubs instead (below)
                 a[i] = round[i] ? V2{ p1.u - d1.u * rr, p1.v - d1.v * rr } : p1;
                 b[i] = round[i] ? V2{ p1.u + d2.u * rr, p1.v + d2.v * rr } : p1;
             }
@@ -443,6 +444,19 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 if (round[j]) ringLegs.push_back({ a[j].u, a[j].v, b[j].u, b[j].v, hw * 2 });          // ...and the arc's chord
                 if (round[j]) { RoadSeg arc{ a[j].u, a[j].v, b[j].u, b[j].v, hw * 2 }; arc.curve = true; r.roads.push_back(arc); }
             }
+            // corners as crossings (user, 2026-11-29: "a junction with stubs sticking out, or a soft corner - a choice"):
+            // both streets run 12 m past the corner, the four pieces meet in one node
+            if (in.ringCorners == 1)
+                for (size_t i = 0; i < n; ++i) {
+                    if (round[i]) continue;
+                    const V2& p0 = ring[(i + n - 1) % n]; const V2& p1 = ring[i]; const V2& p2 = ring[(i + 1) % n];
+                    float l1 = std::max(0.01f, hypotf(p1.u - p0.u, p1.v - p0.v)), l2 = std::max(0.01f, hypotf(p2.u - p1.u, p2.v - p1.v));
+                    float turn = acosf(std::clamp(((p1.u - p0.u) * (p2.u - p1.u) + (p1.v - p0.v) * (p2.v - p1.v)) / (l1 * l2), -1.0f, 1.0f));
+                    if (turn <= 0.6f) continue;
+                    const float stub = 12.0f;
+                    r.roads.push_back({ p1.u, p1.v, p1.u + (p1.u - p0.u) / l1 * stub, p1.v + (p1.v - p0.v) / l1 * stub, hw * 2 });
+                    r.roads.push_back({ p1.u, p1.v, p1.u - (p2.u - p1.u) / l2 * stub, p1.v - (p2.v - p1.v) / l2 * stub, hw * 2 });
+                }
             lanePoly = ring;
             // the main street (laid before) must end on the ring, not 5 m past it: that stub was merged away and the
             // ring and the lanes then ended mid-way on the main street - refused (v0.49.0 log)

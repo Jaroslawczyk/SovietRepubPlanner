@@ -148,6 +148,9 @@ bool g_gameGuiHidden = false;
 static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
     bool v = orig(s, name) || FakeButton(kind, name);
     if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) DIAG_GUARD("game.tick", GameThreadTick());
+    // typing into a mod text field (user, 2026-11-29: the camera moved and hot keys fired while typing a text): every
+    // keyboard-driven named button reads as released; the mouse ones stay
+    if (g_blockKeys && name && strncmp(name, "MOUSE", 5) != 0 && !(kind[0] == 'p' && g_fakeLeft >= 0 && g_fakeBtn[0] && strcmp(name, g_fakeBtn) == 0)) v = false;
     if (v && name && strcmp(name, "MOUSEDRAG") == 0) { if (kind[0] == 'd') t_drag = true; else t_dragPress = true; }
 
     static std::vector<std::string> seen; static std::mutex mx; static int trues = 0;
@@ -203,6 +206,7 @@ static float h_AxisValue(void* s, char* name, int* a, float b, float c) {
         float v = o_AxisValue(s, name, a, b, c);
         if (v != 0) { float cur = g_wheelPending.load(); g_wheelPending.store(cur + v / 120.0f); }
     }
+    if (g_blockKeys) return 0.0f;                                        // typing: no camera keys
     return g_blockMouseMove ? 0.0f : o_AxisValue(s, name, a, b, c);   // camera zoom / rotation axes
 }
 
