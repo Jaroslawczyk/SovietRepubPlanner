@@ -55,6 +55,7 @@ const char* kParkTrees[] = { "strom", "strom", "topol", "pine2", "pine3", "kriak
 int   g_parkPathKind = 1;                       // 0 trail, 1 gravel, 2 asphalt
 int   g_parkRun = 0;                            // 1 = jobs queued
 int   g_parkJobsB = 0, g_parkJobsP = 0;
+std::vector<int> g_parkKinds;      // per queued park job: 0 decoration, 1 footpath piece, 2 tree
 std::string g_parkNote;
 const float kPC = 5.0f;                         // mask cell
 V2 ParkTurn(int rot, float x, float z) {     // the same quarter turns as the planner (model X along +u at rot 0)
@@ -77,6 +78,8 @@ float SegDist(const PathSeg& s, float u, float v, float* pu = nullptr, float* pv
     if (pu) { *pu = qu; *pv = qv; }
     return hypotf(qu - u, qv - v);
 }
+
+#include "plants.inl"
 
 void GenPark() {
     Park& p = g_park;
@@ -411,11 +414,14 @@ void GenPark() {
     auto fits = [&](float bu, float bv, float w, float d) {
         for (float x = -w / 2 - 2; x <= w / 2 + 2.01f; x += 2.5f) for (float y = -d / 2 - 2; y <= d / 2 + 2.01f; y += 2.5f)
             if (!ParkFree(bu + x, bv + y)) return false;
-        for (auto& s : p.paths)            // 3 m clear of every path (any direction): the paths' points against the box
-            for (int q = 0; q <= 8; ++q) {
-                float pu = s.u1 + (s.u2 - s.u1) * q / 8, pv = s.v1 + (s.v2 - s.v1) * q / 8;
-                if (fabsf(pu - bu) < w / 2 + 3 && fabsf(pv - bv) < d / 2 + 3) return false;
+        for (auto& s : p.paths) {          // 3 m clear of every path: points every 1.5 m (9 points per path let a statue
+                                           // land on a long path between them - the game refused it, code 1, 2026-11-29)
+            int nq = std::max(2, (int)(hypotf(s.u2 - s.u1, s.v2 - s.v1) / 1.5f));
+            for (int q = 0; q <= nq; ++q) {
+                float pu = s.u1 + (s.u2 - s.u1) * q / nq, pv = s.v1 + (s.v2 - s.v1) * q / nq;
+                if (fabsf(pu - bu) < w / 2 + 3.0f && fabsf(pv - bv) < d / 2 + 3.0f) return false;
             }
+        }
         for (auto& it : p.items) if (fabsf(bu - it.u) < (w + it.w) / 2 + 3 && fabsf(bv - it.v) < (d + it.d) / 2 + 3) return false;
         return true;
     };
@@ -573,7 +579,44 @@ void GenPark() {
             groves(ts * 4.0f); break;
         default: jitter(ts * 0.8f, 3.0f, 45); break;   // dense mixed wood, almost half pines
         }
+        // the player's way of planting (plants.inl) instead of the set's own
+        if (g_parkTreeMode != 0) {
+            p.trees.clear();
+            auto ring = [&](float ou, float ov, float r, int type, float gap) {
+                int n = std::max(6, (int)(6.2831853f * r / gap));
+                for (int k = 0; k < n; ++k) { float an = 6.2831853f * k / n; addTree(ou + cosf(an) * r, ov + sinf(an) * r, type, gap * 0.8f); }
+            };
+            auto itemRings = [&](int type) { for (auto& it : p.items) ring(it.u, it.v, std::max(it.w, it.d) / 2 + 4.5f, type, 4.0f); };
+            double su = 0, sv = 0; int nc = 0; float ext = 1e9f;
+            for (int j = 0; j < p.H; ++j) for (int i = 0; i < p.W; ++i) if (p.m[(size_t)j * p.W + i]) { su += p.u0 + (i + 0.5f) * kPC; sv += p.v0 + (j + 0.5f) * kPC; ++nc; }
+            float mu = nc ? (float)(su / nc) : (a.minU + a.maxU) / 2, mv = nc ? (float)(sv / nc) : (a.minV + a.maxV) / 2;
+            ext = std::min(a.maxU - a.minU, a.maxV - a.minV);
+            switch (g_parkTreeMode) {
+            case 1: jitter(ts, 3.5f, 30); break;                                         // random
+            case 2: for (auto& s : p.paths) rows(s, 0, 4.5f);                            // along paths and objects
+                    for (auto& s : p.links) rows(s, 5, 3.0f);
+                    itemRings(6); break;
+            case 3: for (auto& s : p.paths) rows(s, 2, 4.5f);                            // balance: alleys + groves
+                    itemRings(5); groves(ts * 3.2f); break;
+            default: {                                                                   // patterns and figures
+                    float R = ext * 0.3f;
+                    if (R > 10) {                                                        // a five-point star of bushes
+                        for (int k = 0; k < 10; ++k) {
+                            float a0 = -kPi / 2 + k * kPi / 5, a1 = -kPi / 2 + (k + 1) * kPi / 5;
+                            float r0 = (k & 1) ? R * 0.42f : R, r1 = (k & 1) ? R : R * 0.42f;
+                            float x0 = mu + cosf(a0) * r0, y0 = mv + sinf(a0) * r0, x1 = mu + cosf(a1) * r1, y1 = mv + sinf(a1) * r1;
+                            float L = hypotf(x1 - x0, y1 - y0); int n = std::max(1, (int)(L / 3.5f));
+                            for (int q = 0; q < n; ++q) addTree(x0 + (x1 - x0) * q / n, y0 + (y1 - y0) * q / n, 5 + (q & 1), 3.0f);
+                        }
+                        ring(mu, mv, R * 1.25f, 2, 5.0f);                                // a ring of poplars round it
+                    }
+                    itemRings(0);
+                    for (float r = R * 1.25f + 12; r < ext * 0.7f; r += 14) ring(mu, mv, r, 3 + ((int)r & 1), 7.0f);   // outer rings of pines
+                    break; }
+            }
+        }
     }
+    if (g_parkTextOn) { std::vector<std::pair<V2, int>> dots; ParkPlantText(p, dots); p.trees.insert(p.trees.end(), dots.begin(), dots.end()); }
     char b[200];
     snprintf(b, sizeof(b), T("%.2f га свободно (обрезано %.2f га), дорожек %d, украшений %d, выходов к дорогам %d"),
              p.cells * kPC * kPC / 10000.0f, p.cutCells * kPC * kPC / 10000.0f, (int)p.paths.size(), (int)p.items.size(), linked);
@@ -632,7 +675,7 @@ void SetParkArea(const std::vector<V3>& pts) {
 
 // The pieces to build: every line cut where others meet it, and a piece under 5 m (the game refuses those) merged into
 // its neighbour of the same line instead of being dropped - dropping it left a gap in the ring walk.
-std::vector<PathSeg> ParkPieces(const std::vector<PathSeg>& segs) {
+std::vector<PathSeg> ParkPieces(const std::vector<PathSeg>& segs, std::vector<int>* lineOf = nullptr) {
     auto nd = Noded(segs);
     std::vector<PathSeg> out;
     auto len = [](const PathSeg& q) { return hypotf(q.u2 - q.u1, q.v2 - q.v1); };
@@ -649,7 +692,7 @@ std::vector<PathSeg> ParkPieces(const std::vector<PathSeg>& segs) {
                 run.erase(run.begin() + k); again = true; break;
             }
         }
-        for (auto& q : run) if (len(q) >= 5) out.push_back(q);
+        for (auto& q : run) if (len(q) >= 5) { out.push_back(q); if (lineOf) lineOf->push_back(nd[i].second); }
         i = j;
     }
     return out;
@@ -659,23 +702,32 @@ void ParkBuild() {
     if (eng::InstantBusy() || !g_park.ok) return;
     Park& p = g_park; const auto& all = catalog::All();
     std::vector<eng::InstantJob> jobs;
+    g_parkKinds.clear();
+    // order (user, 2026-11-29: "the square is planned one way and built another - build the paths, put the statues and
+    // join them"): the decorations, then the paths, then the links from decorations / to streets, trees. Paths first was
+    // tried: the game refused every statue next to a built path (code 1 - its construction yard is wider than the model,
+    // 0 of 13 and 0 of 1 in two squares), while a path may pass 3 m from a standing statue. The plan mismatch came from
+    // statues planned ON long paths (the clearance test sampled 9 points per path).
+    std::vector<PathSeg> segs = p.paths; segs.insert(segs.end(), p.links.begin(), p.links.end());
+    std::vector<int> lineOf; auto pieces = ParkPieces(segs, &lineOf);
+    auto addPiece = [&](const PathSeg& q) {
+        eng::InstantJob j; j.kind = 2; j.lineType = g_parkPathKind - 1;
+        j.a = LocalToWorld(p.a, q.u1, q.v1, 0); j.b = LocalToWorld(p.a, q.u2, q.v2, 0);
+        jobs.push_back(j); g_parkKinds.push_back(1);
+    };
     for (auto& it : p.items) {
         eng::InstantJob j; j.kind = 0; j.type = all[it.type].id;
         j.a = LocalToWorld(p.a, it.ou, it.ov, 0);
         j.rot = g_buildRotSign * (atan2f(p.a.uz, p.a.ux) + it.rot * kPi / 2);
-        jobs.push_back(j);
+        jobs.push_back(j); g_parkKinds.push_back(0);
     }
-    g_parkJobsB = (int)jobs.size();
-    std::vector<PathSeg> segs = p.paths; segs.insert(segs.end(), p.links.begin(), p.links.end());
-    for (auto& q : ParkPieces(segs)) {
-        eng::InstantJob j; j.kind = 2; j.lineType = g_parkPathKind - 1;
-        j.a = LocalToWorld(p.a, q.u1, q.v1, 0); j.b = LocalToWorld(p.a, q.u2, q.v2, 0);
-        jobs.push_back(j);
-    }
-    g_parkJobsP = (int)jobs.size() - g_parkJobsB;
+    for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] < (int)p.paths.size()) addPiece(pieces[k]);
+    for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] >= (int)p.paths.size()) addPiece(pieces[k]);
+    g_parkJobsB = (int)p.items.size();
+    g_parkJobsP = (int)pieces.size();
     for (auto& t : p.trees) {           // trees last: the game plants saplings that grow over time
-        eng::InstantJob j; j.kind = 6; j.type = kParkTrees[t.second]; j.a = LocalToWorld(p.a, t.first.u, t.first.v, 0);
-        jobs.push_back(j);
+        eng::InstantJob j; j.kind = 6; j.type = ParkTreeType(t.second); j.a = LocalToWorld(p.a, t.first.u, t.first.v, 0);
+        jobs.push_back(j); g_parkKinds.push_back(2);
     }
     g_parkJobsT = (int)p.trees.size();
     eng::QueueInstant(jobs);
@@ -687,7 +739,7 @@ void ParkTick() {
     if (g_parkRun == 1 && !eng::InstantBusy()) {
         std::vector<int> c; eng::InstantResults(c);
         int b = 0, l = 0, tr = 0;
-        for (size_t i = 0; i < c.size(); ++i) { if ((int)i < g_parkJobsB) b += c[i] == -1; else if ((int)i < g_parkJobsB + g_parkJobsP) l += c[i] == 1; else tr += c[i] == 1; }
+        for (size_t i = 0; i < c.size() && i < g_parkKinds.size(); ++i) { int k = g_parkKinds[i]; if (k == 0) b += c[i] == -1; else if (k == 1) l += c[i] == 1; else tr += c[i] == 1; }
         char t[200]; snprintf(t, sizeof(t), T("Построено: украшений %d/%d, дорожек %d/%d, деревьев %d/%d"), b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
         g_parkNote = t; g_parkRun = 0;
         Log("park summary: decorations %d/%d, footpaths %d/%d, trees %d/%d", b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
@@ -717,6 +769,17 @@ void ParkTick() {
             char seed[64] = ""; float dx = 0, dz = 0, w = 160, h = 110; int build = 1;
             sscanf(arg, "%63s %f %f %d %f %f", seed, &dx, &dz, &build, &w, &h);
             if (seed[0] == 'P') ParkSeedParse(seed);
+            {   // test: DistrictPlanner.parktext = "<planting mode 0-4> [text]" - the way of planting and a text of plants
+                std::wstring tf = GameDir() + L"DistrictPlanner.parktext";
+                if (FILE* f = _wfopen(tf.c_str(), L"rb")) {
+                    char line[128] = ""; size_t nr = fread(line, 1, sizeof(line) - 1, f); line[nr] = 0; fclose(f); DeleteFileW(tf.c_str());
+                    int mode = 0, used = 0; sscanf(line, "%d %n", &mode, &used);
+                    g_parkTreeMode = std::clamp(mode, 0, 4);
+                    char* txt = line + used; txt[strcspn(txt, "\r\n")] = 0;
+                    strncpy(g_parkText, txt, sizeof(g_parkText) - 1); g_parkTextOn = g_parkText[0] != 0;
+                    Log("park test: planting mode %d, text '%s'", g_parkTreeMode, g_parkText);
+                }
+            }
             V3 c; if (ViewCentre(c)) {
                 c.x += dx; c.z += dz;
                 std::vector<V3> pts = { { c.x - w / 2, 0, c.z - h / 2 }, { c.x + w / 2, 0, c.z - h / 2 }, { c.x + w / 2, 0, c.z + h / 2 }, { c.x - w / 2, 0, c.z + h / 2 } };
@@ -805,6 +868,7 @@ void ParkPanel() {
     const char* kinds[] = { T("тропа"), T("гравий"), T("асфальт") };
     ImGui::SetNextItemWidth(FitW(200)); ImGui::Combo(T("покрытие дорожек"), &g_parkPathKind, kinds, 3);
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
+    re |= ParkPlantsUI();
     if (g_park.ok) { FlowSameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }
     if (re && g_park.ok && !ImGui::IsMouseDown(0)) GenPark();
     else if (re && g_park.ok) g_parkDirty = true;
