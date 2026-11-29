@@ -49,7 +49,7 @@ std::vector<ServiceRule> g_services = {     // labels are translated with T() wh
     { "UNIVERSITY",    "Университет",            true,  6000, -1, "university_technical" },
     { "KINO",          "Кинотеатр / культура",   true,  5000, -1, "kino", 0.10f, "kino,kino_druzba" },
     { "SPORT",         "Спорт: футбольное поле", true,  3000, -1, "playground_football" },
-    { "SPORT",         "Спорт: теннис",          true,  2500, -1, "playground_tenis" },
+    { "SPORT",         "Спорт: теннис",          false, 2500, -1, "playground_tenis" },   // off: the user asked for no tennis courts (2026-11-29)
     { "ATTRACTION",    "Бассейн / пляж",         false, 8000, -1, "co_swimmingpool" },
     { "MONUMENT",      "Памятник",               true,  4000, -1, "monument_statue_small" },
     { "MONUMENT",      "Фонтан",                 true,  3000, -1, "fountain1" },
