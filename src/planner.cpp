@@ -31,6 +31,49 @@ bool PolyContains(const std::vector<V2>& poly, float u, float v) {
     return in;
 }
 
+// Every span inside the outline at height v (a concave outline - an L, a U, a bite - has several; streets go along each
+// one, not only along the widest: the rest of such a district had no street, user screenshot 2026-11-29).
+static std::vector<std::pair<float, float>> PolyScanAll(const std::vector<V2>& poly, float v) {
+    std::vector<float> xs;
+    size_t n = poly.size();
+    for (size_t i = 0; i < n; ++i) {
+        const V2& a = poly[i]; const V2& b = poly[(i + 1) % n];
+        if ((a.v <= v && b.v > v) || (b.v <= v && a.v > v)) xs.push_back(a.u + (v - a.v) / (b.v - a.v) * (b.u - a.u));
+    }
+    std::sort(xs.begin(), xs.end());
+    std::vector<std::pair<float, float>> out;
+    for (size_t i = 0; i + 1 < xs.size(); i += 2) out.push_back({ xs[i], xs[i + 1] });
+    return out;
+}
+// The outline moved d metres inward (mitred corners, sharp ones clamped).
+static std::vector<V2> InsetPoly(const std::vector<V2>& p, float d) {
+    size_t n = p.size(); if (n < 3) return p;
+    float area2 = 0;
+    for (size_t i = 0; i < n; ++i) { const V2& a = p[i]; const V2& b = p[(i + 1) % n]; area2 += a.u * b.v - b.u * a.v; }
+    float sgn = area2 > 0 ? 1.0f : -1.0f;
+    std::vector<V2> out(n);
+    for (size_t i = 0; i < n; ++i) {
+        const V2& p0 = p[(i + n - 1) % n]; const V2& p1 = p[i]; const V2& p2 = p[(i + 1) % n];
+        float l1 = std::max(0.01f, hypotf(p1.u - p0.u, p1.v - p0.v)), l2 = std::max(0.01f, hypotf(p2.u - p1.u, p2.v - p1.v));
+        V2 n1{ -(p1.v - p0.v) / l1 * sgn, (p1.u - p0.u) / l1 * sgn }, n2{ -(p2.v - p1.v) / l2 * sgn, (p2.u - p1.u) / l2 * sgn };
+        float k = d / std::max(0.3f, 1 + n1.u * n2.u + n1.v * n2.v);
+        out[i] = { p1.u + (n1.u + n2.u) * k, p1.v + (n1.v + n2.v) * k };
+    }
+    return out;
+}
+// Distance along (du, dv) from (u, v) to the first crossing of the outline, or -1.
+static float RayToPoly(const std::vector<V2>& poly, float u, float v, float du, float dv) {
+    float best = -1; size_t n = poly.size();
+    for (size_t i = 0; i < n; ++i) {
+        const V2& a = poly[i]; const V2& b = poly[(i + 1) % n];
+        float eu = b.u - a.u, ev = b.v - a.v, den = du * ev - dv * eu;
+        if (fabsf(den) < 1e-6f) continue;
+        float t = ((a.u - u) * ev - (a.v - v) * eu) / den, s = ((a.u - u) * dv - (a.v - v) * du) / den;
+        if (t > 0.01f && s >= 0 && s <= 1 && (best < 0 || t < best)) best = t;
+    }
+    return best;
+}
+
 namespace {
 struct Item { int type; float w, d; bool rotated; int rot; };
 const float kApron = 8.0f, kSide = 1.5f;
@@ -199,6 +242,153 @@ struct WalkNet {
 }
 
 float Demand(const BuildingType& t, float perPerson, int k);
+// The street round the outline (user, 2026-11-29: "no road round the zone" - it existed for the village layout
+// only), shared by every layout: fills r.roads with its legs and corner arcs / crossings, ringLegs with the road as
+// built, cuts the main street (at roadV) to end on it, and returns the ring axis (streets inside end on it).
+static std::vector<V2> RingRoad(const PlanInput& in, float hw, float roadV, PlanResult& r, std::vector<RoadSeg>& ringLegs) {
+    std::vector<V2> lanePoly = in.poly;
+    float area2 = 0; size_t n = in.poly.size();
+    for (size_t i = 0; i < n; ++i) { const V2& a = in.poly[i]; const V2& b = in.poly[(i + 1) % n]; area2 += a.u * b.v - b.u * a.v; }
+    float sgn = area2 > 0 ? 1.0f : -1.0f, inset = hw + 1;
+    // A brush / free outline has dozens of short edges; a ring along them was a chain of 12-50 m pieces joined at
+    // small kinks, and the game refuses a kink between two pieces (only straight runs, arcs and junctions): 15 of
+    // 60 pieces refused in the user's test. The ring follows a simplified outline instead - legs >= 35 m, no
+    // corner flatter than ~6 degrees - and every corner gets an arc.
+    std::vector<V2> sp = in.poly;
+    auto height = [&](size_t i) {
+        size_t m = sp.size(); const V2& p0 = sp[(i + m - 1) % m]; const V2& p1 = sp[i]; const V2& p2 = sp[(i + 1) % m];
+        float L = std::max(0.01f, hypotf(p2.u - p0.u, p2.v - p0.v));
+        return fabsf((p1.u - p0.u) * (p2.v - p0.v) - (p1.v - p0.v) * (p2.u - p0.u)) / L;
+    };
+    while (sp.size() > 3) {
+        size_t m = sp.size(), worst = 0; float wh = 1e9f;
+        for (size_t i = 0; i < m; ++i) {
+            const V2& p0 = sp[(i + m - 1) % m]; const V2& p1 = sp[i]; const V2& p2 = sp[(i + 1) % m];
+            float l1 = hypotf(p1.u - p0.u, p1.v - p0.v), l2 = hypotf(p2.u - p1.u, p2.v - p1.v);
+            float h = height(i);
+            float t = acosf(std::clamp(((p1.u - p0.u) * (p2.u - p1.u) + (p1.v - p0.v) * (p2.v - p1.v)) / std::max(0.01f, l1 * l2), -1.0f, 1.0f));
+            // a vertex goes when it hardly bends the outline, or when one of its legs is short
+            float score = (h < 10 || t < 0.1f) ? h : (std::min(l1, l2) < 35 ? 100 + h : 1e9f);
+            if (score < wh) { wh = score; worst = i; }
+        }
+        if (wh >= 1e8f) break;
+        sp.erase(sp.begin() + worst);
+    }
+    if (sp.size() != n) Log("ring road: outline %d points -> %d corners", (int)n, (int)sp.size());
+    n = sp.size();
+    std::vector<V2> ring(n);
+    for (size_t i = 0; i < n; ++i) {
+        const V2& p0 = sp[(i + n - 1) % n]; const V2& p1 = sp[i]; const V2& p2 = sp[(i + 1) % n];
+        float d1u = p1.u - p0.u, d1v = p1.v - p0.v, l1 = std::max(0.01f, hypotf(d1u, d1v));
+        float d2u = p2.u - p1.u, d2v = p2.v - p1.v, l2 = std::max(0.01f, hypotf(d2u, d2v));
+        V2 n1{ -d1v / l1 * sgn, d1u / l1 * sgn }, n2{ -d2v / l2 * sgn, d2u / l2 * sgn };   // inward normals
+        float dot = n1.u * n2.u + n1.v * n2.v, k = inset / std::max(0.3f, 1 + dot);
+        ring[i] = { p1.u + (n1.u + n2.u) * k, p1.v + (n1.v + n2.v) * k };
+    }
+    // rounded corners: both legs stop r metres short of the corner, an arc piece joins them (the game bends a
+    // piece that starts on the end of another to continue its direction - that is the arc). Corners flatter
+    // than 25 degrees stay sharp.
+    std::vector<V2> a(n), b(n);          // a[i]: where the leg into corner i stops, b[i]: where the leg out of it starts
+    std::vector<char> round(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        const V2& p0 = ring[(i + n - 1) % n]; const V2& p1 = ring[i]; const V2& p2 = ring[(i + 1) % n];
+        float l1 = hypotf(p1.u - p0.u, p1.v - p0.v), l2 = hypotf(p2.u - p1.u, p2.v - p1.v);
+        V2 d1{ (p1.u - p0.u) / std::max(0.01f, l1), (p1.v - p0.v) / std::max(0.01f, l1) }, d2{ (p2.u - p1.u) / std::max(0.01f, l2), (p2.v - p1.v) / std::max(0.01f, l2) };
+        float turn = acosf(std::clamp(d1.u * d2.u + d1.v * d2.v, -1.0f, 1.0f));
+        float rr = std::min({ 18.0f, l1 * 0.4f, l2 * 0.4f });
+        round[i] = turn > 0.05f && rr > 4;      // every real corner is an arc: a kink between two pieces is refused
+        if (in.ringCorners == 1 && turn > 0.6f) round[i] = 0;   // a crossing with stubs instead (below)
+        a[i] = round[i] ? V2{ p1.u - d1.u * rr, p1.v - d1.v * rr } : p1;
+        b[i] = round[i] ? V2{ p1.u + d2.u * rr, p1.v + d2.v * rr } : p1;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        size_t j = (i + 1) % n;
+        r.roads.push_back({ b[i].u, b[i].v, a[j].u, a[j].v, hw * 2 });                  // the straight leg
+        ringLegs.push_back({ b[i].u, b[i].v, a[j].u, a[j].v, hw * 2 });                       // the road as built: straight leg...
+        if (round[j]) ringLegs.push_back({ a[j].u, a[j].v, b[j].u, b[j].v, hw * 2 });          // ...and the arc's chord
+        if (round[j]) { RoadSeg arc{ a[j].u, a[j].v, b[j].u, b[j].v, hw * 2 }; arc.curve = true; r.roads.push_back(arc); }
+    }
+    // corners as crossings (user, 2026-11-29: "a junction with stubs sticking out, or a soft corner - a choice"):
+    // both streets run 12 m past the corner, the four pieces meet in one node
+    if (in.ringCorners == 1)
+        for (size_t i = 0; i < n; ++i) {
+            if (round[i]) continue;
+            const V2& p0 = ring[(i + n - 1) % n]; const V2& p1 = ring[i]; const V2& p2 = ring[(i + 1) % n];
+            float l1 = std::max(0.01f, hypotf(p1.u - p0.u, p1.v - p0.v)), l2 = std::max(0.01f, hypotf(p2.u - p1.u, p2.v - p1.v));
+            float turn = acosf(std::clamp(((p1.u - p0.u) * (p2.u - p1.u) + (p1.v - p0.v) * (p2.v - p1.v)) / (l1 * l2), -1.0f, 1.0f));
+            if (turn <= 0.6f) continue;
+            const float stub = 12.0f;
+            r.roads.push_back({ p1.u, p1.v, p1.u + (p1.u - p0.u) / l1 * stub, p1.v + (p1.v - p0.v) / l1 * stub, hw * 2 });
+            r.roads.push_back({ p1.u, p1.v, p1.u - (p2.u - p1.u) / l2 * stub, p1.v - (p2.v - p1.v) / l2 * stub, hw * 2 });
+        }
+    lanePoly = ring;
+    // the main street (laid before) must end on the ring, not 5 m past it: that stub was merged away and the
+    // ring and the lanes then ended mid-way on the main street - refused (v0.49.0 log)
+    for (auto& rd : r.roads) {
+        if (rd.curve || fabsf(rd.v1 - roadV) > 0.5f || fabsf(rd.v2 - roadV) > 0.5f) continue;
+        float L2, R2;
+        if (!PolyScan(lanePoly, roadV, L2, R2)) continue;
+        float a = std::max(std::min(rd.u1, rd.u2), L2), b = std::min(std::max(rd.u1, rd.u2), R2);
+        if (b - a > 1) { rd.u1 = a; rd.u2 = b; }
+    }
+    r.roads.erase(std::remove_if(r.roads.begin(), r.roads.end(), [&](const RoadSeg& rd) {
+        return !rd.curve && fabsf(rd.v1 - roadV) < 0.5f && fabsf(rd.u2 - rd.u1) < 1; }), r.roads.end());
+    return lanePoly;
+}
+
+// Streets inside meeting the ring: a clean T stays, a sharp angle or a meeting near an arc stops 15 m short, a
+// street running along the ring is dropped.
+static void RingJunctions(PlanResult& r, const std::vector<RoadSeg>& ringLegs, float hw) {
+    // A street meeting the ring at a sharp angle (< 45 deg) is refused by the game (in-game selftest 5: a lane ran into
+    // the ring at ~25 deg and was refused together with the rest of its run). Such a street stops 15 m short of the
+    // ring instead; one meeting it near an arc (within 20 m of its ends) stops short too.
+    for (auto& rd : r.roads) {
+        if (rd.curve || ringLegs.empty()) continue;
+        bool isRing = false;     // a ring piece lies on a ring edge with both ends
+        for (auto& lg : ringLegs) {
+            float du = lg.u2 - lg.u1, dv = lg.v2 - lg.v1, l2 = std::max(1e-4f, du * du + dv * dv);
+            auto off = [&](float pu, float pv) { float t = std::clamp(((pu - lg.u1) * du + (pv - lg.v1) * dv) / l2, 0.0f, 1.0f); return hypotf(lg.u1 + du * t - pu, lg.v1 + dv * t - pv); };
+            if (off(rd.u1, rd.v1) < 0.5f && off(rd.u2, rd.v2) < 0.5f) isRing = true;
+        }
+        if (isRing) continue;
+        for (int e = 0; e < 2 && rd.width > 0; ++e) {
+            float pu = e ? rd.u2 : rd.u1, pv = e ? rd.v2 : rd.v1;
+            for (auto& lg : ringLegs) {
+                float du = lg.u2 - lg.u1, dv = lg.v2 - lg.v1, l2 = du * du + dv * dv;
+                if (l2 < 1) continue;
+                float t = std::clamp(((pu - lg.u1) * du + (pv - lg.v1) * dv) / l2, 0.0f, 1.0f);
+                // near the ring as built (in game: a street ending 6 m off the ring, inside its carriageway at an arc,
+                // and a street running 6 m beside it were refused on clear ground)
+                if (hypotf(lg.u1 + du * t - pu, lg.v1 + dv * t - pv) > hw * 2 + 4) continue;
+                float ru = rd.u2 - rd.u1, rv = rd.v2 - rd.v1, rl = hypotf(ru, rv), ll = sqrtf(l2);
+                float sn = fabsf(ru * dv - rv * du) / std::max(0.01f, rl * ll);
+                float fromEnd = std::min(t, 1 - t) * ll;
+                if (sn >= 0.7f && fromEnd >= 12 && hypotf(lg.u1 + du * t - pu, lg.v1 + dv * t - pv) < 1.5f) break;   // a clean T on a straight leg
+                if (sn < 0.5f) {                  // nearly along the ring (< 30 deg): the street duplicates it - dropped
+                    Log("ring road: street u %.0f v %.0f - u %.0f v %.0f runs along the ring (%.0f deg), dropped", rd.u1, rd.v1, rd.u2, rd.v2, asinf(sn) * 57.3f);
+                    rd.width = -1; break;
+                }
+                if (rl < 35) break;               // too short to pull back: leave it
+                float k = 15.0f / rl;
+                if (e) { rd.u2 -= ru * k; rd.v2 -= rv * k; } else { rd.u1 += ru * k; rd.v1 += rv * k; }
+                Log("ring road: street end at u %.0f v %.0f meets the ring at %.0f deg%s, stopped 15 m short", pu, pv,
+                    asinf(std::min(1.0f, sn)) * 57.3f, fromEnd < 12 ? " next to an arc" : "");
+                break;
+            }
+        }
+    }
+    r.roads.erase(std::remove_if(r.roads.begin(), r.roads.end(), [](const RoadSeg& x) { return x.width < 0; }), r.roads.end());
+}
+
+// A ring road along any outline (parks, ready-made sets): legs and corner arcs, and its axis.
+std::vector<RoadSeg> RingRoadAlong(const std::vector<V2>& poly, float hw, std::vector<V2>* axis) {
+    PlanInput in; in.poly = poly; in.ringCorners = 0;
+    PlanResult r; std::vector<RoadSeg> legs;
+    std::vector<V2> ax = RingRoad(in, hw, -1e9f, r, legs);
+    if (axis) *axis = ax;
+    return r.roads;
+}
+
 PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
     DIAG_SCOPE("plan.MakePlanImpl");
     PlanResult r;
@@ -382,94 +572,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         // optional street round the outline: its axis runs hw + 1 m inside the edge; the lanes stop at it
         std::vector<V2> lanePoly = in.poly;
         std::vector<RoadSeg> ringLegs;          // the ring road's pieces (for the junction angle check below)
-        if (in.ringRoad && roadHalf > 0 && in.poly.size() >= 3) {
-            float area2 = 0; size_t n = in.poly.size();
-            for (size_t i = 0; i < n; ++i) { const V2& a = in.poly[i]; const V2& b = in.poly[(i + 1) % n]; area2 += a.u * b.v - b.u * a.v; }
-            float sgn = area2 > 0 ? 1.0f : -1.0f, inset = hw + 1;
-            // A brush / free outline has dozens of short edges; a ring along them was a chain of 12-50 m pieces joined at
-            // small kinks, and the game refuses a kink between two pieces (only straight runs, arcs and junctions): 15 of
-            // 60 pieces refused in the user's test. The ring follows a simplified outline instead - legs >= 35 m, no
-            // corner flatter than ~6 degrees - and every corner gets an arc.
-            std::vector<V2> sp = in.poly;
-            auto height = [&](size_t i) {
-                size_t m = sp.size(); const V2& p0 = sp[(i + m - 1) % m]; const V2& p1 = sp[i]; const V2& p2 = sp[(i + 1) % m];
-                float L = std::max(0.01f, hypotf(p2.u - p0.u, p2.v - p0.v));
-                return fabsf((p1.u - p0.u) * (p2.v - p0.v) - (p1.v - p0.v) * (p2.u - p0.u)) / L;
-            };
-            while (sp.size() > 3) {
-                size_t m = sp.size(), worst = 0; float wh = 1e9f;
-                for (size_t i = 0; i < m; ++i) {
-                    const V2& p0 = sp[(i + m - 1) % m]; const V2& p1 = sp[i]; const V2& p2 = sp[(i + 1) % m];
-                    float l1 = hypotf(p1.u - p0.u, p1.v - p0.v), l2 = hypotf(p2.u - p1.u, p2.v - p1.v);
-                    float h = height(i);
-                    float t = acosf(std::clamp(((p1.u - p0.u) * (p2.u - p1.u) + (p1.v - p0.v) * (p2.v - p1.v)) / std::max(0.01f, l1 * l2), -1.0f, 1.0f));
-                    // a vertex goes when it hardly bends the outline, or when one of its legs is short
-                    float score = (h < 10 || t < 0.1f) ? h : (std::min(l1, l2) < 35 ? 100 + h : 1e9f);
-                    if (score < wh) { wh = score; worst = i; }
-                }
-                if (wh >= 1e8f) break;
-                sp.erase(sp.begin() + worst);
-            }
-            if (sp.size() != n) Log("ring road: outline %d points -> %d corners", (int)n, (int)sp.size());
-            n = sp.size();
-            std::vector<V2> ring(n);
-            for (size_t i = 0; i < n; ++i) {
-                const V2& p0 = sp[(i + n - 1) % n]; const V2& p1 = sp[i]; const V2& p2 = sp[(i + 1) % n];
-                float d1u = p1.u - p0.u, d1v = p1.v - p0.v, l1 = std::max(0.01f, hypotf(d1u, d1v));
-                float d2u = p2.u - p1.u, d2v = p2.v - p1.v, l2 = std::max(0.01f, hypotf(d2u, d2v));
-                V2 n1{ -d1v / l1 * sgn, d1u / l1 * sgn }, n2{ -d2v / l2 * sgn, d2u / l2 * sgn };   // inward normals
-                float dot = n1.u * n2.u + n1.v * n2.v, k = inset / std::max(0.3f, 1 + dot);
-                ring[i] = { p1.u + (n1.u + n2.u) * k, p1.v + (n1.v + n2.v) * k };
-            }
-            // rounded corners: both legs stop r metres short of the corner, an arc piece joins them (the game bends a
-            // piece that starts on the end of another to continue its direction - that is the arc). Corners flatter
-            // than 25 degrees stay sharp.
-            std::vector<V2> a(n), b(n);          // a[i]: where the leg into corner i stops, b[i]: where the leg out of it starts
-            std::vector<char> round(n, 0);
-            for (size_t i = 0; i < n; ++i) {
-                const V2& p0 = ring[(i + n - 1) % n]; const V2& p1 = ring[i]; const V2& p2 = ring[(i + 1) % n];
-                float l1 = hypotf(p1.u - p0.u, p1.v - p0.v), l2 = hypotf(p2.u - p1.u, p2.v - p1.v);
-                V2 d1{ (p1.u - p0.u) / std::max(0.01f, l1), (p1.v - p0.v) / std::max(0.01f, l1) }, d2{ (p2.u - p1.u) / std::max(0.01f, l2), (p2.v - p1.v) / std::max(0.01f, l2) };
-                float turn = acosf(std::clamp(d1.u * d2.u + d1.v * d2.v, -1.0f, 1.0f));
-                float rr = std::min({ 18.0f, l1 * 0.4f, l2 * 0.4f });
-                round[i] = turn > 0.05f && rr > 4;      // every real corner is an arc: a kink between two pieces is refused
-                if (in.ringCorners == 1 && turn > 0.6f) round[i] = 0;   // a crossing with stubs instead (below)
-                a[i] = round[i] ? V2{ p1.u - d1.u * rr, p1.v - d1.v * rr } : p1;
-                b[i] = round[i] ? V2{ p1.u + d2.u * rr, p1.v + d2.v * rr } : p1;
-            }
-            for (size_t i = 0; i < n; ++i) {
-                size_t j = (i + 1) % n;
-                r.roads.push_back({ b[i].u, b[i].v, a[j].u, a[j].v, hw * 2 });                  // the straight leg
-                ringLegs.push_back({ b[i].u, b[i].v, a[j].u, a[j].v, hw * 2 });                       // the road as built: straight leg...
-                if (round[j]) ringLegs.push_back({ a[j].u, a[j].v, b[j].u, b[j].v, hw * 2 });          // ...and the arc's chord
-                if (round[j]) { RoadSeg arc{ a[j].u, a[j].v, b[j].u, b[j].v, hw * 2 }; arc.curve = true; r.roads.push_back(arc); }
-            }
-            // corners as crossings (user, 2026-11-29: "a junction with stubs sticking out, or a soft corner - a choice"):
-            // both streets run 12 m past the corner, the four pieces meet in one node
-            if (in.ringCorners == 1)
-                for (size_t i = 0; i < n; ++i) {
-                    if (round[i]) continue;
-                    const V2& p0 = ring[(i + n - 1) % n]; const V2& p1 = ring[i]; const V2& p2 = ring[(i + 1) % n];
-                    float l1 = std::max(0.01f, hypotf(p1.u - p0.u, p1.v - p0.v)), l2 = std::max(0.01f, hypotf(p2.u - p1.u, p2.v - p1.v));
-                    float turn = acosf(std::clamp(((p1.u - p0.u) * (p2.u - p1.u) + (p1.v - p0.v) * (p2.v - p1.v)) / (l1 * l2), -1.0f, 1.0f));
-                    if (turn <= 0.6f) continue;
-                    const float stub = 12.0f;
-                    r.roads.push_back({ p1.u, p1.v, p1.u + (p1.u - p0.u) / l1 * stub, p1.v + (p1.v - p0.v) / l1 * stub, hw * 2 });
-                    r.roads.push_back({ p1.u, p1.v, p1.u - (p2.u - p1.u) / l2 * stub, p1.v - (p2.v - p1.v) / l2 * stub, hw * 2 });
-                }
-            lanePoly = ring;
-            // the main street (laid before) must end on the ring, not 5 m past it: that stub was merged away and the
-            // ring and the lanes then ended mid-way on the main street - refused (v0.49.0 log)
-            for (auto& rd : r.roads) {
-                if (rd.curve || fabsf(rd.v1 - roadV) > 0.5f || fabsf(rd.v2 - roadV) > 0.5f) continue;
-                float L2, R2;
-                if (!PolyScan(lanePoly, roadV, L2, R2)) continue;
-                float a = std::max(std::min(rd.u1, rd.u2), L2), b = std::min(std::max(rd.u1, rd.u2), R2);
-                if (b - a > 1) { rd.u1 = a; rd.u2 = b; }
-            }
-            r.roads.erase(std::remove_if(r.roads.begin(), r.roads.end(), [&](const RoadSeg& rd) {
-                return !rd.curve && fabsf(rd.v1 - roadV) < 0.5f && fabsf(rd.u2 - rd.u1) < 1; }), r.roads.end());
-        }
+        if (in.ringRoad && roadHalf > 0 && in.poly.size() >= 3) lanePoly = RingRoad(in, hw, roadV, r, ringLegs);
         std::vector<float> hvs{ roadV };
         for (float v = roadV + P; v < maxV - front - 4; v += P) hvs.push_back(v);
         for (float v = roadV - P; v > minV + front + 4; v -= P) hvs.push_back(v);
@@ -506,45 +609,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 if (roadHalf > 0) { r.paths.push_back({ u - hw - 2, B, u - hw - 2, T }); r.paths.push_back({ u + hw + 2, B, u + hw + 2, T }); }
             }
         }
-        // A street meeting the ring at a sharp angle (< 45 deg) is refused by the game (in-game selftest 5: a lane ran into
-        // the ring at ~25 deg and was refused together with the rest of its run). Such a street stops 15 m short of the
-        // ring instead; one meeting it near an arc (within 20 m of its ends) stops short too.
-        for (auto& rd : r.roads) {
-            if (rd.curve || ringLegs.empty()) continue;
-            bool isRing = false;     // a ring piece lies on a ring edge with both ends
-            for (auto& lg : ringLegs) {
-                float du = lg.u2 - lg.u1, dv = lg.v2 - lg.v1, l2 = std::max(1e-4f, du * du + dv * dv);
-                auto off = [&](float pu, float pv) { float t = std::clamp(((pu - lg.u1) * du + (pv - lg.v1) * dv) / l2, 0.0f, 1.0f); return hypotf(lg.u1 + du * t - pu, lg.v1 + dv * t - pv); };
-                if (off(rd.u1, rd.v1) < 0.5f && off(rd.u2, rd.v2) < 0.5f) isRing = true;
-            }
-            if (isRing) continue;
-            for (int e = 0; e < 2 && rd.width > 0; ++e) {
-                float pu = e ? rd.u2 : rd.u1, pv = e ? rd.v2 : rd.v1;
-                for (auto& lg : ringLegs) {
-                    float du = lg.u2 - lg.u1, dv = lg.v2 - lg.v1, l2 = du * du + dv * dv;
-                    if (l2 < 1) continue;
-                    float t = std::clamp(((pu - lg.u1) * du + (pv - lg.v1) * dv) / l2, 0.0f, 1.0f);
-                    // near the ring as built (in game: a street ending 6 m off the ring, inside its carriageway at an arc,
-                    // and a street running 6 m beside it were refused on clear ground)
-                    if (hypotf(lg.u1 + du * t - pu, lg.v1 + dv * t - pv) > hw * 2 + 4) continue;
-                    float ru = rd.u2 - rd.u1, rv = rd.v2 - rd.v1, rl = hypotf(ru, rv), ll = sqrtf(l2);
-                    float sn = fabsf(ru * dv - rv * du) / std::max(0.01f, rl * ll);
-                    float fromEnd = std::min(t, 1 - t) * ll;
-                    if (sn >= 0.7f && fromEnd >= 12 && hypotf(lg.u1 + du * t - pu, lg.v1 + dv * t - pv) < 1.5f) break;   // a clean T on a straight leg
-                    if (sn < 0.5f) {                  // nearly along the ring (< 30 deg): the street duplicates it - dropped
-                        Log("ring road: street u %.0f v %.0f - u %.0f v %.0f runs along the ring (%.0f deg), dropped", rd.u1, rd.v1, rd.u2, rd.v2, asinf(sn) * 57.3f);
-                        rd.width = -1; break;
-                    }
-                    if (rl < 35) break;               // too short to pull back: leave it
-                    float k = 15.0f / rl;
-                    if (e) { rd.u2 -= ru * k; rd.v2 -= rv * k; } else { rd.u1 += ru * k; rd.v1 += rv * k; }
-                    Log("ring road: street end at u %.0f v %.0f meets the ring at %.0f deg%s, stopped 15 m short", pu, pv,
-                        asinf(std::min(1.0f, sn)) * 57.3f, fromEnd < 12 ? " next to an arc" : "");
-                    break;
-                }
-            }
-        }
-        r.roads.erase(std::remove_if(r.roads.begin(), r.roads.end(), [](const RoadSeg& x) { return x.width < 0; }), r.roads.end());
+        RingJunctions(r, ringLegs, hw);
         std::sort(lanes.begin(), lanes.end(), [&](const Lane& a, const Lane& b) { return fabsf(a.v - roadV) < fabsf(b.v - roadV); });
         // Stops spread over the whole area, not in a row on the main street: greedy cover of the area (points every
         // 25 m) within the walking radius; each stop goes on the street and spot that covers most still-uncovered
@@ -1220,6 +1285,11 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         const float hw = roadHalf;
         const float inset = 3.0f;                       // from the street's edge to the backs of the houses
         std::vector<float> hvs, vus;                    // horizontal streets (v), vertical streets (u)
+        // Street round the outline (user, 2026-11-29: "no road round the perimeter" - the switch worked for the village
+        // only). Streets inside end on its axis; houses keep to the outline moved in by the ring and its verge (bpoly).
+        std::vector<V2> lanePoly = in.poly, bpoly = in.poly; std::vector<RoadSeg> ringLegs;
+        const bool ring = in.ringRoad && hw > 0 && in.poly.size() >= 3;
+        if (ring) { lanePoly = RingRoad(in, hw, roadV, r, ringLegs); bpoly = InsetPoly(lanePoly, hw + inset); }
         if (hw > 0) {
             hvs.push_back(roadV);
             for (float v = roadV + S; v < maxV - 0.6f * S; v += S) hvs.push_back(v);
@@ -1230,26 +1300,35 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (!in.crossRoad && S > 1e5f) vus.clear();
             std::sort(vus.begin(), vus.end());
             for (auto& x : vus) for (auto& st : r.stops) if (fabsf(x - st.u) < 35) x = st.u + (x >= st.u ? 35.0f : -35.0f);
-            for (float v : hvs) {
-                if (v == roadV) continue;
-                float L, R;
-                if (!PolyScan(in.poly, v, L, R) || R - L < 30) continue;
+            // every span of a concave outline gets its street (the main street's other spans too)
+            for (float v : hvs) for (auto& sp : PolyScanAll(lanePoly, v)) {
+                float L = sp.first, R = sp.second;
+                if (R - L < 30) continue;
+                if (v == roadV) {
+                    bool have = false;
+                    for (auto& rd : r.roads) if (!rd.curve && fabsf(rd.v1 - roadV) < 0.01f && fabsf(rd.v2 - roadV) < 0.01f &&
+                                                 std::max(rd.u1, rd.u2) > L + 1 && std::min(rd.u1, rd.u2) < R - 1) have = true;
+                    if (have) continue;
+                }
                 r.roads.push_back({ L, v, R, v, hw * 2 });
                 r.paths.push_back({ L, v - hw - 2, R, v - hw - 2 }); r.paths.push_back({ L, v + hw + 2, R, v + hw + 2 });   // pavements: walking lines only
             }
-            std::vector<V2> tp; for (auto& q : in.poly) tp.push_back({ q.v, q.u });
-            for (float u : vus) {
-                float B, T;
-                if (!PolyScan(tp, u, B, T) || T - B < 30) continue;
+            std::vector<V2> tp; for (auto& q : lanePoly) tp.push_back({ q.v, q.u });
+            for (float u : vus) for (auto& sp : PolyScanAll(tp, u)) {
+                float B = sp.first, T = sp.second;
+                if (T - B < 30) continue;
                 std::vector<float> cuts{ B };
-                for (auto& rd : r.roads) if (fabsf(rd.v1 - rd.v2) < 0.01f && rd.v1 > B + 5 && rd.v1 < T - 5 && u > std::min(rd.u1, rd.u2) && u < std::max(rd.u1, rd.u2)) cuts.push_back(rd.v1);
+                for (auto& rd : r.roads) if (!rd.curve && fabsf(rd.v1 - rd.v2) < 0.01f && rd.v1 > B + 5 && rd.v1 < T - 5 && u > std::min(rd.u1, rd.u2) && u < std::max(rd.u1, rd.u2)) cuts.push_back(rd.v1);
                 cuts.push_back(T); std::sort(cuts.begin(), cuts.end());
                 for (size_t k = 0; k + 1 < cuts.size(); ++k) if (cuts[k + 1] - cuts[k] > 10) r.roads.push_back({ u, cuts[k], u, cuts[k + 1], hw * 2 });
                 r.paths.push_back({ u - hw - 2, B, u - hw - 2, T }); r.paths.push_back({ u + hw + 2, B, u + hw + 2, T });
             }
+            if (ring) RingJunctions(r, ringLegs, hw);
         }
         // the blocks, nearest to the middle of the main street first
-        struct Blk { float u0, u1, v0, v1; bool sS, sN, sW, sE; float sv, nv, wu, eu; };
+        struct Blk { float u0, u1, v0, v1; bool sS, sN, sW, sE; float sv, nv, wu, eu;
+                     bool oS, oN, oW, oE;        // outer side facing the ring road
+                     bool fS, fN, fW, fE; };     // side pulled in from its street (fitted into the outline)
         std::vector<Blk> blks;
         {
             std::vector<float> ub{ minU }, vb{ minV };
@@ -1258,6 +1337,29 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             for (float v : hvs) vb.push_back(v);
             vb.push_back(maxV);
             auto edge = [&](float s, bool isStreetMain) { return isStreetMain ? roadBand + 1.0f : hw + inset; };
+            // A block cut by the outline is pulled in until its edges lie inside (a crooked outline left whole blocks
+            // empty: their edge rows fell outside, user screenshot 2026-11-29); a side moved far from its street keeps
+            // its gate but no longer counts as lying on the street.
+            auto fitBlock = [&](Blk& b) {
+                const float u0 = b.u0, u1 = b.u1, v0 = b.v0, v1 = b.v1;
+                for (int guard = 0; guard < 400; ++guard) {
+                    if (b.u1 - b.u0 < 40 || b.v1 - b.v0 < 40) return false;
+                    int out[4] = {}; const int N = 16;
+                    for (int k = 0; k <= N; ++k) {
+                        float t = (float)k / N, u = b.u0 + (b.u1 - b.u0) * t, v = b.v0 + (b.v1 - b.v0) * t;
+                        if (!PolyContains(bpoly, u, b.v0)) ++out[0];
+                        if (!PolyContains(bpoly, u, b.v1)) ++out[1];
+                        if (!PolyContains(bpoly, b.u0, v)) ++out[2];
+                        if (!PolyContains(bpoly, b.u1, v)) ++out[3];
+                    }
+                    int w = 0; for (int k = 1; k < 4; ++k) if (out[k] > out[w]) w = k;
+                    if (out[w] == 0) break;
+                    if (w == 0) b.v0 += 3; else if (w == 1) b.v1 -= 3; else if (w == 2) b.u0 += 3; else b.u1 -= 3;
+                }
+                if (b.u1 - b.u0 < 40 || b.v1 - b.v0 < 40) return false;
+                b.fS = b.v0 - v0 > 12; b.fN = v1 - b.v1 > 12; b.fW = b.u0 - u0 > 12; b.fE = u1 - b.u1 > 12;
+                return true;
+            };
             for (size_t a = 0; a + 1 < ub.size(); ++a)
                 for (size_t c = 0; c + 1 < vb.size(); ++c) {
                     Blk b{};
@@ -1267,7 +1369,9 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     b.u1 = ub[a + 1] - (b.sE ? edge(ub[a + 1], false) : margin);
                     b.v0 = vb[c] + (b.sS ? edge(vb[c], vb[c] == roadV) : margin);
                     b.v1 = vb[c + 1] - (b.sN ? edge(vb[c + 1], vb[c + 1] == roadV) : margin);
-                    if (b.u1 - b.u0 < 40 || b.v1 - b.v0 < 40) continue;
+                    // with the ring, the outer sides look at it: their gates run to its axis
+                    if (ring) { b.oW = !b.sW; b.oE = !b.sE; b.oS = !b.sS; b.oN = !b.sN; }
+                    if (!fitBlock(b)) continue;
                     blks.push_back(b);
                 }
             std::sort(blks.begin(), blks.end(), [&](const Blk& x, const Blk& y) {
@@ -1280,10 +1384,13 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         size_t hi = 0;
         int unplacedSvc = 0;
         auto inside = [&](float cu, float cv, float w, float d) {
-            return PolyContains(in.poly, cu - w / 2, cv - d / 2) && PolyContains(in.poly, cu + w / 2, cv - d / 2) &&
-                   PolyContains(in.poly, cu - w / 2, cv + d / 2) && PolyContains(in.poly, cu + w / 2, cv + d / 2);
+            return PolyContains(bpoly, cu - w / 2, cv - d / 2) && PolyContains(bpoly, cu + w / 2, cv - d / 2) &&
+                   PolyContains(bpoly, cu - w / 2, cv + d / 2) && PolyContains(bpoly, cu + w / 2, cv + d / 2) &&
+                   PolyContains(bpoly, cu, cv - d / 2) && PolyContains(bpoly, cu, cv + d / 2) &&
+                   PolyContains(bpoly, cu - w / 2, cv) && PolyContains(bpoly, cu + w / 2, cv);
         };
         float lastDepth = 0;
+        float curB[4] = { -1e9f, 1e9f, -1e9f, 1e9f };      // the block being filled: u0 u1 v0 v1
         // place one item; side 0 S (back at v=edge, entrance +v), 1 N, 2 W (back at u=edge, entrance +u), 3 E.
         // t = start along the side; returns the frontage used, 0 = did not fit here
         auto putAt = [&](const Item& it0, int side, float edgeCoord, float t, int net, int role, int grp, bool roadOut) -> float {
@@ -1314,6 +1421,9 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (side < 2) { cu = t + F / 2; cv = side == 0 ? edgeCoord + rawDepth / 2 : edgeCoord - rawDepth / 2; w = F; d = rawDepth; }
             else { cv = t + F / 2; cu = side == 2 ? edgeCoord + rawDepth / 2 : edgeCoord - rawDepth / 2; w = rawDepth; d = F; }
             if (!inside(cu, cv, w, d)) return -F;
+            // within the block: a block fitted into a crooked outline can be narrower than a deep house turned along
+            // its side, which then stood on the street next to it (offline U-shaped outline)
+            if (cu - w / 2 < curB[0] - 0.5f || cu + w / 2 > curB[1] + 0.5f || cv - d / 2 < curB[2] - 0.5f || cv + d / 2 > curB[3] + 0.5f) return -F;
             if (busy(cu, cv, w, d) || heightRange(cu, cv, w, d) > in.maxDiff) return -F;
             Placed pb{ it0.type, cu, cv, w, d, (rot & 1) != 0 };
             pb.rot = rot;
@@ -1434,6 +1544,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         };
         for (size_t bi = 0; bi < blks.size(); ++bi) {
             const Blk& b = blks[bi];
+            curB[0] = b.u0; curB[1] = b.u1; curB[2] = b.v0; curB[3] = b.v1;
             bool fill = hi < houses.size();
             if (!fill && svcAll.empty()) break;
             // services of this block: one of each kind (never two schools side by side); once the houses are used
@@ -1460,11 +1571,12 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 if (b.sN && fabsf(b.nv - roadV) < 0.01f && fabsf(st.ov - b.nv) < 1) { gN = st.u; stopN = true; stopEdgeN = st.v - st.d / 2 - 1; }
             }
             // edge rows: street-side services and nodes go in the row facing the main street first
-            float dS = edgeRow(0, b.v0, b.u0, b.u1, gS, stopS, svc, fill, b.sS);
-            float dN = edgeRow(1, b.v1, b.u0, b.u1, gN, stopN, svc, fill, b.sN);
+            const bool stS = (b.sS || b.oS) && !b.fS, stN = (b.sN || b.oN) && !b.fN, stW = (b.sW || b.oW) && !b.fW, stE = (b.sE || b.oE) && !b.fE;
+            float dS = edgeRow(0, b.v0, b.u0, b.u1, gS, stopS, svc, fill, stS);
+            float dN = edgeRow(1, b.v1, b.u0, b.u1, gN, stopN, svc, fill, stN);
             float wv0 = b.v0 + std::max(dS, 4.0f) + 2, wv1 = b.v1 - std::max(dN, 4.0f) - 2;
-            float dW = wv1 - wv0 > 20 ? edgeRow(2, b.u0, wv0, wv1, gW, false, svc, fill, b.sW) : 0;
-            float dE = wv1 - wv0 > 20 ? edgeRow(3, b.u1, wv0, wv1, gE, false, svc, fill, b.sE) : 0;
+            float dW = wv1 - wv0 > 20 ? edgeRow(2, b.u0, wv0, wv1, gW, false, svc, fill, stW) : 0;
+            float dE = wv1 - wv0 > 20 ? edgeRow(3, b.u1, wv0, wv1, gE, false, svc, fill, stE) : 0;
             // the ring
             float rv0 = b.v0 + std::max(dS, 0.0f) + 1.5f, rv1 = b.v1 - std::max(dN, 0.0f) - 1.5f;
             float ru0 = b.u0 + std::max(dW, 0.0f) + 1.5f, ru1 = b.u1 - std::max(dE, 0.0f) - 1.5f;
@@ -1474,10 +1586,45 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 r.paths.push_back({ ru1, rv1, ru0, rv1 }); r.paths.push_back({ ru0, rv1, ru0, rv0 });
             }
             // gates to the streets
-            if (b.sS) r.paths.push_back({ gS, rv0, gS, stopS ? stopEdgeS : b.sv });
-            if (b.sN) r.paths.push_back({ gN, rv1, gN, stopN ? stopEdgeN : b.nv });
-            if (b.sW) r.paths.push_back({ ru0, gW, b.wu, gW });
-            if (b.sE) r.paths.push_back({ ru1, gE, b.eu, gE });
+            // A gate runs straight to its street's axis where that street really passes (a street of a concave outline
+            // or one cut short by the ring may not reach the gate's line: the gate slides along the ring path to where
+            // it does); an outer side runs to the ring road's axis.
+            auto streetAt = [&](bool horiz, float at, float along) {
+                for (auto& rd : r.roads) {
+                    if (rd.curve) continue;
+                    if (horiz ? (fabsf(rd.v1 - at) < 0.01f && fabsf(rd.v2 - at) < 0.01f && along > std::min(rd.u1, rd.u2) + 6 && along < std::max(rd.u1, rd.u2) - 6)
+                              : (fabsf(rd.u1 - at) < 0.01f && fabsf(rd.u2 - at) < 0.01f && along > std::min(rd.v1, rd.v2) + 6 && along < std::max(rd.v1, rd.v2) - 6)) return true;
+                }
+                return false;
+            };
+            auto gateTo = [&](int side, float g, float from, float streetCoord, bool street, bool outer, float stopEdge, bool stop) {
+                bool horiz = side < 2;                          // S / N gates run along v to a street along u
+                float lo = horiz ? ru0 + 4 : rv0 + 4, hi2 = horiz ? ru1 - 4 : rv1 - 4, sgn = (side == 0 || side == 2) ? -1.0f : 1.0f;
+                for (int k = 0; k < 200; ++k) {
+                    float x = g + (k % 2 ? 1 : -1) * (float)((k + 1) / 2) * 3.0f;
+                    if (x < lo || x > hi2) continue;
+                    float to;
+                    if (stop && k == 0) to = stopEdge;
+                    else if (street) { if (!streetAt(horiz, streetCoord, x)) continue; to = streetCoord; }
+                    else if (outer) {
+                        float t = horiz ? RayToPoly(lanePoly, x, from, 0, sgn) : RayToPoly(lanePoly, from, x, sgn, 0);
+                        if (t < 0 || t > 90) continue;
+                        to = from + sgn * t;
+                    } else return;
+                    bool hit = false;            // not along a wall (the game refuses a path in a building's apron)
+                    for (auto& o : r.buildings) {
+                        float ou = horiz ? o.u : o.v, ow = horiz ? o.w : o.d, ov = horiz ? o.v : o.u, od = horiz ? o.d : o.w;
+                        if (fabsf(ou - x) < ow / 2 + 3.0f && ov + od / 2 > std::min(from, to) + 0.5f && ov - od / 2 < std::max(from, to) - 0.5f) { hit = true; break; }
+                    }
+                    if (hit) continue;
+                    if (horiz) r.paths.push_back({ x, from, x, to }); else r.paths.push_back({ from, x, to, x });
+                    return;
+                }
+            };
+            if (b.sS || b.oS) gateTo(0, gS, rv0, b.sv, b.sS, b.oS, stopEdgeS, stopS);
+            if (b.sN || b.oN) gateTo(1, gN, rv1, b.nv, b.sN, b.oN, stopEdgeN, stopN);
+            if (b.sW || b.oW) gateTo(2, gW, ru0, b.wu, b.sW, b.oW, 0, false);
+            if (b.sE || b.oE) gateTo(3, gE, ru1, b.eu, b.sE, b.oE, 0, false);
             // the courtyard
             if (ru1 - ru0 > 30 && rv1 - rv0 > 30) {
                 size_t nb0 = r.buildings.size(), np0 = r.paths.size();
@@ -1946,6 +2093,57 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             int mainRoot = -1;
             if (segs.size() > nP) mainRoot = root((int)nP);
             else for (size_t k = 0; k < segs.size(); ++k) if (mainRoot < 0 || cnt[root((int)k)] > cnt[mainRoot]) mainRoot = root((int)k);
+            // A piece of footpath net cut off from the rest (a block squeezed by a crooked outline whose gates found no
+            // street) is joined by the shortest straight link that stays inside the outline and off the buildings,
+            // instead of dropping its houses.
+            std::vector<PathSeg> joins;
+            // only pieces with an entrance on them are worth joining; per sample point the nearest main footpath, the
+            // candidates checked against buildings from the shortest up (a full check per pair took minutes)
+            std::vector<char> hasDoor(segs.size(), 0);
+            if (mainRoot >= 0) for (auto& b : r.buildings) for (auto& c : all[b.type].conns) {
+                if (c.kind != 0) continue;
+                V2 o = PlacedTurn(b, c.x, c.z); o.u += b.ou; o.v += b.ov;
+                for (size_t k = 0; k < nP; ++k) if (onSeg(segs[k], o.u, o.v, 2.5f)) hasDoor[root((int)k)] = 1;
+            }
+            if (mainRoot >= 0) for (int round = 0; round < 40; ++round) {
+                struct Cand { float d; V2 p, q; int ra; };
+                std::vector<Cand> cand;
+                const int mr = root(mainRoot);
+                for (size_t a = 0; a < nP; ++a) {
+                    int ra = root((int)a);
+                    if (ra == mr || !hasDoor[ra]) continue;
+                    for (int e = 0; e < 3; ++e) {
+                        float t = e * 0.5f;
+                        V2 p{ segs[a].u1 + (segs[a].u2 - segs[a].u1) * t, segs[a].v1 + (segs[a].v2 - segs[a].v1) * t };
+                        float bd = 70.0f; V2 bq{};
+                        for (size_t b = 0; b < nP; ++b) {
+                            if (root((int)b) != mr) continue;     // to a real footpath of the main net
+                            const PathSeg& sg = segs[b];
+                            float du = sg.u2 - sg.u1, dv = sg.v2 - sg.v1, l2 = du * du + dv * dv;
+                            float tt = l2 > 1e-6f ? std::clamp(((p.u - sg.u1) * du + (p.v - sg.v1) * dv) / l2, 0.0f, 1.0f) : 0.0f;
+                            V2 q{ sg.u1 + du * tt, sg.v1 + dv * tt };
+                            float d = hypotf(q.u - p.u, q.v - p.v);
+                            if (d < bd && d >= 2.0f) { bd = d; bq = q; }
+                        }
+                        if (bd < 70.0f) cand.push_back({ bd, p, bq, ra });
+                    }
+                }
+                std::sort(cand.begin(), cand.end(), [](const Cand& x, const Cand& y) { return x.d < y.d; });
+                int fromRoot = -1; V2 fa{}, fb{};
+                for (size_t k = 0; k < cand.size() && k < 60 && fromRoot < 0; ++k) {
+                    const Cand& c = cand[k]; bool ok = true;
+                    for (int s = 1; s < 20 && ok; ++s) {
+                        float u = c.p.u + (c.q.u - c.p.u) * s / 20, v = c.p.v + (c.q.v - c.p.v) * s / 20;
+                        if (!PolyContains(in.poly, u, v)) ok = false;
+                        for (auto& bl : r.buildings) if (fabsf(u - bl.u) < bl.w / 2 + 2.5f && fabsf(v - bl.v) < bl.d / 2 + 2.5f) { ok = false; break; }
+                    }
+                    if (ok) { fromRoot = c.ra; fa = c.p; fb = c.q; }
+                }
+                if (fromRoot < 0) break;
+                joins.push_back({ fa.u, fa.v, fb.u, fb.v });
+                par[root(fromRoot)] = mr;
+            }
+            if (!joins.empty()) { mainRoot = root(mainRoot); Log("plan: %d cut-off footpath pieces joined to the net", (int)joins.size()); }
             if (mainRoot >= 0) {
                 std::vector<Placed> keep;
                 for (auto& b : r.buildings) {
@@ -1964,6 +2162,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 r.buildings.swap(keep);
                 std::vector<PathSeg> np;
                 for (size_t k = 0; k < nP; ++k) { if (root((int)k) == mainRoot) np.push_back(r.paths[k]); else ++r.cutOffPaths; }
+                for (auto& j : joins) np.push_back(j);
                 r.paths.swap(np);
             }
         }

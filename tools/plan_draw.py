@@ -10,7 +10,11 @@ k = 2.0
 img = Image.new('RGB', (int(W * k) + 40, int(H * k) + 40), (120, 150, 90))
 d = ImageDraw.Draw(img)
 P = lambda u, v: (20 + u * k, 20 + (H - v) * k)
-d.rectangle([P(0, H), P(W, 0)], outline=(255, 230, 0), width=2)
+O = [l for l in L if l[0] == 'O']
+if O:
+    pts = [P(float(l[1]), float(l[2])) for l in O]; d.line(pts + [pts[0]], fill=(255, 230, 0), width=2)
+else:
+    d.rectangle([P(0, H), P(W, 0)], outline=(255, 230, 0), width=2)
 col = {'LIVING': (90, 120, 200), 'SHOP': (220, 160, 60), 'SCHOOL': (90, 190, 90), 'KINDERGARTEN': (150, 220, 120)}
 for l in L[1:]:
     t = l[0]; f = [float(x) for x in l[1:6] if x.replace('.', '').replace('-', '').replace('e', '').isdigit()]

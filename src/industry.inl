@@ -49,6 +49,21 @@ std::vector<int> IndChainBuildings() {
     std::map<int, int> depthOf;
     for (auto& r : rows) if (r.type >= 0) { depthOf[r.type] = std::max(depthOf[r.type], r.depth); for (int k = 0; k < (int)ceilf(r.count - 0.01f) && out.size() < 60; ++k) out.push_back(r.type); }
     const auto& all = catalog::All();
+    // Crops (user, 2026-11-29: "fields and wheat and everything they need"): the game grows plants on fields
+    // (TYPE_FIELD, the workers stand there) worked by a farm's tractors (TYPE_FARM, no workers) - the chain found no
+    // producer with workers and left plants to be brought in. Now: medium fields for the yearly amount (~450 t per
+    // field a year - an estimate, the harvest formula is not read from the game yet) and a medium farm per 3 fields.
+    for (auto& r : rows) {
+        if (r.type >= 0 || r.res != "plants" || IndMode(r.res) == 2) continue;
+        int field = -1, farm = -1;
+        for (size_t i = 0; i < all.size(); ++i) { if (all[i].id == "field_medium") field = (int)i; if (all[i].id == "farm_medium") farm = (int)i; }
+        if (field < 0 || farm < 0) continue;
+        int nF = std::clamp((int)ceilf(r.perDay * 365.0f / 450.0f), 1, 12);
+        for (int k = 0; k < (nF + 2) / 3; ++k) out.push_back(farm);
+        for (int k = 0; k < nF; ++k) out.push_back(field);
+        depthOf[farm] = depthOf[field] = r.depth;
+        Log("industry: plants %.0f t a year -> %d fields, %d farms", r.perDay * 365.0f, nF, (nF + 2) / 3);
+    }
     // logistics: a buffer warehouse for each product the player ticked (also for products brought in), one for the
     // final product, and a garage when any link goes by truck (a supplier without a belt output, or trucks picked)
     auto addId = [&](const char* id) { for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) { out.push_back((int)i); return; } };
@@ -65,14 +80,24 @@ std::vector<int> IndChainBuildings() {
     }
     // the zone's own service nodes (they serve every building within their radius: power 250 m, water / sewage
     // 250 m, heat 380 m); one of each kind that any factory of the chain needs
+    // Sized to the load (user, 2026-11-29: "the industrial zone has no transformers and nothing these buildings need"):
+    // substations 2.5 MW each at most 90 % loaded, a transformer (19 MW, 6 outputs) feeding them by medium-voltage
+    // wires (built with the zone), heat exchangers by their capacity, one water and one sewage node.
     if (g_indNodes && !out.empty()) {
-        bool power = false, water = false, sewage = false, heat = false;
-        for (int t : out) { power |= all[t].powerLoad > 0; water |= all[t].waterLoad > 0; sewage |= all[t].sewageLoad > 0; heat |= all[t].heatLoad > 0; }
-        auto add = [&](const char* id) { for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) { out.push_back((int)i); return; } };
-        if (power) add("eletric_substation");
-        if (water) add("water_substation");
-        if (sewage) add("sewage_substation");
-        if (heat) add("heating_endstation_small");
+        float P = 0, H = 0; bool water = false, sewage = false;
+        for (int t : out) { P += all[t].powerLoad; H += all[t].heatLoad; water |= all[t].waterLoad > 0; sewage |= all[t].sewageLoad > 0; }
+        auto find = [&](const char* id) { for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) return (int)i; return -1; };
+        auto add = [&](const char* id, int n) { int t = find(id); for (int k = 0; t >= 0 && k < n; ++k) out.push_back(t); };
+        int nSub = P > 0 ? std::max(1, (int)ceilf(P / 2.25f)) : 0;
+        add("eletric_substation", nSub);
+        if (nSub > 0) add("eletric_transformator", std::max((int)ceilf(P / 17.1f), (nSub + 5) / 6));
+        if (water) add("water_substation", 1);
+        if (sewage) add("sewage_substation", 1);
+        if (H > 0) {
+            int hs = find("heating_endstation_small"); float cap = hs >= 0 && all[hs].heatCap > 0 ? all[hs].heatCap : 1000.0f;
+            add("heating_endstation_small", std::max(1, (int)ceilf(H / (cap * 0.9f))));
+        }
+        Log("industry nodes: power %.2f MW -> %d substations; heat %.0f", P, nSub, H);
     }
     // along the street in the order the goods flow: the deepest suppliers (mines) first, the final factory last, the
     // service nodes at the end; the same kind together
@@ -1148,6 +1173,7 @@ void SetIndArea(const std::vector<V3>& pts) {
     GenIndustry();
 }
 
+extern int g_indWireFrom, g_indJobsW, g_indOkW;
 void IndBuild() {
     IndZone& z = g_indZone;
     if (eng::InstantBusy() || !z.ok) return;
@@ -1204,6 +1230,64 @@ void IndBuild() {
         j.a = LocalToWorld(z.a, l.u1, l.v1, 0); j.b = LocalToWorld(z.a, l.u2, l.v2, 0); jobs.push_back(j);
     }
     g_indJobsP = (int)jobs.size() - g_indJobsS - g_indJobsR - g_indJobsB - g_indJobsD;
+    // medium-voltage wires: each substation from the nearest transformer output (6 per transformer), port to port in
+    // pieces of at most 60 m whose poles keep off the buildings and streets; overhead (type 10) like the district's
+    g_indWireFrom = (int)jobs.size();
+    {
+        std::vector<const IndItem*> trafos, subs;
+        for (auto& it : z.items) { if (all[it.type].id == "eletric_transformator") trafos.push_back(&it); else if (all[it.type].id == "eletric_substation") subs.push_back(&it); }
+        std::vector<int> usedOut(trafos.size(), 0);
+        auto portAt = [&](const IndItem& it, const Conn& c) { V2 o = IndTurn(it.rot, c.x, c.z); return V2{ it.ou + o.u, it.ov + o.v }; };
+        auto bad = [&](float u, float v) {
+            for (auto& o : z.items) if (fabsf(u - o.u) < o.w / 2 + 3 && fabsf(v - o.v) < o.d / 2 + 3) return true;
+            for (auto& r : z.roads) if (SegDist(r, u, v) < 8) return true;
+            return false;
+        };
+        static int wireChain = 50000;
+        for (const IndItem* sb : subs) {
+            const Conn* in = nullptr; for (auto& c : all[sb->type].conns) if (c.kind == 8) { in = &c; break; }
+            if (!in || trafos.empty()) continue;
+            V2 q = portAt(*sb, *in);
+            int bt = -1; const Conn* bc = nullptr; float bd = 1e9f;
+            for (size_t t = 0; t < trafos.size(); ++t) {
+                if (usedOut[t] >= 6) continue;
+                int k = 0;
+                for (auto& c : all[trafos[t]->type].conns) if (c.kind == 9) {
+                    if (k++ < usedOut[t]) continue;
+                    V2 p = portAt(*trafos[t], c); float d = hypotf(p.u - q.u, p.v - q.v);
+                    if (d < bd) { bd = d; bt = (int)t; bc = &c; }
+                    break;
+                }
+            }
+            if (bt < 0 || !bc) continue;
+            ++usedOut[bt];
+            V2 p = portAt(*trafos[bt], *bc);
+            float len = hypotf(q.u - p.u, q.v - p.v); if (len < 1) continue;
+            int n = std::max(1, (int)ceilf(len / 60.0f));
+            std::vector<float> ts(n + 1); for (int i = 0; i <= n; ++i) ts[i] = (float)i / n;
+            for (int i = 1; i < n; ++i) {
+                if (!bad(p.u + (q.u - p.u) * ts[i], p.v + (q.v - p.v) * ts[i])) continue;
+                for (float d = 1; d <= 25; d += 1) {
+                    bool moved = false;
+                    for (int sg = -1; sg <= 1 && !moved; sg += 2) {
+                        float t = ts[i] + sg * d / len;
+                        if (t > ts[i - 1] + 10 / len && t < 1 - 10 / len && !bad(p.u + (q.u - p.u) * t, p.v + (q.v - p.v) * t)) { ts[i] = t; moved = true; }
+                    }
+                    if (moved) break;
+                }
+            }
+            ++wireChain;
+            for (int i = 0; i < n; ++i) {
+                eng::InstantJob j; j.kind = 3; j.lineType = 10; j.mgr = 0xfa20; j.sub = 0; j.arg = 10; j.chain = wireChain;
+                j.a = LocalToWorld(z.a, p.u + (q.u - p.u) * ts[i], p.v + (q.v - p.v) * ts[i], 0);
+                j.b = LocalToWorld(z.a, p.u + (q.u - p.u) * ts[i + 1], p.v + (q.v - p.v) * ts[i + 1], 0);
+                if (i == 0) j.ha = bc->y;
+                if (i == n - 1) j.hb = in->y;
+                jobs.push_back(j);
+            }
+        }
+        g_indJobsW = (int)jobs.size() - g_indWireFrom;
+    }
     for (auto& c : z.crosses) {
         eng::InstantJob j; j.kind = 2; j.lineType = g_pathKind - 1;
         j.a = LocalToWorld(z.a, c.u1, c.v1, 0); j.b = LocalToWorld(z.a, c.u2, c.v2, 0); g_crossPending.push_back(j);
@@ -1214,13 +1298,14 @@ void IndBuild() {
 }
 
 std::vector<int> g_indRetry;            // items refused for uneven ground: levelled, then built again
+int g_indWireFrom = 1 << 30, g_indJobsW = 0, g_indOkW = 0;   // medium-voltage wire pieces at the end of the first batch
 int g_indOkR = 0, g_indOkB = 0, g_indOkD = 0;
 void IndTick() {
     IndZone& z = g_indZone; const auto& all = catalog::All();
     if (!g_open) CrossTick();                           // the pending crossings (district and zone) also when the panel is closed
     if (g_indRun == 1 && !eng::InstantBusy()) {
         std::vector<int> c; eng::InstantResults(c);
-        g_indOkR = g_indOkB = g_indOkD = g_indOkS = g_indOkP = g_indOkC = 0; g_indRetry.clear();
+        g_indOkR = g_indOkB = g_indOkD = g_indOkS = g_indOkP = g_indOkC = g_indOkW = 0; g_indRetry.clear();
         const int S = g_indJobsS, R = S + g_indJobsR, B = R + g_indJobsB, D = B + g_indJobsD, E = D, C = D;
         for (size_t i = 0; i < c.size(); ++i) {
             int ii = (int)i;
@@ -1230,8 +1315,10 @@ void IndTick() {
             else if (ii < D) g_indOkD += c[i] == 1;
             else if (ii < E) g_indOkE += c[i] == -1;
             else if (ii < C) g_indOkC += c[i] == 1;
+            else if (ii >= g_indWireFrom) g_indOkW += c[i] == 1;
             else g_indOkP += c[i] == 1;
         }
+        if (g_indJobsW) Log("industry: medium-voltage wire pieces %d of %d", g_indOkW, g_indJobsW);
         if (!g_indRetry.empty()) {                       // level a pad under each (mean height, 4 m margin), then retry
             std::vector<V3> pts;
             for (int k : g_indRetry) {
@@ -1499,7 +1586,11 @@ void IndPanel() {
     dl->AddLine(ImVec2(c.x - 6, c.y + 6), ImVec2(c.x + 6, c.y - 6), IM_COL32(255, 240, 220, 230), 2.5f);
     ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x, hh + 8));
     ImGui::BeginChild("##indbody", ImVec2(0, 0)); WrapText();
-    TabIndustry();
+    if (ImGui::BeginTabBar("##itabs")) {
+        if (ImGui::BeginTabItem(T("Цепочка и промзона"))) { TabIndustry(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem(T("Готовые комплексы"))) { ReadyIndustryUi(); ImGui::EndTabItem(); }
+        ImGui::EndTabBar();
+    }
     ImGui::EndChild();
     ImGui::End();
 }

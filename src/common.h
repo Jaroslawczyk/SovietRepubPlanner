@@ -97,6 +97,7 @@ namespace eng {
     float TakeWheel();                              // wheel notches the game read while the cursor was over our panel
     extern int g_frame;                             // our frame counter (the wheel is taken once a frame)
     extern bool g_hideMouse;                        // game sees the cursor tooFar off-screen
+    const unsigned char* KeyStates();               // DirectInput key states of the game (256 DIK bytes) or null
     extern bool g_blockKeys;                        // game sees no keyboard
 }
 
@@ -273,6 +274,7 @@ PlanResult MakePlan(const PlanInput& in);
 float NormRadius(const std::string& category);
 bool PolyScan(const std::vector<V2>& poly, float v, float& left, float& right);   // widest span inside at height v
 bool PolyContains(const std::vector<V2>& poly, float u, float v);
+std::vector<RoadSeg> RingRoadAlong(const std::vector<V2>& poly, float hw, std::vector<V2>* axis = nullptr);   // ring road along an outline: legs + corner arcs
 
 // ---- ui ----
 namespace ui {

@@ -32,6 +32,77 @@ static const char* ResName(const std::string& id) {
     return id.c_str();
 }
 
+// Utilities and supplies of the zone once everything in it works (user, 2026-11-29: "no power, water, heat of the
+// buildings, no food, water, trash and sewage of the zone"). Construction sites count as finished buildings. Loads are
+// the game's own formulas (catalog, docs/mechanics.md 4.4, 52 of 52 checked in game); the nodes standing in the zone are
+// compared with them. What residents eat and throw away is not found in the game's files or code yet: per-resident
+// norms are estimates the player can change (saved with the other settings).
+float g_zoneNorm[6] = { 0.65f, 0.25f, 0.10f, 0.20f, 0.03f, 0.50f };   // kg per resident a day: food meat clothes alcohol electronics trash
+static void ZoneSupply(const std::vector<BuildingType>& cat, const std::map<std::string, int>& byId) {
+    int people = 0, jobs = 0, unknown = 0;
+    float mw = 0, mwNight = 0, heat = 0, water = 0, sewage = 0;
+    float capMw = 0, capHeat = 0; int nSub = 0, nTrafo = 0, nHeat = 0, nWater = 0, nSewage = 0, nTrash = 0;
+    for (auto& b : g_zoneB) {
+        auto it = byId.find(b.id); if (it == byId.end()) { ++unknown; continue; }
+        const BuildingType& t = cat[it->second];
+        if (t.category == "LIVING") people += t.capacity;
+        jobs += t.workers + t.profs;
+        mw += t.powerLoad; mwNight += t.powerNight; heat += t.heatLoad; water += t.waterLoad; sewage += t.sewageLoad;
+        if (t.category == "SUBSTATION") { ++nSub; capMw += t.powerCap; }
+        else if (t.category == "TRANSFORMATOR") ++nTrafo;
+        else if (t.heatCap > 0) { ++nHeat; capHeat += t.heatCap; }
+        else if (t.category == "WATER_ENDSTATION") ++nWater;
+        else if (t.category == "SEWAGE_ENDSTATION") ++nSewage;
+        else if (t.category.find("TRASH") != std::string::npos || t.id.find("trash") != std::string::npos) ++nTrash;
+    }
+    {   static DWORD lastLog = 0;
+        if (GetTickCount() - lastLog > 10000) { lastLog = GetTickCount();
+            Log("zone supply: %d residents, %d jobs, power %.2f MW (night %.2f), substations %d (%.1f MW), heat %.0f (nodes %d, %.0f), water %.1f (nodes %d), sewage %.1f (nodes %d), trash containers %d, food %.2f t/day",
+                people, jobs, mw, mwNight, nSub, capMw, heat, nHeat, capHeat, water, nWater, sewage, nSewage, nTrash, people * g_zoneNorm[0] / 1000.0f); } }
+    ImGui::SeparatorText(T("Сети и снабжение (когда всё достроено)"));
+    ImGui::Text(T("Жителей: %d, рабочих мест: %d"), people, jobs);
+    if (ImGui::BeginTable("##zsup", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn(T("что")); ImGui::TableSetupColumn(T("нужно")); ImGui::TableSetupColumn(T("узлы в зоне"));
+        ImGui::TableHeadersRow();
+        auto row = [](const char* what, const char* need, const char* nodes, bool bad) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(what);
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(need);
+            ImGui::TableNextColumn(); if (bad) ImGui::TextColored(ImVec4(0.75f, 0.15f, 0.1f, 1), "%s", nodes); else ImGui::TextUnformatted(nodes);
+        };
+        char a[96], c[160];
+        snprintf(a, sizeof(a), T("%.2f МВт днём, %.2f ночью"), mw, mwNight);
+        int needSub = (int)std::ceil(mw / 2.5f - 1e-4f);
+        snprintf(c, sizeof(c), T("подстанций %d (%.1f МВт), нужно %d; трансформаторов %d"), nSub, capMw, needSub, nTrafo);
+        row(T("электричество"), a, c, capMw + 1e-4f < mw);
+        int needHeat = (int)std::ceil(heat / 1000.0f - 1e-4f);
+        snprintf(a, sizeof(a), T("%.0f ед. (тепловой пункт = 1000)"), heat);
+        snprintf(c, sizeof(c), T("тепловых пунктов %d (%.0f), нужно %d"), nHeat, capHeat, needHeat);
+        row(T("тепло"), a, c, capHeat + 1e-3f < heat);
+        snprintf(a, sizeof(a), T("%.1f м³"), water); snprintf(c, sizeof(c), T("водоразборных узлов %d"), nWater);
+        row(T("вода"), a, c, water > 0 && nWater == 0);
+        snprintf(a, sizeof(a), T("%.1f м³"), sewage); snprintf(c, sizeof(c), T("резервуаров стоков %d"), nSewage);
+        row(T("канализация"), a, c, sewage > 0 && nSewage == 0);
+        static const char* nn[6] = { "продукты", "мясо", "одежда", "алкоголь", "электроника", "мусор" };
+        for (int i = 0; i < 6; ++i) {
+            snprintf(a, sizeof(a), T("%.2f т в день"), people * g_zoneNorm[i] / 1000.0f);
+            if (i == 5) snprintf(c, sizeof(c), T("контейнеров %d (радиус 125 м)"), nTrash); else c[0] = 0;
+            row(T(nn[i]), a, c, i == 5 && people > 0 && nTrash == 0);
+        }
+        ImGui::EndTable();
+    }
+    ImGui::TextDisabled("%s", T("Электричество, тепло, вода и канализация — по формулам игры (ёмкость зданий: вода и стоки = жители × 0,045). Еда, товары и мусор — оценка по нормам на жителя, поправьте их ниже."));
+    if (unknown) ImGui::TextDisabled(T("Зданий без данных в каталоге мода: %d"), unknown);
+    if (ImGui::TreeNode(T("Нормы на жителя, кг в день"))) {
+        static const char* nn[6] = { "продукты", "мясо", "одежда", "алкоголь", "электроника", "мусор" };
+        for (int i = 0; i < 6; ++i) {
+            ImGui::SetNextItemWidth(FitW(120));
+            if (ImGui::InputFloat(T(nn[i]), &g_zoneNorm[i], 0.01f, 0.1f, "%.2f")) { g_zoneNorm[i] = std::clamp(g_zoneNorm[i], 0.0f, 10.0f); SettingsSave(); }
+        }
+        ImGui::TreePop();
+    }
+}
+
 void ZonePanel() {
     ImGui::TextWrapped("%s", T("Обведите зону: мод покажет, сколько нужно ресурсов, работы и денег, чтобы достроить всё в ней, и сколько зданиям нужно работников, что они потребляют и выпускают."));
     ImGui::BeginDisabled(!eng::Ready());
@@ -118,6 +189,7 @@ void ZonePanel() {
     float atLoad = wNeed * g_zoneLoad / 100.0f;
     ImGui::Text(T("Рабочих мест: %d, работают сейчас: %d, не хватает: %d"), wNeed, wNow, std::max(0, wNeed - wNow));
     ImGui::Text(T("При загрузке %d %%: %.0f работников, людей с учётом смен (×%.1f): %.0f"), g_zoneLoad, atLoad, g_zoneShift, atLoad * g_zoneShift);
+    ZoneSupply(cat, byId);
     // ---- flows
     ImGui::SeparatorText(T("Потребление и выпуск в день"));
     if (flow.empty()) ImGui::TextDisabled("%s", T("Производств в зоне нет."));
