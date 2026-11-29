@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -74,6 +75,13 @@ namespace eng {
     // sense as the build cursor rotation)
     struct WorldBld { std::string id; V3 pos; float yaw; };
     void ListBuildings(std::vector<WorldBld>& out);
+    // a standing building for the zone statistics: construction site flag (+0xe58), workers now (+0xc40) and needed
+    // (+0xdec), construction stages (+0x610: per resource delivered / needed, "workers" = man-days of work)
+    struct ZoneRes { std::string res; float have = 0, need = 0; };
+    struct ZoneBld { std::string id; V3 pos; bool site = false; int wNow = 0, wNeed = 0; std::vector<ZoneRes> cost; };
+    void ZoneScan(std::vector<ZoneBld>& out);
+    // purchase / sale prices of every resource (resource object +0x58 +0x5c +0x60 +0x64), build 26898154 only
+    bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& out);
     // lines already built in the game: mgrOffset 0xf7a0 roads, 0xf968 footpaths; each piece as its curve points
     void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out);
     bool GameGuiHiddenNow();         // reads the game's own flag (G+0xffc)
