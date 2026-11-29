@@ -42,12 +42,12 @@ bool  g_crossRoad = false;          // a second street across the first one
 int   g_roadKind = 2;               // street surface for instant building: 0 gravel, 1 asphalt
 int   g_pathKind = 1;               // footpath: 0 dirt trail, 1 gravel, 2 asphalt
 std::vector<ServiceRule> g_services = {     // labels are translated with T() where shown
-    { "SHOP",          "Магазин",                true,  2000, -1 },
-    { "PUB",           "Пивная",                 true,  3000, -1, "pub" },
+    { "SHOP",          "Магазин",                true,  2000, -1, nullptr, 0.25f, "shop_prior,shop_beta,shop_lipa,shop_mier" },   // full assortment only
+    { "PUB",           "Пивная",                 true,  3000, -1, "pub", 0.10f, "pub" },
     { "KINDERGARTEN",  "Детский сад",            true,  2500, -1 },
     { "SCHOOL",        "Школа",                  true,  3000, -1 },
     { "UNIVERSITY",    "Университет",            true,  6000, -1, "university_technical" },
-    { "KINO",          "Кинотеатр / культура",   true,  5000, -1, "kino" },
+    { "KINO",          "Кинотеатр / культура",   true,  5000, -1, "kino", 0.10f, "kino,kino_druzba" },
     { "SPORT",         "Спорт: футбольное поле", true,  3000, -1, "playground_football" },
     { "SPORT",         "Спорт: теннис",          true,  2500, -1, "playground_tenis" },
     { "ATTRACTION",    "Бассейн / пляж",         false, 8000, -1, "co_swimmingpool" },
@@ -2694,7 +2694,7 @@ void Panel() {
     // scrolling area, about 40 % of the window
     float footer = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.42f);
     if (ImGui::BeginTabBar("##tabs")) {
-        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks }, { T("Промышленность"), TabIndustry } };   // settings: their own button (6th)
+        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks } };   // settings and industry: their own buttons (industry left the housing panel, user 2026-11-29)
         for (auto& t : tabs) {
             if (!ImGui::BeginTabItem(t.name)) continue;
             ImGui::BeginChild("##body", ImVec2(0, std::max(120.0f, ImGui::GetContentRegionAvail().y - footer)));

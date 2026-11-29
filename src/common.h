@@ -149,6 +149,12 @@ struct ServiceRule {
     int   perResidents;     // one building per N residents
     int   typeIndex;        // index into catalog::All(), -1 = none
     const char* prefer = nullptr;   // building id picked by default (else the smallest of the category)
+    // demand sizing (user, 2026-11-29: "one small grocery and a bar cannot serve the district - people queue"): the
+    // district needs visitShare x residents places at once; buildings of the pool (comma list of ids, empty = the
+    // whole category) are picked by their real capacity (workers x $CITIZEN_ABLE_SERVE) - one department store
+    // rather than many small shops. 0 = the old "one per perResidents".
+    float visitShare = 0;
+    const char* pool = nullptr;
 };
 struct PlanInput {
     std::vector<V2> poly;                           // district outline

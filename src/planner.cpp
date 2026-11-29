@@ -220,6 +220,32 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         // as many as the district's real number of residents asks for (with "fill the whole area" that is what
         // fits, not the number typed in)
         int base = in.servicePop > 0 ? in.servicePop : in.population;
+        if (s.visitShare > 0) {
+            // places needed at once; the pool's types by capacity: the biggest one not more than 25 % above what is
+            // still missing, else the smallest that covers it
+            std::vector<int> pool;
+            std::string ids = s.pool ? s.pool : "";
+            for (size_t i = 0; i < all.size(); ++i) {
+                const BuildingType& t = all[i];
+                if (t.category != s.category || t.workers * t.serve <= 0) continue;
+                if (!ids.empty() && ("," + ids + ",").find("," + t.id + ",") == std::string::npos) continue;
+                pool.push_back((int)i);
+            }
+            if (!pool.empty()) {
+                float need = base * s.visitShare;
+                std::string got;
+                for (int guard = 0; need > 0.5f && guard < 20; ++guard) {
+                    int pick = -1;
+                    for (int t : pool) { float c = (float)all[t].workers * all[t].serve; if (c <= need * 1.25f && (pick < 0 || c > (float)all[pick].workers * all[pick].serve)) pick = t; }
+                    if (pick < 0) for (int t : pool) { float c = (float)all[t].workers * all[t].serve; if (pick < 0 || c < (float)all[pick].workers * all[pick].serve) pick = t; }
+                    items.push_back(MakeItem(pick));
+                    need -= (float)all[pick].workers * all[pick].serve;
+                    got += " " + all[pick].id;
+                }
+                Log("plan: %s for %d residents (%.0f places at once):%s", s.category, base, base * s.visitShare, got.c_str());
+                continue;
+            }
+        }
         int n = (int)ceilf((float)base / (float)std::max(1, s.perResidents));
         for (int i = 0; i < std::max(1, n); ++i) items.push_back(MakeItem(s.typeIndex));
     }
