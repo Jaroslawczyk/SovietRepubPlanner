@@ -167,7 +167,7 @@ struct Cell { V3 c[4]; ImU32 col; };
 std::vector<Quad> g_quads;
 std::vector<Cell> g_slope, g_roadQuads;
 std::vector<std::vector<V3>> g_lines, g_outline;
-std::vector<V3> g_stopPts, g_crossPts, g_pedPts, g_roadPts, g_gapPts;   // gap: an entrance not joined to the street after a build
+std::vector<V3> g_stopPts, g_crossPts, g_pedPts, g_roadPts, g_gapPts, g_allPed, g_allRoad;   // gap: an entrance not joined to the street after a build
 std::vector<std::pair<V3, V3>> g_gapTried; // repair links already tried in this build (the game refused them)
 std::vector<std::pair<V3, V3>> g_gapFix;   // entrance -> nearest point of the street's footpath net
 std::vector<std::vector<V3>> g_driveLines;
@@ -396,7 +396,7 @@ void Regenerate() {
     DIAG_SCOPE("plan.Regenerate");
     g_dirty = false;
     g_quads.clear(); g_lines.clear(); g_outline.clear(); g_roadQuads.clear(); g_stopPts.clear(); g_crossPts.clear();
-    g_pedPts.clear(); g_roadPts.clear(); g_driveLines.clear();
+    g_pedPts.clear(); g_roadPts.clear(); g_driveLines.clear(); g_allPed.clear(); g_allRoad.clear();
     g_plan = PlanResult();
     if (g_areaChanged) { g_areaChanged = false; RebuildSlope(); g_rast.valid = false; }
     if (!g_area.ok) return;
@@ -428,6 +428,8 @@ void Regenerate() {
         in.pairCrossings = GetFileAttributesW((GameDir() + L"DistrictPlanner.paircross").c_str()) != INVALID_FILE_ATTRIBUTES;
     }
     in.roadType = g_roadType; in.roadV = g_roadV; in.stopsU = g_stops; in.crossRoad = g_crossRoad;
+    if (in.autoStops) in.stopsU.clear();   // was cleared above and then overwritten here: the default middle stop stood
+                                           // beside the auto stop (user: "why two stops next to each other", 2026-11-29)
     for (size_t t = 0; t < catalog::All().size(); ++t) if (kStopIds[g_stopKind][0] && catalog::All()[t].id == kStopIds[g_stopKind]) in.stopType = (int)t; in.walkRadius = g_walk; in.maxDiff = g_maxDiff; in.streetSpacing = g_streetGap;
     for (int k = 0; k < 4; ++k) { in.utilRadius[k] = g_utilRadius[k]; in.utilBuild[k] = g_utilBuild[k]; if (k >= 2) in.utilPerPerson[k] = g_utilNorm[k]; }
     in.powerTrafo = g_powerTrafo; in.utilChain = g_utilChain;
@@ -530,9 +532,17 @@ void Regenerate() {
     const auto& all = catalog::All();
     for (auto& b : g_plan.buildings) {
         Quad q; q.type = b.type; q.pad = b.pad; q.h = std::max(3.0f, all[b.type].height); q.tooFar = b.tooFar;
-        float hw = b.w / 2, hd = b.d / 2;
-        q.g[0] = LocalToWorld(a, b.u - hw, b.v - hd); q.g[1] = LocalToWorld(a, b.u + hw, b.v - hd);
-        q.g[2] = LocalToWorld(a, b.u + hw, b.v + hd); q.g[3] = LocalToWorld(a, b.u - hw, b.v + hd);
+        // the model's own box (as the game shows it), not the lot: a transformer's lot is 28 m wider for its poles and
+        // looked like a long strip (user, 2026-11-29: "areas differ from the game")
+        const BuildingType& bt = all[b.type];
+        const float cx[4] = { bt.cx - bt.sx / 2, bt.cx + bt.sx / 2, bt.cx + bt.sx / 2, bt.cx - bt.sx / 2 };
+        const float cz[4] = { bt.cz - bt.sz / 2, bt.cz - bt.sz / 2, bt.cz + bt.sz / 2, bt.cz + bt.sz / 2 };
+        for (int k = 0; k < 4; ++k) { V2 o = PlacedTurn(b, cx[k], cz[k]); q.g[k] = LocalToWorld(a, b.ou + o.u, b.ov + o.v); }
+        // every connection point of the model, like the game's markers: road (orange), pedestrian (green)
+        for (auto& cn : bt.conns) if (cn.kind == 0 || cn.kind == 1) {
+            V2 o = PlacedTurn(b, cn.x, cn.z);
+            (cn.kind == 0 ? g_allPed : g_allRoad).push_back(LocalToWorld(a, b.ou + o.u, b.ov + o.v, 0.5f));
+        }
         q.mid = LocalToWorld(a, b.u, b.v);
         g_quads.push_back(q);
     }
@@ -670,6 +680,8 @@ void DrawWorld() {
     for (auto& l : g_driveLines) DrawPolyline(dl, l, IM_COL32(70, 70, 78, 235), 5.0f);
     for (auto& q : g_quads) DrawBuilding(dl, q);
     ImVec2 s;
+    for (auto& c : g_allPed) if (Proj(c, s)) dl->AddCircle(s, 3.5f, IM_COL32(60, 200, 90, 255), 0, 1.5f);          // every pedestrian point (free ones hollow)
+    for (auto& c : g_allRoad) if (Proj(c, s)) dl->AddRect(ImVec2(s.x - 3.5f, s.y - 3.5f), ImVec2(s.x + 3.5f, s.y + 3.5f), IM_COL32(255, 150, 40, 255), 0, 0, 1.5f);   // every road point
     for (auto& c : g_pedPts) if (Proj(c, s)) {          // footpath entrance of a building
         dl->AddCircleFilled(s, 4.5f, IM_COL32(60, 200, 90, 255)); dl->AddCircle(s, 4.5f, IM_COL32(20, 20, 20, 255), 0, 1.2f);
     }
@@ -2278,6 +2290,14 @@ void InstantTick() {
                     side = std::max(side, fabsf(eng::TerrainHeight(x - tz * 5, z + tx * 5) - eng::TerrainHeight(x + tz * 5, z - tx * 5)) / 10);
                 }
                 if (grade > 0.12f && r.phase == 1) steepStreets.push_back(j);   // the ground gets evened along it, then a retry
+                // tried again later with the footpath crossings (every 30 s, 10 times): a cross street piece refused during
+                // the build was taken by the game afterwards (probe 2026-11-29) - left as a dead-end stub before. Both
+                // halves too: the build's own variants may have put up one half already.
+                if (!j.curve && r.phase == 1) {
+                    eng::InstantJob h1 = j, h2 = j; V3 m{ (j.a.x + j.b.x) / 2, 0, (j.a.z + j.b.z) / 2 };
+                    h1.b = m; h2.a = m;
+                    g_crossPending.push_back(j); g_crossPending.push_back(h1); g_crossPending.push_back(h2);
+                }
                 Log("street refused %.0f %.0f -> %.0f %.0f (%.0f m): crosses %d trails (min angle %.0f, nearest to an end %.1f m), %d game roads (angle %.0f, %.1f m), grade %.0f %%, cross slope %.0f %%",
                     j.a.x, j.a.z, j.b.x, j.b.z, len, nP, aP, eP, nR, aR, eR, grade * 100, side * 100);
             }
