@@ -1766,6 +1766,10 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         if (block[(size_t)cj(cv) * W + ci(cu)] & 4) clear = false;
                     }
                     if (clear) { r.utilLines.push_back({ net, p.u, p.v, q.u, q.v, ca->y, cb->y }); r.utilLen[net] += len; return; }
+                    // a wire is one line port to port in any case: the build searches its poles in the game (probe
+                    // search, engine.cpp). The grid route round the houses found no way for 3 of 4 substations and
+                    // they got no wire at all (power report 2026-11-29: 1 of 4 fed)
+                    if (net == 3 && len > 0.5f) { r.utilLines.push_back({ net, p.u, p.v, q.u, q.v, ca->y, cb->y }); r.utilLen[net] += len; return; }
                 }
                 size_t gc = (size_t)cj(qo.v) * W + ci(qo.u);
                 goal[gc] |= 4;
