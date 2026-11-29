@@ -877,8 +877,30 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             auto nearPt = [&](float u, float v) { return -hypotf(u - f.first.u, v - f.first.v); };
             if (!placeBest(MakeItem(f.second), nearPt, -1, 0, 0)) Log("plan: no lot for %s near %.0f %.0f", all[f.second].id.c_str(), f.first.u, f.first.v);
         }
+        // Shops / kindergartens / schools (user, 2026-11-29: "fix the shops in the village"): "farthest from the same
+        // kind" sent them to the corners, half their 400 m reach outside the district. Instead each goes where it
+        // reaches the most house lots (points along the streets) that no building of its kind reaches yet; walking
+        // along the streets is longer than the straight line, so the reach counts as 0.8 of the norm, Manhattan.
+        std::vector<V2> lotPts;
+        {
+            float len = 0; for (auto& ln : lanes) len += std::max(0.0f, ln.R - ln.L);
+            const float step = std::max(24.0f, len / 1500);
+            for (auto& ln : lanes) for (float u = ln.L + step / 2; u < ln.R; u += step) lotPts.push_back({ u, ln.v });
+        }
         for (auto& it : svcs) {
             const std::string& cat = all[it.type].category;
+            if (float R = NormRadius(cat) * 0.8f; R > 0 && !lotPts.empty()) {
+                std::vector<char> served(lotPts.size(), 0);
+                for (auto& b : r.buildings) if (all[b.type].category == cat)
+                    for (size_t p = 0; p < lotPts.size(); ++p) if (fabsf(lotPts[p].u - b.u) + fabsf(lotPts[p].v - b.v) < R) served[p] = 1;
+                auto gain = [&](float u, float v) {
+                    int n = 0;
+                    for (size_t p = 0; p < lotPts.size(); ++p) if (!served[p] && fabsf(lotPts[p].u - u) + fabsf(lotPts[p].v - v) < R) ++n;
+                    return (float)n - 0.001f * hypotf(u - centre.u, v - centre.v);
+                };
+                if (!placeBest(it, gain, -1, 0, 0)) { ++unplacedSvc; failedSvc.push_back(it); }
+                continue;
+            }
             auto score = [&](float u, float v) {
                 float dmin = 1e9f;
                 for (auto& b : r.buildings) if (all[b.type].category == cat) dmin = std::min(dmin, hypotf(u - b.u, v - b.v));
@@ -1759,7 +1781,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         const size_t nBase = r.paths.size();
         std::vector<unsigned char> block, goal, slow;
         std::vector<float> dist; std::vector<int> parent, touched;
-        bool gridOk = (long long)W * H <= 1200000;
+        bool gridOk = (long long)W * H <= 4000000;   // ~4 km x 4 km at 2 m: about 130 MB while it runs
         auto ci = [&](float u) { return std::clamp((int)floorf((u - gu) / cell), 0, W - 1); };
         auto cj = [&](float v) { return std::clamp((int)floorf((v - gv) / cell), 0, H - 1); };
         auto mark = [&](std::vector<unsigned char>& a, unsigned char bit, float u1, float v1, float u2, float v2) {
@@ -2990,7 +3012,7 @@ static PlanResult MakePlanOnce(const PlanInput& inRaw) {
 
 // Auto stops are spread by straight cover; the walk along the planned lines is longer. While houses are still out of
 // walking reach of every stop, the stops are spread again with a smaller cover radius (a few rounds).
-PlanResult MakePlan(const PlanInput& inRaw) {
+static PlanResult MakePlanWhole(const PlanInput& inRaw) {
     PlanInput in = inRaw;
     PlanResult r = MakePlanOnce(in);
     // mirrored houses the plan found no footpath to are put back unmirrored (in-game village: 11 entrances unjoined
@@ -3079,4 +3101,61 @@ PlanResult MakePlan(const PlanInput& inRaw) {
         if (t.farHouses < r.farHouses) r = t;
     }
     return r;
+}
+
+static float PolyAreaOf(const std::vector<V2>& p) {
+    float a = 0; for (size_t i = 0; i < p.size(); ++i) { const V2 &x = p[i], &y = p[(i + 1) % p.size()]; a += x.u * y.v - y.u * x.v; }
+    return fabsf(a) / 2;
+}
+// The outline cut to a rectangle (Sutherland-Hodgman, one edge of the rectangle at a time)
+static std::vector<V2> ClipToRect(const std::vector<V2>& poly, float u0, float v0, float u1, float v1) {
+    std::vector<V2> out = poly;
+    for (int e = 0; e < 4 && !out.empty(); ++e) {
+        auto in = [&](V2 p) { return e == 0 ? p.u >= u0 : e == 1 ? p.u <= u1 : e == 2 ? p.v >= v0 : p.v <= v1; };
+        auto cut = [&](V2 a, V2 b) {
+            float t = e == 0 ? (u0 - a.u) / (b.u - a.u) : e == 1 ? (u1 - a.u) / (b.u - a.u) : e == 2 ? (v0 - a.v) / (b.v - a.v) : (v1 - a.v) / (b.v - a.v);
+            return V2{ a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t };
+        };
+        std::vector<V2> src; src.swap(out);
+        for (size_t i = 0; i < src.size(); ++i) {
+            V2 a = src[i], b = src[(i + 1) % src.size()];
+            if (in(b)) { if (!in(a)) out.push_back(cut(a, b)); out.push_back(b); }
+            else if (in(a)) out.push_back(cut(a, b));
+        }
+    }
+    return out;
+}
+
+// A district far bigger than its residents need (user, 2026-11-29: "I select almost the whole map for ~20 000 people
+// and nothing is planned"): the footpath search grid stops at ~1.1 x 1.1 km, so every house lost its entrance path
+// and was dropped, and each whole-area pass took minutes. The plan takes only the part the residents need - a
+// rectangle round the street and its stops, cut to the outline - and widens it while they do not fit.
+PlanResult MakePlan(const PlanInput& inRaw) {
+    if (inRaw.fillAll || inRaw.poly.size() < 3 || inRaw.population <= 0) return MakePlanWhole(inRaw);
+    const float full = PolyAreaOf(inRaw.poly);
+    const float dens = inRaw.layout == 2 ? 110.0f : 220.0f;          // residents per ha with streets and services (village 6000 on 49 ha)
+    float need = inRaw.population / dens * 10000 * 1.3f;
+    if (full < need * 1.6f) return MakePlanWhole(inRaw);
+    float minU = 1e9f, maxU = -1e9f, minV = 1e9f, maxV = -1e9f;
+    for (auto& p : inRaw.poly) { minU = std::min(minU, p.u); maxU = std::max(maxU, p.u); minV = std::min(minV, p.v); maxV = std::max(maxV, p.v); }
+    float cu = (minU + maxU) / 2, cv = inRaw.roadV > minV && inRaw.roadV < maxV ? inRaw.roadV : (minV + maxV) / 2;
+    if (!inRaw.stopsU.empty()) { cu = 0; for (float s : inRaw.stopsU) cu += s / inRaw.stopsU.size(); }
+    PlanResult best;
+    for (int grow = 0; grow < 5; ++grow, need *= 1.5f) {
+        float side = sqrtf(need), a = 0;
+        std::vector<V2> part;
+        for (int it = 0; it < 20; ++it, side *= 1.12f) {
+            part = ClipToRect(inRaw.poly, cu - side / 2, cv - side / 2, cu + side / 2, cv + side / 2);
+            a = PolyAreaOf(part);
+            if (a >= need || a >= full * 0.97f) break;
+        }
+        if (a >= full * 0.8f || part.size() < 3) break;
+        PlanInput in = inRaw; in.poly = part;
+        Log("plan: %.0f ha for %d residents - planning %.0f ha of the %.0f ha selected (%.0f x %.0f m round %.0f %.0f)",
+            full / 10000, inRaw.population, a / 10000, full / 10000, side, side, cu, cv);
+        best = MakePlanWhole(in);
+        if (best.capacity >= inRaw.population * 0.95f) return best;
+        Log("plan: %d places of %d - wider", best.capacity, inRaw.population);
+    }
+    return MakePlanWhole(inRaw);
 }

@@ -3010,7 +3010,7 @@ void SelfTest() {
     std::wstring flag = GameDir() + L"DistrictPlanner.selftest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     int stMode = 1; { FILE* f = _wfopen(flag.c_str(), L"r"); if (f) { fscanf(f, "%d", &stMode); fclose(f); } }   // 2 = keep the services, 3 = also bigger (450 m, 2000 people)
-    const float side = stMode == 6 ? 700.0f : stMode == 3 ? 450.0f : 300.0f;   // 6 = big (700 m, 6000 people): kindergarten / school walking norms
+    const float side = stMode == 7 ? 2000.0f : stMode == 6 ? 700.0f : stMode == 3 ? 450.0f : 300.0f;   // 6 = big (700 m, 6000 people): kindergarten / school walking norms   // 7 = 2 km for 20 000 (a huge selection plans only the part needed)
     DeleteFileW(flag.c_str());
     g_selfTest = 2;
     ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -3054,7 +3054,7 @@ void SelfTest() {
                 found = true;
             }
     }
-    g_population = stMode == 6 ? 6000 : stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
+    g_population = stMode == 7 ? 20000 : stMode == 6 ? 6000 : stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
     { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.walk").c_str(), L"r"); if (f) { fscanf(f, "%f", &g_walk); fclose(f); Log("selftest: walk radius %.0f m", g_walk); } }
     { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.houseseed").c_str(), L"r"); char sb[32] = {};
       if (f) { fscanf(f, "%31s", sb); fclose(f); if (HouseSeedParse(sb)) { HouseSeedCompose(); Log("selftest: house seed %s", g_houseSeedText); } } }
