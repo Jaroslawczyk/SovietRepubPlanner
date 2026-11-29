@@ -340,7 +340,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         std::stable_sort(houses.begin(), houses.end(), [&](const Item& x, const Item& y) { return all[x.type].capacity > all[y.type].capacity; });
         float maxD0 = 8;
         for (auto& h : houses) maxD0 = std::max(maxD0, h.d - kApron);
-        const float P = 2 * (front + maxD0 + back) + 2 * hw;    // distance between neighbouring parallel streets
+        // courtyard blocks: the streets stand further apart, two more rows face a footpath in the middle of the block
+        const float P = 2 * (front + maxD0 + back) + 2 * hw + (in.courtyards ? 2 * (maxD0 + kApron + 2) + 6 : 0.0f);
         const float crossSp = std::clamp(in.streetSpacing > 0 ? in.streetSpacing : 200.0f, 100.0f, 400.0f);
         // optional street round the outline: its axis runs hw + 1 m inside the edge; the lanes stop at it
         std::vector<V2> lanePoly = in.poly;
@@ -738,7 +739,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         // ground is flat enough and the entrance has a street within 40 m (its footpath comes from the path search
         // like any other entrance).
         if (hi < houses.size()) {
-            int added = 0;
+            int added = 0, courtHouses = 0;
             auto roadClear = [&](float cu, float cv, float w, float d, float extra) {
                 for (auto& rd : r.roads) {
                     float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
@@ -773,6 +774,53 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 }
                 return best;
             };
+            // Courtyard paths (user, 2026-11-29: "houses without a road connection can also stand as a little block"):
+            // between two parallel streets whose rows left the middle of the block empty, a footpath runs along the
+            // middle from cross street to cross street, its ends on their axes (joined there like an entrance link);
+            // infill houses may then face that path instead of a street.
+            std::vector<PathSeg> court;
+            {
+                std::vector<float> hv;
+                for (auto& rd : r.roads) if (!rd.curve && fabsf(rd.v1 - rd.v2) < 0.01f) hv.push_back(rd.v1);
+                std::sort(hv.begin(), hv.end());
+                hv.erase(std::unique(hv.begin(), hv.end(), [](float a, float b) { return fabsf(a - b) < 1; }), hv.end());
+                auto freeAt = [&](float u, float v) {
+                    if (!PolyContains(in.poly, u, v)) return false;
+                    for (auto& o : r.buildings) if (fabsf(o.u - u) < o.w / 2 + 6 && fabsf(o.v - v) < o.d / 2 + 6) return false;
+                    for (auto& rd : r.roads) {
+                        float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
+                        float t = l2 > 0 ? std::clamp(((u - rd.u1) * du + (v - rd.v1) * dv) / l2, 0.0f, 1.0f) : 0.0f;
+                        if (hypotf(rd.u1 + du * t - u, rd.v1 + dv * t - v) < rd.width / 2 + 1) return false;
+                    }
+                    return true;
+                };
+                auto verticalAxisAt = [&](float u, float v, float dir) -> float {   // nearest vertical street axis from u toward dir
+                    float best = 1e9f, at = 0;
+                    for (auto& rd : r.roads) if (!rd.curve && fabsf(rd.u1 - rd.u2) < 0.01f && v > std::min(rd.v1, rd.v2) + 14 && v < std::max(rd.v1, rd.v2) - 14) {
+                        float d = (rd.u1 - u) * dir;
+                        if (d > 0 && d < best) { best = d; at = rd.u1; }
+                    }
+                    return best < 20 ? at : 1e9f;
+                };
+                for (size_t k = 0; k + 1 < hv.size(); ++k) {
+                    float va = hv[k], vb = hv[k + 1];
+                    if (vb - va < 60) continue;
+                    float vm = (va + vb) / 2;
+                    float runStart = 1e9f;
+                    for (float u = minU; u <= maxU + 1; u += 1) {
+                        bool f = u <= maxU && freeAt(u, vm);
+                        if (f && runStart > 1e8f) runStart = u;
+                        if (!f && runStart < 1e8f) {
+                            float ua = runStart, ub = u - 1; runStart = 1e9f;
+                            if (ub - ua < 40) continue;
+                            float axL = verticalAxisAt(ua, vm, -1), axR = verticalAxisAt(ub, vm, 1);
+                            if (axL > 1e8f || axR > 1e8f) continue;          // both ends must reach a cross street
+                            court.push_back({ axL, vm, axR, vm });
+                            Log("plan: courtyard path at v %.0f from u %.0f to %.0f", vm, axL, axR);
+                        }
+                    }
+                }
+            }
             for (size_t j = hi; j < houses.size() && (in.fillAll || cap < in.population); ++j) {
                 const Item& it = houses[j];
                 const BuildingType& bt = all[it.type];
@@ -780,7 +828,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 for (float v = minV + 4; v < maxV - 4 && !placed; v += 3)
                 for (float u = minU + 4; u < maxU - 4 && !placed; u += 3)
                 for (int t = 0; t < 4 && !placed; ++t) {
-                    int rot = (it.rot + t) & 3;
+                    int rot = (it.rot + t) & 3; bool usedCourt = false;
                     bool sw = (t & 1) != 0;
                     float lw = sw ? it.d : it.w, ld = sw ? it.w : it.d;        // lot with apron, in plan axes
                     if (!PolyContains(in.poly, u - lw / 2, v - ld / 2) || !PolyContains(in.poly, u + lw / 2, v - ld / 2) ||
@@ -801,7 +849,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         if (nl < 0.01f) continue;
                         n.u /= nl; n.v /= nl;
                         bool hit = false, blocked = false;
-                        for (float d = 2; d <= 35 && !hit && !blocked; d += 1) {
+                        const float reach = 20.0f;   // long links across yards looked wild (35 m before)
+                        for (float d = 2; d <= reach && !hit && !blocked; d += 1) {
                             float pu = e.u + n.u * d, pv = e.v + n.v * d;
                             for (auto& rd : r.roads) {
                                 float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
@@ -810,13 +859,28 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                             }
                             for (auto& o : r.buildings) if (fabsf(o.u - pu) < o.w / 2 && fabsf(o.v - pv) < o.d / 2) { blocked = true; break; }
                         }
-                        if (!hit || blocked) continue;
+                        if (!hit || blocked) {
+                            // or a courtyard path straight ahead within 12 m
+                            bool onCourt = false;
+                            for (auto& cp : court) {
+                                float du = cp.u2 - cp.u1, dv = cp.v2 - cp.v1, l2 = du * du + dv * dv;
+                                for (float d = 2; d <= 12 && !onCourt; d += 1) {
+                                    float pu = e.u + n.u * d, pv = e.v + n.v * d;
+                                    float tt = l2 > 0 ? std::clamp(((pu - cp.u1) * du + (pv - cp.v1) * dv) / l2, 0.0f, 1.0f) : 0.0f;
+                                    if (hypotf(cp.u1 + du * tt - pu, cp.v1 + dv * tt - pv) < 1.0f) onCourt = true;
+                                }
+                            }
+                            if (!onCourt) continue;
+                            usedCourt = true;
+                        }
                     }
-                    r.buildings.push_back(pb); cap += bt.capacity; ++added; placed = true;
+                    r.buildings.push_back(pb); cap += bt.capacity; ++added; placed = true; if (usedCourt) ++courtHouses;
                 }
                 if (placed) { std::swap(houses[hi], houses[j]); ++hi; }
             }
-            if (added) Log("plan: infill - %d more houses in the gaps (any turn)", added);
+            // courtyard paths are kept only when houses face them
+            if (courtHouses) for (auto& cp : court) r.paths.push_back(cp);
+            if (added) Log("plan: infill - %d more houses in the gaps (any turn), %d of them facing a courtyard path", added, courtHouses);
         }
         r.unplaced += (int)(houses.size() - hi) + unplacedSvc;
     } else if (!in.blocks) {

@@ -162,6 +162,7 @@ struct PlanInput {
     bool  straightLinks = true;
     bool  crossLinks = true;                        // village: each entrance link also crosses its street - the only way the game joins a footpath to a road (finished roads only; the build retries these later)                     // village: entrance footpaths as one straight piece to the street
     bool  axisLinks = true;                         // village: entrance links end on the street axis (joined there), no crossing
+    bool  courtyards = false;                       // village: blocks with a footpath in the middle, houses facing it (user 2026-11-29)
     bool  pairCrossings = false;                    // village: opposite crossings share one (DistrictPlanner.paircross; off: half the crossings are refused and a pair then loses both houses)
     bool  ringRoad = false;
     bool  boiler = false;

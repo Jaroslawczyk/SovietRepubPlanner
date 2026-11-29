@@ -145,6 +145,8 @@ static const char* const kPairs[][2] = {
     { "Пешком до остановки до %.0f м — %d домов дальше %.0f м (обведены красным), добавьте остановку.", "On foot to a stop up to %.0f m — %d houses farther than %.0f m (red outline), add a stop." },
     { "Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  до магазина не дальше %.0f м", "On foot along paths and streets: to a stop no farther than %.0f m  ·  to a shop no farther than %.0f m" },
     { "зеркалить часть домов", "mirror some houses" },
+    { "кварталы со двором", "courtyard blocks" },
+    { "Улицы реже; посередине квартала дворовая дорожка от улицы до улицы, к ней выходят входы домов. Вмещает меньше, чем дома вдоль улиц.", "Streets further apart; a footpath through the middle of each block from street to street, house entrances face it. Holds fewer than houses along streets." },
     { " План закреплён: новый план — кнопкой «Пересобрать план».", " The plan is kept as built: a new plan comes from \"Rebuild plan\"." },
     { "Примерно каждый второй ряд домов (выбор по сиду) ставится зеркально — вход остаётся к дорожке, улица выглядит разнообразнее.", "About every other row of houses (chosen by the seed) is mirrored - the entrance still faces the footpath, the street looks less uniform." },
     { "доворот домов, °", "house tilt, °" },
