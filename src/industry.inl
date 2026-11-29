@@ -1459,7 +1459,7 @@ void IndZoneUi() {
     for (int t = 0; t < 3; ++t) {
         if (t) FlowSameLine(118 + 4);
         bool active = g_pick && g_pickInd && g_drawTool == t;
-        if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickInd = !active; g_pickPark = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
+        if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickInd = !active; g_pickPark = false; g_drawTool = t; g_pickZone = false; g_draft.clear(); g_brushCells.clear(); }
     }
     if (g_drawTool == 2 && g_pickInd && g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     ImGui::EndDisabled();

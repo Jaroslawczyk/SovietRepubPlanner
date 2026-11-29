@@ -1418,9 +1418,87 @@ bool GameGuiHiddenNow() {
     static bool last = false; if (h != last) { last = h; Log("game interface %s - the mod follows", h ? "hidden" : "shown"); }
     return h;
 }
+// RE helper: DistrictPlanner.blddump - every standing building's object (0x2400 bytes) and its type pointer to
+// DistrictPlanner.blddump.bin: per record "BLD1", type name[64], pos x y z, raw bytes. Used to find progress /
+// workers / construction fields by comparing finished buildings with fresh construction sites.
+typedef V3* (*NodeVec_t)(void*, V3*);
+static bool ReadWorldBld(BYTE* b, NodeVec_t gp, NodeVec_t gr, char* nm, V3& pos, float& yaw);
+static void BldDumpTick() {
+    if (!DeleteFileW((GameDir() + L"DistrictPlanner.blddump").c_str())) return;
+    static NodeVec_t gp = nullptr, gr = nullptr;
+    if (!gp) { HMODULE c3d = GetModuleHandleW(L"C3DDLL64.dll"); gp = (NodeVec_t)GetProcAddress(c3d, "?GetPosition@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ"); gr = (NodeVec_t)GetProcAddress(c3d, "?GetRotation@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ"); }
+    FILE* f = _wfopen((GameDir() + L"DistrictPlanner.blddump.bin").c_str(), L"wb"); if (!f) return;
+    BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10));
+    int n = 0; static BYTE raw[0x2400];
+    for (BYTE** it = v; it && it < e; ++it) {
+        char nm[64] = {}; V3 pos{}; float yaw = 0;
+        if (!*it || !ReadWorldBld(*it, gp, gr, nm, pos, yaw)) continue;
+        memset(raw, 0, sizeof(raw)); ReadMem(*it, raw, sizeof(raw));
+        fwrite("BLD1", 1, 4, f); fwrite(nm, 1, 64, f); fwrite(&pos, 4, 3, f); fwrite(raw, 1, sizeof(raw), f); ++n;
+    }
+    fclose(f); Log("blddump: %d buildings written", n);
+}
+// RE helper: DistrictPlanner.stagedump - construction stages (vector +0x610, records 0x21b8, entries at record+8:
+// 16 bytes {resource*, float +8, float +0xc}) of 4 construction sites (+0xe58 = 1) and 4 finished buildings
+// RE helper: DistrictPlanner.resdump - finds the resource list in G (a vector of pointers to objects starting with
+// their name, e.g. "workers", "gravel") and writes every resource object (0x800 bytes) to DistrictPlanner.resdump.bin
+static void ResDumpTick() {
+    if (!DeleteFileW((GameDir() + L"DistrictPlanner.resdump").c_str())) return;
+    BYTE* G = gx::Game();
+    for (int off = 0; off < 0x20000; off += 8) {
+        BYTE* p0 = nullptr; BYTE* p1 = nullptr; ReadMem(G + off, &p0, 8); ReadMem(G + off + 8, &p1, 8);
+        if (!p0 || p1 <= p0 || (p1 - p0) % 8 || (p1 - p0) / 8 < 30 || (p1 - p0) / 8 > 400) continue;
+        BYTE* first = nullptr; if (!ReadMem(p0, &first, 8) || !first) continue;
+        char nm[16] = {}; if (!ReadMem(first, nm, 15)) continue;
+        if (strcmp(nm, "workers") && strcmp(nm, "eletric") && strcmp(nm, "gravel")) continue;
+        size_t n = (p1 - p0) / 8;
+        Log("resdump: resource list at G+0x%x, %zu resources, first '%s'", off, n, nm);
+        FILE* f = _wfopen((GameDir() + L"DistrictPlanner.resdump.bin").c_str(), L"wb"); if (!f) return;
+        static BYTE raw[0x800];
+        for (size_t k = 0; k < n; ++k) {
+            BYTE* r = nullptr; ReadMem(p0 + k * 8, &r, 8); memset(raw, 0, sizeof(raw)); if (r) ReadMem(r, raw, sizeof(raw));
+            fwrite(raw, 1, sizeof(raw), f);
+        }
+        fclose(f); return;
+    }
+    Log("resdump: no resource list found in G");
+}
+static void StageDumpTick() {
+    if (!DeleteFileW((GameDir() + L"DistrictPlanner.stagedump").c_str())) return;
+    BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10));
+    int nSite = 0, nDone = 0;
+    for (BYTE** it = v; it && it < e; ++it) {
+        BYTE* b = *it; if (!b) continue;
+        BYTE act = 0; ReadMem(b + 0xe58, &act, 1);
+        if (act ? nSite >= 4 : nDone >= 4) continue;
+        BYTE* t = nullptr; ReadMem(b + 0x318, &t, 8); char nm[64] = {}; if (t) ReadMem(t, nm, 63);
+        BYTE* s0 = nullptr; BYTE* s1 = nullptr; ReadMem(b + 0x610, &s0, 8); ReadMem(b + 0x618, &s1, 8);
+        size_t ns = (s0 && s1 > s0) ? (size_t)(s1 - s0) / 0x21b8 : 0;
+        if (ns == 0 && !act) continue;
+        (act ? nSite : nDone)++;
+        Log("STAGES %s '%s' %zu stages", act ? "SITE" : "DONE", nm, ns);
+        for (size_t k = 0; k < ns && k < 8; ++k) {
+            BYTE* rec = s0 + k * 0x21b8; float hdr[16] = {}; ReadMem(rec + 0x20, hdr, sizeof(hdr));
+            BYTE* e0 = nullptr; BYTE* e1 = nullptr; ReadMem(rec + 8, &e0, 8); ReadMem(rec + 0x10, &e1, 8);
+            size_t ne = (e0 && e1 > e0) ? (size_t)(e1 - e0) / 16 : 0;
+            std::string line;
+            for (size_t q = 0; q < ne && q < 10; ++q) {
+                BYTE* res = nullptr; float a8 = 0, aC = 0; ReadMem(e0 + q * 16, &res, 8); ReadMem(e0 + q * 16 + 8, &a8, 4); ReadMem(e0 + q * 16 + 12, &aC, 4);
+                char rn[40] = {}; if (res) ReadMem(res, rn, 39);
+                char buf[96]; snprintf(buf, sizeof(buf), " %s %.2f/%.2f", rn, a8, aC); line += buf;
+            }
+            int iv[4] = {}; ReadMem(rec, iv, 8);
+            Log("  stage %zu: %zu entries:%s | rec+0 %d | floats +0x20: %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f", k, ne, line.c_str(), iv[0], hdr[0], hdr[1], hdr[2], hdr[3], hdr[4], hdr[5], hdr[6], hdr[7]);
+        }
+        if (nSite >= 4 && nDone >= 4) break;
+    }
+}
 static void GameThreadTick() {
     if (!gx::Supported()) return;
     GuiDiffTick();
+    BldDumpTick();
+    StageDumpTick();
+    ResDumpTick();
     if (g_dumpTools.exchange(false)) gx::DumpTools();
     if (g_dumpLoad.exchange(false)) DumpLoadNow();
     if (g_dumpRoads.exchange(false)) DumpRoadsNow();
@@ -2192,6 +2270,53 @@ void ListBuildings(std::vector<WorldBld>& out) {
         w.id = strncmp(nm, "MIRRORZ_", 8) == 0 ? std::string(nm + 8) : std::string(nm);
         out.push_back(w);
     }
+}
+void ZoneScan(std::vector<ZoneBld>& out) {
+    out.clear();
+    if (!gx::Supported()) return;
+    static NodeVec_t gp = nullptr, gr = nullptr;
+    if (!gp) { HMODULE c3d = GetModuleHandleW(L"C3DDLL64.dll"); gp = (NodeVec_t)GetProcAddress(c3d, "?GetPosition@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ"); gr = (NodeVec_t)GetProcAddress(c3d, "?GetRotation@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ"); if (!gp || !gr) return; }
+    BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10));
+    for (BYTE** it = v; it && it < e; ++it) {
+        BYTE* b = *it; char nm[64]; ZoneBld z; float yaw;
+        if (!b || !ReadWorldBld(b, gp, gr, nm, z.pos, yaw)) continue;
+        z.id = strncmp(nm, "MIRRORZ_", 8) == 0 ? std::string(nm + 8) : std::string(nm);
+        BYTE act = 0; ReadMem(b + 0xe58, &act, 1); z.site = act == 1;
+        ReadMem(b + 0xc40, &z.wNow, 4); ReadMem(b + 0xdec, &z.wNeed, 4);
+        if (z.wNow < 0 || z.wNow > 100000) z.wNow = 0;
+        if (z.wNeed < 0 || z.wNeed > 100000) z.wNeed = 0;
+        BYTE* s0 = nullptr; BYTE* s1 = nullptr; ReadMem(b + 0x610, &s0, 8); ReadMem(b + 0x618, &s1, 8);
+        size_t ns = (s0 && s1 > s0 && (size_t)(s1 - s0) % 0x21b8 == 0) ? (size_t)(s1 - s0) / 0x21b8 : 0;
+        for (size_t k = 0; k < ns && k < 32; ++k) {
+            BYTE* rec = s0 + k * 0x21b8; BYTE* e0 = nullptr; BYTE* e1 = nullptr;
+            ReadMem(rec + 8, &e0, 8); ReadMem(rec + 0x10, &e1, 8);
+            size_t ne = (e0 && e1 > e0 && (size_t)(e1 - e0) % 16 == 0) ? (size_t)(e1 - e0) / 16 : 0;
+            for (size_t q = 0; q < ne && q < 64; ++q) {
+                BYTE* res = nullptr; float have = 0, need = 0; char rn[40] = {};
+                ReadMem(e0 + q * 16, &res, 8); ReadMem(e0 + q * 16 + 8, &have, 4); ReadMem(e0 + q * 16 + 12, &need, 4);
+                if (!res || !ReadMem(res, rn, 39) || !(need >= 0 && need < 1e7f) || !(have >= 0 && have < 1e7f)) continue;
+                bool found = false;
+                for (auto& c : z.cost) if (c.res == rn) { c.have += have; c.need += need; found = true; }
+                if (!found) z.cost.push_back({ rn, have, need });
+            }
+        }
+        out.push_back(z);
+    }
+}
+bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& out) {
+    out.clear();
+    if (!gx::Supported()) return false;
+    BYTE* G = gx::Game(); BYTE* p0 = nullptr; BYTE* p1 = nullptr;
+    // the resource list was found at G+0x11560 in build 26898154 (DistrictPlanner.resdump); checked by its first name
+    ReadMem(G + 0x11560, &p0, 8); ReadMem(G + 0x11568, &p1, 8);
+    if (!p0 || p1 <= p0 || (p1 - p0) / 8 > 400) return false;
+    for (BYTE** it = (BYTE**)p0; it < (BYTE**)p1; ++it) {
+        BYTE* r = nullptr; if (!ReadMem(it, &r, 8) || !r) continue;
+        char nm[40] = {}; if (!ReadMem(r, nm, 39) || !nm[0]) continue;
+        std::array<float, 4> pr{}; ReadMem(r + 0x58, pr.data(), 16);
+        out.push_back({ nm, pr });
+    }
+    return !out.empty() && (out[0].first == "eletric" || out[0].first == "workers");
 }
 // Debug: per building type, the values the game uses for node load (power +0x10f8, heat +0x1060 are pointers to floats).
 void DebugDumpLoad() { g_dumpLoad = true; }

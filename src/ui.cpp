@@ -289,7 +289,9 @@ void BuildFrame(Area& a, bool resetRoad) {
 void SetIndArea(const std::vector<V3>& pts); extern bool g_pickInd;
 bool g_pickPark = false;             // the outline being drawn is a park zone (parks.inl)
 void SetParkArea(const std::vector<V3>& pts);
+void SetZoneArea(const std::vector<V3>& pts); extern bool g_pickZone, g_zoneSelectTab; void ZonePanel(); void DrawZone();
 void SetArea(const std::vector<V3>& pts) {
+    if (g_pickZone) { g_pickZone = false; SetZoneArea(pts); return; }
     if (g_pickPark) { g_pickPark = false; SetParkArea(pts); return; }
     if (g_pickInd) { g_pickInd = false; SetIndArea(pts); return; }
     g_area = Area(); g_area.pts = pts; g_area.ok = true; g_planBuilt = false;
@@ -427,7 +429,10 @@ void AutoHouses(const Area& a, PlanInput& in) {
     int bigger = -1;
     for (auto it2 = at + 1; it2 != c.end(); ++it2) {
         int cp = all[*it2].capacity;
-        if (cp >= all[pick].capacity * 1.8f && cp <= all[pick].capacity * 4 && cp <= 240) bigger = *it2;   // the largest in range
+        // ... and a lot that fits the same rows (a brick block among village cottages broke the rows: village 484 of 600
+        // residents, 21 buildings left out, 2026-11-29)
+        bool fitsRows = all[*it2].sz <= all[pick].sz * 1.6f && all[*it2].sx <= all[pick].sx * 2.2f;
+        if (fitsRows && cp >= all[pick].capacity * 1.8f && cp <= all[pick].capacity * 4 && cp <= 240) bigger = *it2;   // the largest in range
     }
     if (bigger >= 0) { in.houseTypes.push_back(bigger); in.houseWeights.push_back(1); g_autoNote += " + " + all[bigger].name; }
 }
@@ -1428,9 +1433,9 @@ void TabArea() {
     {   const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
         for (int t = 0; t < 3; ++t) {
             if (t) FlowSameLine(118 + 4);
-            bool active = g_pick && !g_pickPark && !g_pickInd && g_drawTool == t;
+            bool active = g_pick && !g_pickPark && !g_pickInd && !g_pickZone && g_drawTool == t;
             if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.573f, 0.176f, 0.149f, 1));
-            if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = false; g_pickInd = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
+            if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = false; g_pickInd = false; g_pickZone = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
             if (active) ImGui::PopStyleColor();
         }
         if (g_drawTool == 2) {
@@ -2805,9 +2810,11 @@ void Panel() {
     // scrolling area, about 40 % of the window
     float footer = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.42f);
     if (ImGui::BeginTabBar("##tabs")) {
-        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks } };   // settings and industry: their own buttons (industry left the housing panel, user 2026-11-29)
+        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks }, { T("Зона"), ZonePanel } };   // settings and industry: their own buttons (industry left the housing panel, user 2026-11-29)
         for (auto& t : tabs) {
-            if (!ImGui::BeginTabItem(t.name)) continue;
+            ImGuiTabItemFlags tf = (g_zoneSelectTab && t.fn == ZonePanel) ? ImGuiTabItemFlags_SetSelected : 0;
+            if (!ImGui::BeginTabItem(t.name, nullptr, tf)) continue;
+            if (t.fn == ZonePanel) g_zoneSelectTab = false;
             ImGui::BeginChild("##body", ImVec2(0, std::max(120.0f, ImGui::GetContentRegionAvail().y - footer))); WrapText();
             t.fn();
             ImGui::EndChild();
@@ -3031,6 +3038,7 @@ void SelfTest() {
 }
 
 #include "parks.inl"
+#include "zone.inl"
 #include "industry.inl"
 #include "transport.inl"
 void SettingsPanel() {
@@ -3149,6 +3157,7 @@ void Draw() {
         if (g_area.ok && g_open) { DrawWorld(); if (!g_pick) StopsInteraction(); }
         else g_hoverStop = g_dragStop = -1;
         if (g_parkOpen || g_parkRun) DrawPark();
+        DrawZone();
         DrawIndustry();
         if (g_pick) Picking();
         InfPicking(); TrPicking(); InfDraw(); TrDraw();

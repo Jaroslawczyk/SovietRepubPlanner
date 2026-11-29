@@ -835,7 +835,7 @@ void ParkPanel() {
         if (t) FlowSameLine(118 + 4);
         bool active = g_pick && g_pickPark && g_drawTool == t;
         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.43f, 0.22f, 1));
-        if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = !active; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
+        if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = !active; g_drawTool = t; g_pickZone = false; g_draft.clear(); g_brushCells.clear(); }
         if (active) ImGui::PopStyleColor();
     }
     if (g_drawTool == 2 && g_pickPark) {
