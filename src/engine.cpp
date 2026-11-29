@@ -1736,7 +1736,8 @@ static void GameThreadTick() {
                     // the overhead line found no way: an underground cable of the same network (no poles, user: every booth
                     // must get its line) - straight port to port first, then the same search
                     int cs = 0; float bestCap = 1e9f, maxC = -1; int maxS = 0;
-                    for (int v = 0; v < 4; ++v) { float cap = gx::LineCapacity(20, v); if (cap >= 2.0f && cap < bestCap) { bestCap = cap; cs = v; } if (cap > maxC) { maxC = cap; maxS = v; } }
+                    for (int v = 0; v < 4; ++v) { char tnv[32]; snprintf(tnv, sizeof(tnv), "eletric_ulow%d", v); if (ToolOrder(tnv) < 0) continue;   // only eletric_ulow0..2 exist: ulow3 gave a null tool and 15 faults in the line update (2026-11-29)
+                        float cap = gx::LineCapacity(20, v); if (cap >= 2.0f && cap < bestCap) { bestCap = cap; cs = v; } if (cap > maxC) { maxC = cap; maxS = v; } }
                     if (bestCap > 1e8f) cs = maxS;
                     static char cname[32]; snprintf(cname, sizeof(cname), "eletric_ulow%d", cs);
                     j.lineType = 20; j.arg = 20; j.sub = cs; tn = cname;
@@ -1872,6 +1873,90 @@ void DebugDumpTools() { g_dumpTools = true; }
 // Every building in the square: its connection records (0x30 bytes from +0xa10: int kind, world position at +8,
 // +0x28 = what is attached, null = nothing) and every road / footpath node in the square with the number of pieces
 // ending there; a node with one piece that no building connection points to is a dead end.
+// Power wiring as the game holds it (user, 2026-11-29: "not every transformer is joined to a substation - find out
+// how to tell how and where the wires go and whether everything is connected"). Wire networks are line managers like
+// roads: medium voltage G+0xfa20, high voltage G+0xfa18 (nodes +0x298, pieces +0x2b0 with end nodes at +0x20/+0x28).
+// A building's connection record (+0x28) points at the wire node / piece it is joined to. Union-find over pieces,
+// their end nodes and the buildings joined to them gives the connected parts; a substation is fed when its part holds a
+// transformer, a transformer when its part holds a power plant / import.
+static void PowerReport(FILE* f, V3 c, float r) {
+    std::map<BYTE*, BYTE*> parent;
+    std::function<BYTE*(BYTE*)> find = [&](BYTE* x) -> BYTE* {
+        auto it = parent.find(x);
+        if (it == parent.end()) { parent[x] = x; return x; }
+        if (it->second == x) return x;
+        BYTE* rt = find(it->second); parent[x] = rt; return rt;
+    };
+    auto unite = [&](BYTE* a, BYTE* b) { BYTE* ra = find(a); BYTE* rb = find(b); if (ra != rb) parent[ra] = rb; };
+    std::map<BYTE*, int> wireNet;                  // node / piece -> 0 medium, 1 high voltage
+    const int wm[2] = { 0xfa20, 0xfa18 };
+    int pieces[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        BYTE* m = nullptr; if (!ReadMem(gx::Game() + gx::F(wm[k]), &m, 8) || !m) continue;
+        BYTE* nv[2]; if (ReadMem(m + 0x298, nv, 16) && nv[0] && nv[1] > nv[0])
+            for (BYTE* it = nv[0]; it < nv[1]; it += 8) { BYTE* n; if (ReadMem(it, &n, 8) && n) { wireNet[n] = k; find(n); } }
+        BYTE* pv[2]; if (ReadMem(m + 0x2b0, pv, 16) && pv[0] && pv[1] > pv[0])
+            for (BYTE* it = pv[0]; it < pv[1]; it += 8) {
+                BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
+                BYTE* en[2]; if (!ReadMem(e + 0x20, en, 16)) continue;
+                wireNet[e] = k; ++pieces[k];
+                if (en[0]) unite(e, en[0]);
+                if (en[1]) unite(e, en[1]);
+            }
+    }
+    typedef V3* (*NV_t)(void*, V3*); static NV_t gp = (NV_t)GetProcAddress(GetModuleHandleW(L"C3DDLL64.dll"), "?GetPosition@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ");
+    if (!gp) return;
+    struct PB { BYTE* b; std::string name; V3 pos; int ports = 0, joined = 0; bool hv = false; };
+    std::vector<PB> pbs;
+    BYTE** v = nullptr; BYTE** e = nullptr;
+    ReadMem(gx::Game() + gx::F(0x11b08), &v, 8); ReadMem(gx::Game() + gx::F(0x11b10), &e, 8);
+    for (BYTE** it = v; it && it < e; ++it) {
+        BYTE* b = nullptr; if (!ReadMem(it, &b, 8) || !b) continue;
+        const char* nm = nullptr; if (!ReadMem(b + 0x318, &nm, 8) || !nm) continue;
+        char name[64] = ""; ReadMem(nm, name, 63); name[63] = 0;
+        V3 q{}; gp(b + 0x320, &q);     // +0x320 is the building's node: its position through C3D_NODE::GetPosition
+        PB pb{ b, name, q };
+        BYTE* cv[2]; if (!ReadMem(b + 0xa10, cv, 16)) continue;
+        bool any = false;
+        for (BYTE* cp = cv[0]; cp && cp < cv[1]; cp += gx::CS()) {
+            BYTE* att = nullptr; if (!ReadMem(cp + 0x28, &att, 8)) continue;
+            int kind = 0; ReadMem(cp, &kind, 4);
+            auto w = att ? wireNet.find(att) : wireNet.end();
+            if (w != wireNet.end()) { unite(b, att); ++pb.joined; any = true; if (w->second == 1) pb.hv = true; }
+            else if (kind == 7 || kind == 8) ++pb.ports;    // a wire port left free
+        }
+        pb.ports += pb.joined;
+        std::string low = name; for (auto& ch : low) ch = (char)tolower((unsigned char)ch);
+        bool power = low.find("eletric") != std::string::npos || low.find("powerplant") != std::string::npos || low.find("power_plant") != std::string::npos;
+        if (any || power) { find(b); pbs.push_back(pb); }
+    }
+    auto lower = [](std::string n) { for (auto& ch : n) ch = (char)tolower((unsigned char)ch); return n; };
+    auto isTrafo = [&](const std::string& n) { return lower(n).find("transformator") != std::string::npos; };
+    auto isSub = [&](const std::string& n) { return lower(n).find("substation") != std::string::npos; };
+    auto isSource = [&](const std::string& n) { std::string l = lower(n); return l.find("powerplant") != std::string::npos || l.find("power_plant") != std::string::npos || l.find("import") != std::string::npos || l.find("customs") != std::string::npos; };
+    int subs = 0, subsFed = 0, trafos = 0, trafosFed = 0;
+    for (auto& pb : pbs) {
+        if (fabsf(pb.pos.x - c.x) > r || fabsf(pb.pos.z - c.z) > r) continue;
+        BYTE* root = find(pb.b);
+        if (isSub(pb.name)) {
+            ++subs; const PB* via = nullptr;
+            for (auto& o : pbs) if (&o != &pb && isTrafo(o.name) && find(o.b) == root) { via = &o; break; }
+            if (via) ++subsFed;
+            fprintf(f, "POWER substation '%s' at %.1f %.1f: %d of %d ports wired, %s\n", pb.name.c_str(), pb.pos.x, pb.pos.z, pb.joined, pb.ports,
+                    via ? "fed from a transformer" : "NOT FED (no wire path to a transformer)");
+            if (via) fprintf(f, "  via transformer at %.1f %.1f\n", via->pos.x, via->pos.z);
+        } else if (isTrafo(pb.name)) {
+            ++trafos; bool fed = false;
+            for (auto& o : pbs) if (&o != &pb && isSource(o.name) && find(o.b) == root) fed = true;
+            if (fed) ++trafosFed;
+            int toSubs = 0; for (auto& o : pbs) if (isSub(o.name) && find(o.b) == root) ++toSubs;
+            fprintf(f, "POWER transformer '%s' at %.1f %.1f: %d of %d ports wired, high voltage %s, %s, %d substations on its wires\n", pb.name.c_str(), pb.pos.x, pb.pos.z,
+                    pb.joined, pb.ports, pb.hv ? "joined" : "NOT joined", fed ? "reaches a power plant / import" : "no power plant / import on its wires", toSubs);
+        }
+    }
+    fprintf(f, "POWER SUMMARY substations %d (fed %d), transformers %d (fed %d), wire pieces medium %d high %d\n", subs, subsFed, trafos, trafosFed, pieces[0], pieces[1]);
+    Log("power report: substations %d (fed %d), transformers %d (fed %d), wire pieces medium %d high %d", subs, subsFed, trafos, trafosFed, pieces[0], pieces[1]);
+}
 static void NetReport(V3 c, float r) {
     std::wstring fn = GameDir() + L"DistrictPlanner.report.txt";
     FILE* f = _wfopen(fn.c_str(), L"w");
@@ -1934,6 +2019,7 @@ static void NetReport(V3 c, float r) {
     for (auto& nd : nodes) if (nd.deg >= 3) fprintf(f, "JUNCTION %s at %.1f %.1f, %d pieces\n", nd.net ? "footpath" : "road", nd.pos.x, nd.pos.z, nd.deg);
     fprintf(f, "SUMMARY buildings %d, road conns %d (%d not joined), pedestrian conns %d (%d not joined), road dead ends %d, footpath dead ends %d\n",
             nb, cTot[0], cFree[0], cTot[1], cFree[1], dead[0], dead[1]);
+    PowerReport(f, c, r);
     fclose(f);
     Log("net report %.0f %.0f +- %.0f: buildings %d, road conns %d (%d not joined), pedestrian %d (%d not joined), dead ends road %d footpath %d",
         c.x, c.z, r, nb, cTot[0], cFree[0], cTot[1], cFree[1], dead[0], dead[1]);
