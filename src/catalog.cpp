@@ -110,16 +110,41 @@ void Load() {
     if (names.empty()) names = namesEn;
     g_namesRu = names; g_namesEn = namesEn;
     std::wstring dir = media + L"buildings_types\\";
+    // definitions: media_soviet/buildings_types/<id>.ini + <id>.bbox, and the DLC folders
+    // media_soviet/dlc*/buildings/<id>/building.ini + building.bbox + imagegui.png (user, 2026-11-29: the house list
+    // lacked the DLC houses the game's build menu shows - 88 of them in dlc2 / dlc3)
+    struct Src { std::wstring ini, bbox, icon; std::wstring id; bool dlc; };
+    std::vector<Src> files;
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + L"*.ini").c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) { Log("catalog: buildings_types not found"); return; }
-    do {
-        std::wstring file = fd.cFileName;
-        std::wstring stem = file.substr(0, file.size() - 4);
-        auto data = ReadAll(dir + file);
+    do { std::wstring f = fd.cFileName, st = f.substr(0, f.size() - 4); files.push_back({ dir + f, dir + st + L".bbox", L"", st, false }); } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    int dlcFiles = 0;
+    HANDLE hd = FindFirstFileW((media + L"dlc*").c_str(), &fd);
+    if (hd != INVALID_HANDLE_VALUE) {
+        std::vector<std::wstring> dlcs;
+        do if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) dlcs.push_back(fd.cFileName); while (FindNextFileW(hd, &fd));
+        FindClose(hd);
+        for (auto& d : dlcs) {
+            std::wstring bdir = media + d + L"\\buildings\\";
+            HANDLE hb = FindFirstFileW((bdir + L"*").c_str(), &fd);
+            if (hb == INVALID_HANDLE_VALUE) continue;
+            do {
+                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
+                std::wstring f = bdir + fd.cFileName + L"\\";
+                if (GetFileAttributesW((f + L"building.ini").c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+                files.push_back({ f + L"building.ini", f + L"building.bbox", f + L"imagegui.png", fd.cFileName, true }); ++dlcFiles;
+            } while (FindNextFileW(hb, &fd));
+            FindClose(hb);
+        }
+    }
+    for (const Src& src : files) {
+        auto data = ReadAll(src.ini);
         if (data.empty()) continue;
         BuildingType b;
-        b.id = WideToUtf8(stem);
+        b.id = WideToUtf8(src.id);
+        b.icon = src.icon; b.dlc = src.dlc;
         int nameId = -1;
         std::istringstream ss(std::string(data.begin(), data.end()));
         std::string line;
@@ -192,7 +217,7 @@ void Load() {
             else if (key == "SEWAGE_DISABLE") b.noSewage = true;
         }
         if (b.category.empty()) continue;
-        auto bb = ReadAll(dir + stem + L".bbox");
+        auto bb = ReadAll(src.bbox);
         if (bb.size() < 24) continue;
         // the file is a count and that many 540-byte parts, each ending with its box (min xyz, max xyz)
         float f[6] = { 1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f };
@@ -233,8 +258,7 @@ void Load() {
         auto ie = namesEn.find(nameId);
         b.nameRu = b.name; b.nameEn = (ie != namesEn.end() && !ie->second.empty()) ? WideToUtf8(ie->second) : b.name;
         g_types.push_back(b);
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
+    }
     std::sort(g_types.begin(), g_types.end(), [](const BuildingType& a, const BuildingType& b) {
         if (a.category != b.category) return a.category < b.category;
         if (a.capacity != b.capacity) return a.capacity > b.capacity;
@@ -244,8 +268,9 @@ void Load() {
     for (auto& t : g_types) if (t.category == "LIVING") ++living;
     int ped = 0, road = 0;
     for (auto& t : g_types) { if (t.needsRoad) ++road; for (auto& c : t.conns) if (c.kind == 0) { ++ped; break; } }
-    Log("catalog: %d buildings, %d residential, %d names, %d with a footpath entrance, %d need a road",
-        (int)g_types.size(), living, (int)names.size(), ped, road);
+    int dlcLiving = 0; for (auto& t : g_types) if (t.dlc && t.category == "LIVING") ++dlcLiving;
+    Log("catalog: %d buildings, %d residential (%d of them from %d DLC folders), %d names, %d with a footpath entrance, %d need a road",
+        (int)g_types.size(), living, dlcLiving, dlcFiles, (int)names.size(), ped, road);
 }
 
 void SetEnglish(bool en) { g_en = en; for (auto& t : g_types) t.name = en ? t.nameEn : t.nameRu; }

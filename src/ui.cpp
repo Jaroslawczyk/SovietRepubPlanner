@@ -153,6 +153,10 @@ float g_buildRotSign = -1.0f;       // sign between the plan angle and the game 
 float g_streetGap = 250.0f;        // parallel streets every N metres, 0 = off
 bool  g_showSlope = true, g_showLevel = false;
 bool  g_dirty = true, g_areaChanged = false, g_inited = false;
+// After a build the plan stays as it was built: a fresh plan over the finished district put houses into the gaps
+// between the new buildings and the overlay showed buildings that were never meant (user, 2026-11-29). A new plan
+// comes only from "Пересобрать план" or a new area.
+bool  g_planBuilt = false;
 char  g_filter[64] = "";
 int   g_dragStop = -1, g_hoverStop = -1;
 bool  g_autoStops = true;           // add stops and spread them evenly until every house is within walking distance
@@ -270,7 +274,7 @@ void SetParkArea(const std::vector<V3>& pts);
 void SetArea(const std::vector<V3>& pts) {
     if (g_pickPark) { g_pickPark = false; SetParkArea(pts); return; }
     if (g_pickInd) { g_pickInd = false; SetIndArea(pts); return; }
-    g_area = Area(); g_area.pts = pts; g_area.ok = true;
+    g_area = Area(); g_area.pts = pts; g_area.ok = true; g_planBuilt = false;
     BuildFrame(g_area, true);
     g_dirty = g_areaChanged = true;
 }
@@ -932,7 +936,9 @@ std::map<std::string, void*> g_icons;
 void* Icon(const std::string& id) {
     auto it = g_icons.find(id);
     if (it != g_icons.end()) return it->second;
-    void* t = LoadIconTexture(GameDir() + L"media_soviet\\editor\\tool_" + std::wstring(id.begin(), id.end()) + L".png");
+    std::wstring path = GameDir() + L"media_soviet\\editor\\tool_" + std::wstring(id.begin(), id.end()) + L".png";
+    for (auto& bt : catalog::All()) if (bt.id == id && !bt.icon.empty()) { path = bt.icon; break; }   // DLC building: its own picture
+    void* t = LoadIconTexture(path);
     g_icons[id] = t;
     return t;
 }
@@ -977,7 +983,9 @@ void HouseIconGrid(const std::function<bool(const BuildingType&)>& passes) {
     float listH = std::min(34.0f * nSel + 30, 170.0f);
     ImGui::BeginChild("icons", ImVec2(0, std::max(120.0f, ImGui::GetContentRegionAvail().y - listH)), ImGuiChildFlags_Borders);
     const float sz = 72, pad = 6;
-    int perRow = std::max(1, (int)((ImGui::GetContentRegionAvail().x + pad) / (sz + 10 + pad)));
+    // a cell is the picture plus the button's own frame padding on both sides (icons were cut off at the right edge)
+    const float cell = sz + 2 * ImGui::GetStyle().FramePadding.x;
+    int perRow = std::max(1, (int)((ImGui::GetContentRegionAvail().x + pad) / (cell + pad)));
     int col = 0;
     for (int i : MenuOrder()) {
         const BuildingType& b = all[i];
@@ -1399,13 +1407,14 @@ void TabHouses() {
     if (ImGui::RadioButton(T("иконки"), g_houseIcons)) g_houseIcons = true;
     ImGui::SameLine(); if (ImGui::RadioButton(T("таблица"), !g_houseIcons)) g_houseIcons = false;
     if (g_houseIcons) { HouseIconGrid(passes); return; }
-    const ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+    // scrolls sideways in a narrow panel instead of squeezing the name column to nothing (user screenshot 2026-11-29)
+    const ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
                                   ImGuiTableFlags_Sortable | ImGuiTableFlags_Resizable;
     int shareSum = 0;
     for (size_t i = 0; i < g_houseSel.size(); ++i) if (g_houseSel[i]) shareSum += std::max(0, g_houseShare[i]);
     if (ImGui::BeginTable("houses", 8, flags, ImVec2(0, ImGui::GetContentRegionAvail().y))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn(T("Дом"), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(T("Дом"), ImGuiTableColumnFlags_WidthFixed, 210);
         ImGui::TableSetupColumn(T("Доля"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort, 112);
         ImGui::TableSetupColumn(T("Жителей"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, 70);
         ImGui::TableSetupColumn(T("Размер, м"), ImGuiTableColumnFlags_WidthFixed, 80);
@@ -2332,6 +2341,8 @@ void InstantTick() {
     char t[260];
     snprintf(t, sizeof(t), T("Построено (проверено по сети игры): зданий %d из %d, дорог %d из %d отрезков, дорожек %d из %d отрезков, сетей %d из %d отрезков."), r.bOk, r.bAll, r.rOk, r.rAll, r.pOk, r.pAll, r.nOk, r.nAll);
     r.note = t;
+    g_planBuilt = true;
+    r.note += T(" План закреплён: новый план — кнопкой «Пересобрать план».");
     if (!g_gapPts.empty()) { char g[160]; snprintf(g, sizeof(g), T(" Разрывы: %d вход(ов) не связаны с улицей — отмечены красным."), (int)g_gapPts.size()); r.note += g; }
     r.phase = 0;
     diag::Count("build.summary.buildings_all_ok", r.bOk == r.bAll); diag::Count("build.summary.roads_all_ok", r.rOk == r.rAll);
@@ -2534,7 +2545,7 @@ void Footer() {
     }
     if (ImGui::Button(T("Пересобрать план"), ImVec2(-FLT_MIN, 0))) {
         if (!g_area.ok) snprintf(g_rebuildNote, sizeof(g_rebuildNote), T("Сначала нарисуйте участок на карте."));
-        else { g_dirty = g_areaChanged = true; ++g_rebuilds; g_rebuildNote[0] = 0; }
+        else { g_dirty = g_areaChanged = true; g_planBuilt = false; ++g_rebuilds; g_rebuildNote[0] = 0; }
     }
     if (g_rebuildNote[0]) ImGui::TextDisabled("%s", g_rebuildNote);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(T("Заново читает рельеф и расставляет здания, улицу и дорожки по всему участку."));
@@ -2957,6 +2968,7 @@ void Draw() {
     ParkTick();
     IndTick();
     if (g_open && !eng::ScriptActive()) Panel();        // the line script needs the real mouse over the map
+    if (g_dirty && g_planBuilt) g_dirty = false;      // the built plan stays on screen (see g_planBuilt)
     if (g_dirty && (eng::Ready() || !g_area.ok) && !ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive()) {
         Regenerate();
         {   // debug: DistrictPlanner.plandump -> the plan in plan_draw.py format (local u, v), DistrictPlanner.plan.txt

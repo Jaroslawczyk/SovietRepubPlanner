@@ -47,6 +47,7 @@ namespace eng {
     void StartAutoBuild(const std::vector<V3>& pos, const std::vector<float>& rot, float sw, float sh);
     // line script with the real mouse: action 0 = move only, 3 = left button held for the step (drag)
     void StartScript(const std::vector<V3>& pos, const std::vector<int>& action, const std::vector<int>& frames, float sw, float sh);
+    void DumpToolRecords(const std::vector<std::string>& want);
     int  ToolOrder(const std::string& id);          // position of the building in the game's tool table (build menu order), -1 = unknown
     bool InstantSupported();                        // direct build calls exist for this game build
     // one direct call into the game: kind 0 = building "type" at a turned by rot, 1 = road a->b, 2 = footpath a->b
@@ -95,6 +96,8 @@ namespace eng {
 struct Conn { int kind; float x, z, dx, dz; float y = 0; };   // y: height of the connection point above the model origin
 struct BuildingType {
     std::string id;         // ini file name without extension
+    std::wstring icon;      // own picture (DLC: imagegui.png in its folder); empty = media_soviet/editor/tool_<id>.png
+    bool dlc = false;       // from media_soviet/dlc*/buildings/<id>/
     std::string name;       // localized, UTF-8 (current interface language)
     std::string nameRu, nameEn;
     std::string category;   // LIVING, SHOP, ...

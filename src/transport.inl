@@ -208,12 +208,14 @@ void TrPanel() {
             ImGui::PushID(r.veh);
             if (void* t = TrTex(v)) { ImGui::Image((ImTextureID)t, ImVec2(96, 48)); ImGui::SameLine(); }
             ImGui::BeginGroup();
+            ImGui::PushTextWrapPos(0.0f);       // long lines wrap at the panel edge instead of being cut
             ImGui::Text("%s  (%d-%d)", v.name.c_str(), v.y1, v.y2);
             if (v.kind == 3) ImGui::Text(T("%d поездов по %d вагонов (%d мест), интервал %.0f мин"), r.count, r.wagons, v.cap * r.wagons, r.interval);
             else ImGui::Text(T("%d шт. по %d мест, интервал %.0f мин"), r.count, v.cap, r.interval);
             ImGui::TextDisabled(T("круг %.0f мин, %.0f пасс./ч на машину, скорость %.0f км/ч"), r.roundMin, r.perHour, v.speed);
             if (v.cost > 0 || !v.country.empty())
                 ImGui::TextDisabled("%s%.0f %s%s%s", T("цена "), v.cost, v.cur == 1 ? T("руб.") : v.cur == 2 ? "$" : "", v.country.empty() ? "" : "  ·  ", v.country.c_str());
+            ImGui::PopTextWrapPos();
             ImGui::EndGroup();
             ImGui::PopID();
         }
@@ -781,6 +783,12 @@ static void UiTestTick() {
     {   std::wstring fh = GameDir() + L"DistrictPlanner.hprobe";       // test: "x z dx n" - ground heights along x
         if (FILE* f = _wfopen(fh.c_str(), L"r")) { float x, z, dx; int n; int k = fscanf(f, "%f %f %f %d", &x, &z, &dx, &n); fclose(f); DeleteFileW(fh.c_str());
             if (k == 4) { std::string o; char b[32]; for (int i = 0; i < n && i < 200; ++i) { snprintf(b, sizeof(b), " %.1f", eng::TerrainHeight(x + dx * i, z)); o += b; } Log("hprobe %.0f %.0f step %.0f:%s", x, z, dx, o.c_str()); } }
+    }
+    {   std::wstring fl = GameDir() + L"DistrictPlanner.tooldump";       // debug: "name name ..." - tool records (engine.cpp)
+        if (FILE* f = _wfopen(fl.c_str(), L"r")) {
+            std::vector<std::string> w; char b[128]; while (fscanf(f, "%127s", b) == 1) { std::string x = b; for (auto& c : x) c = (char)tolower((unsigned char)c); w.push_back(x); }
+            fclose(f); DeleteFileW(fl.c_str()); eng::DumpToolRecords(w);
+        }
     }
     {   std::wstring fl = GameDir() + L"DistrictPlanner.pathtest1";     // test: "x1 z1 x2 z2" - one gravel footpath piece (world)
         if (FILE* f = _wfopen(fl.c_str(), L"r")) {

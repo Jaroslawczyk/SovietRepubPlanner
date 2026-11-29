@@ -1072,6 +1072,32 @@ static bool ReadToolNames(std::vector<std::string>& out) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+// debug (DistrictPlanner.tooldump "name name ..."): the game's tool records of those names as hex, and every tool
+// name that contains one of them - to learn the build menu group of a house and the tool names of DLC buildings
+void DumpToolRecords(const std::vector<std::string>& want) {
+    {
+        BYTE* G = gx::Game(); BYTE* b = nullptr; BYTE* e = nullptr;
+        if (!G || !ReadMem(G + gx::F(0xd280), &b, 8) || !ReadMem(G + gx::F(0xd288), &e, 8) || !b || e <= b) return;
+        int idx = 0;
+        static BYTE rec[0x2d0];
+        for (; b < e; b += 0x2d0, ++idx) {
+            if (!ReadMem(b, rec, 0x2d0)) continue;
+            char nm[64]; memcpy(nm, rec, 63); nm[63] = 0;
+            std::string low = nm; for (auto& c : low) c = (char)tolower((unsigned char)c);
+            for (auto& w : want) {
+                if (low.find(w) == std::string::npos) continue;
+                Log("tool %d '%s'", idx, nm);
+                if (low != w) break;
+                for (int o = 0; o < 0x2d0; o += 32) {
+                    char line[200]; int n = snprintf(line, sizeof(line), "  +%03x:", o);
+                    for (int k = 0; k < 32; k += 4) n += snprintf(line + n, sizeof(line) - n, " %08x", *(unsigned*)(rec + o + k));
+                    Log("%s", line);
+                }
+                break;
+            }
+        }
+    }
+}
 int ToolOrder(const std::string& id) {
     static std::map<std::string, int> order; static bool ok = false;
     if (!ok) {
