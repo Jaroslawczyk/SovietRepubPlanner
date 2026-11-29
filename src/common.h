@@ -216,6 +216,7 @@ struct PlanInput {
     std::vector<V2> noMirror;                       // house centres that stay unmirrored (no footpath found when mirrored)
     float houseTilt = 0;                            // housing variety: turn houses by up to this many degrees (lot permitting)
     float stopCover = 0.8f;                         // village auto stops: straight cover radius = walkRadius * this
+    bool  stopsAllStreets = false;                  // microdistricts: stops also on the streets parallel to the main one, in the main street's stop columns
     float walkRadius = 400;                         // how tooFar residents walk to a stop
     float maxDiff = 3.0f;                           // allowed height difference under one building
     std::function<bool(float, float)> occupied;     // something already stands at (u, v); may be empty

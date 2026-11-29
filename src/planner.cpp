@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <queue>
 #include <deque>
+#include <chrono>
 
 bool PolyScan(const std::vector<V2>& poly, float v, float& left, float& right) {
     std::vector<float> xs;
@@ -452,6 +453,21 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (!pool.empty()) {
                 float need = base * s.visitShare;
                 std::string got;
+                // a kind with a walking norm gets at least as many buildings as its radius needs to cover the area
+                // (user, 2026-11-29: "norms and stops" - 132 ha for 20 000 had 4 big kindergartens, 210 houses past
+                // 350 m): ~1.4 R^2 of district each (the walking diamond 2 R^2 with overlap); each sized to its share
+                if (int ni = NormIndex(s.category); ni >= 0 && need > 0.5f) {
+                    float pa = 0; for (size_t q = 0; q < in.poly.size(); ++q) { const V2 &x = in.poly[q], &y = in.poly[(q + 1) % in.poly.size()]; pa += x.u * y.v - y.u * x.v; }
+                    const float Rn = NormRadius(s.category);
+                    int minN = (int)ceilf(fabsf(pa) / 2 / (1.4f * Rn * Rn));
+                    if (minN > 1) {
+                        int t = PickNormType(in, s.category, need / minN);
+                        if (t >= 0) {
+                            for (int e = 0; e < minN; ++e) { items.push_back(MakeItem(t)); got += " " + all[t].id; }
+                            need -= (float)minN * all[t].workers * all[t].serve;
+                        }
+                    }
+                }
                 for (int guard = 0; need > 0.5f && guard < 20; ++guard) {
                     int pick = -1;
                     auto cp = [&](int t) { return (float)all[t].workers * all[t].serve; };
@@ -476,6 +492,11 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             }
         }
         int n = (int)ceilf((float)base / (float)std::max(1, s.perResidents));
+        if (NormIndex(s.category) >= 0) {       // one type only: at least as many as the norm radius needs for the area (as above)
+            float pa = 0; for (size_t q = 0; q < in.poly.size(); ++q) { const V2 &x = in.poly[q], &y = in.poly[(q + 1) % in.poly.size()]; pa += x.u * y.v - y.u * x.v; }
+            const float Rn = NormRadius(s.category);
+            n = std::max(n, (int)ceilf(fabsf(pa) / 2 / (1.4f * Rn * Rn)));
+        }
         for (int i = 0; i < std::max(std::max(1, s.minCount), n); ++i) items.push_back(MakeItem(s.typeIndex));
         if (int ni = NormIndex(s.category); ni >= 0) for (int e = 0; e < in.extraNorm[ni]; ++e) items.push_back(MakeItem(s.typeIndex));
     }
@@ -1342,6 +1363,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         const float hw = roadHalf;
         const float inset = 3.0f;                       // from the street's edge to the backs of the houses
         std::vector<float> hvs, vus;                    // horizontal streets (v), vertical streets (u)
+        struct StopGap { float v, r0, r1, w0, w1; };
+        std::vector<StopGap> extraStopGaps;
         // Street round the outline (user, 2026-11-29: "no road round the perimeter" - the switch worked for the village
         // only). Streets inside end on its axis; houses keep to the outline moved in by the ring and its verge (bpoly).
         std::vector<V2> lanePoly = in.poly, bpoly = in.poly; std::vector<RoadSeg> ringLegs;
@@ -1352,6 +1375,33 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             for (float v = roadV + S; v < maxV - 0.6f * S; v += S) hvs.push_back(v);
             for (float v = roadV - S; v > minV + 0.6f * S; v -= S) hvs.push_back(v);
             std::sort(hvs.begin(), hvs.end());
+            // stops on the parallel streets too (user, 2026-11-29: "norms and stops" - on a big district the houses two
+            // streets off the main one were 800 m from a stop): in the main street's stop columns, each street cut
+            // where its stop stands, like the main street
+            if (in.stopsAllStreets && in.stopType >= 0) {
+                const BuildingType& st = all[in.stopType];
+                float hl = 0; for (auto& c : st.conns) if (c.kind == 1) hl = std::max(hl, fabsf(c.x));
+                if (hl < 5) hl = st.sx / 2;
+                std::vector<float> cols; for (auto& sp : r.stops) cols.push_back(sp.u);
+                std::sort(cols.begin(), cols.end());
+                // every other street staggered by half a column step, so the stops fill the gaps between the columns
+                std::vector<float> half;
+                for (size_t c = 0; c + 1 < cols.size(); ++c) half.push_back((cols[c] + cols[c + 1]) / 2);
+                if (cols.size() >= 2) { half.push_back(cols.front() - (cols[1] - cols[0]) / 2); half.push_back(cols.back() + (cols[1] - cols[0]) / 2); }
+                for (float v : hvs) {
+                    if (fabsf(v - roadV) < 1) continue;
+                    const bool odd = (int)lroundf(fabsf(v - roadV) / S) % 2 == 1;
+                    for (auto& sp : PolyScanAll(lanePoly, v)) for (float u : (odd && !half.empty() ? half : cols)) {
+                        if (u < sp.first + hl + 25 || u > sp.second - hl - 25) continue;
+                        Placed pb{ in.stopType, u + st.cx, v + st.cz, st.sx, st.sz, false };
+                        pb.rot = 0; pb.ou = u; pb.ov = v; pb.stop = true;
+                        r.buildings.push_back(pb);
+                        r.stops.push_back({ u, v });
+                        extraStopGaps.push_back({ v, u - hl, u + hl, u + st.cx - st.sx / 2 - 1, u + st.cx + st.sx / 2 + 1 });
+                    }
+                }
+                Log("plan: %d stops on the parallel streets", (int)extraStopGaps.size());
+            }
             for (float u = crossU; u < maxU - 0.6f * S; u += S) vus.push_back(u);
             for (float u = crossU - S; u > minU + 0.6f * S; u -= S) vus.push_back(u);
             if (!in.crossRoad && S > 1e5f) vus.clear();
@@ -1367,8 +1417,20 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                                  std::max(rd.u1, rd.u2) > L + 1 && std::min(rd.u1, rd.u2) < R - 1) have = true;
                     if (have) continue;
                 }
-                r.roads.push_back({ L, v, R, v, hw * 2 });
-                r.paths.push_back({ L, v - hw - 2, R, v - hw - 2 }); r.paths.push_back({ L, v + hw + 2, R, v + hw + 2 });   // pavements: walking lines only
+                // cut where a stop stands on this street (road through the stop, pavements round its shelters)
+                std::vector<std::pair<float, float>> rg{ { L, R } }, wg{ { L, R } };
+                auto cutOut = [](std::vector<std::pair<float, float>>& segs, float a, float b) {
+                    std::vector<std::pair<float, float>> o;
+                    for (auto& g : segs) {
+                        if (b <= g.first || a >= g.second) { o.push_back(g); continue; }
+                        if (a - g.first > 1) o.push_back({ g.first, a });
+                        if (g.second - b > 1) o.push_back({ b, g.second });
+                    }
+                    segs.swap(o);
+                };
+                for (auto& gp : extraStopGaps) if (fabsf(gp.v - v) < 0.5f && gp.r0 > L && gp.r1 < R) { cutOut(rg, gp.r0, gp.r1); cutOut(wg, gp.w0, gp.w1); }
+                for (auto& g : rg) r.roads.push_back({ g.first, v, g.second, v, hw * 2 });
+                for (auto& g : wg) { r.paths.push_back({ g.first, v - hw - 2, g.second, v - hw - 2 }); r.paths.push_back({ g.first, v + hw + 2, g.second, v + hw + 2 }); }   // pavements: walking lines only
             }
             std::vector<V2> tp; for (auto& q : lanePoly) tp.push_back({ q.v, q.u });
             for (float u : vus) for (auto& sp : PolyScanAll(tp, u)) {
@@ -1385,7 +1447,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         // the blocks, nearest to the middle of the main street first
         struct Blk { float u0, u1, v0, v1; bool sS, sN, sW, sE; float sv, nv, wu, eu;
                      bool oS, oN, oW, oE;        // outer side facing the ring road
-                     bool fS, fN, fW, fE; };     // side pulled in from its street (fitted into the outline)
+                     bool fS, fN, fW, fE;        // side pulled in from its street (fitted into the outline)
+                     int q[3] = { 0, 0, 0 }; };  // shops / kindergartens / schools dealt to this block in advance
         std::vector<Blk> blks;
         {
             std::vector<float> ub{ minU }, vb{ minV };
@@ -1438,6 +1501,42 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         std::vector<Item> houses, svcAll;
         for (auto& it : items) (all[it.type].category == "LIVING" ? houses : svcAll).push_back(it);
         SeedShuffle(houses, in.seed, 4); SeedShuffle(svcAll, in.seed, 5);
+        // Shops / kindergartens / schools dealt to the blocks in advance (user, 2026-11-29: "norms and stops" - dealt
+        // from the middle outwards, all 8 kindergartens of 132 ha stood in the middle blocks, 215 houses past 350 m):
+        // each next one to the block whose middle reaches the most block middles no building of its kind reaches yet
+        // (0.85 of the norm, Manhattan - the walk goes round the blocks); ties to the block nearer the middle.
+        bool dealt[3] = { false, false, false };
+        if (blks.size() > 2) for (int k : { 2, 1, 0 }) {     // schools first: the biggest, the hardest to fit
+            static const char* kc[3] = { "SHOP", "KINDERGARTEN", "SCHOOL" };
+            int n = 0; for (auto& x : svcAll) if (all[x.type].category == kc[k]) ++n;
+            if (n < 2) continue;
+            const float R = NormRadius(kc[k]) * 0.85f;
+            auto mid = [&](const Blk& x) { return V2{ (x.u0 + x.u1) / 2, (x.v0 + x.v1) / 2 }; };
+            std::vector<char> cov(blks.size(), 0);
+            for (int e = 0; e < n; ++e) {
+                int best = -1, bestN = -1, bestSc = 0;
+                for (size_t a2 = 0; a2 < blks.size(); ++a2) {
+                    V2 m = mid(blks[a2]); int c = 0;
+                    for (size_t b2 = 0; b2 < blks.size(); ++b2) { V2 o = mid(blks[b2]); if (!cov[b2] && fabsf(o.u - m.u) + fabsf(o.v - m.v) < R) ++c; }
+                    // a block that already holds others of the dealt kinds counts as reaching fewer (a school, a
+                    // kindergarten and a shop in one block left 3 of 9 schools without room)
+                    int load = blks[a2].q[0] + blks[a2].q[1] + blks[a2].q[2];
+                    int sc = c * 10 - load * 4;      // reach first; the load only between blocks that reach about as much
+                    if (best < 0 || sc > bestSc) { bestSc = sc; bestN = c; best = (int)a2; }    // blocks are sorted from the middle: the first wins a tie
+                }
+                if (best < 0) break;
+                if (bestN == 0) {   // all reached: the rest to the blocks with the fewest of the kind, from the middle
+                    for (size_t a2 = 0; a2 < blks.size(); ++a2) if (blks[a2].q[k] < blks[best].q[k]) best = (int)a2;
+                }
+                ++blks[best].q[k];
+                V2 m = mid(blks[best]);
+                for (size_t b2 = 0; b2 < blks.size(); ++b2) { V2 o = mid(blks[b2]); if (fabsf(o.u - m.u) + fabsf(o.v - m.v) < R) cov[b2] = 1; }
+            }
+            dealt[k] = true;
+            {   std::string at; char buf[48];
+                for (auto& x : blks) for (int c = 0; c < x.q[k]; ++c) { snprintf(buf, sizeof buf, " %.0f,%.0f", (x.u0 + x.u1) / 2, (x.v0 + x.v1) / 2); at += buf; }
+                Log("plan: %d %s dealt to blocks at%s", n, kc[k], at.c_str()); }
+        }
         size_t hi = 0;
         int unplacedSvc = 0;
         std::vector<std::pair<V2, int>> forced = in.forceSvc;   // services taking a house slot near a point
@@ -1656,6 +1755,11 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             std::vector<Item> svc;
             for (size_t k = 0; k < svcAll.size();) {
                 bool have = false;
+                if (int ni = NormIndex(all[svcAll[k].type].category.c_str()); ni >= 0 && dealt[ni] && fill) {
+                    int cnt = 0; for (auto& x : svc) if (all[x.type].category == all[svcAll[k].type].category) ++cnt;
+                    if (cnt < b.q[ni]) { svc.push_back(svcAll[k]); svcAll.erase(svcAll.begin() + k); } else ++k;
+                    continue;
+                }
                 {   // a big block takes more of a kind with a walking norm: one per norm radius of its half-perimeter
                     // (blocks of 350 x 350 m held one shop at the corner by the middle; the far corner was 600 m away)
                     float R = NormRadius(all[svcAll[k].type].category);
@@ -3014,7 +3118,11 @@ static PlanResult MakePlanOnce(const PlanInput& inRaw) {
 // walking reach of every stop, the stops are spread again with a smaller cover radius (a few rounds).
 static PlanResult MakePlanWhole(const PlanInput& inRaw) {
     PlanInput in = inRaw;
+    auto t0 = std::chrono::steady_clock::now();
     PlanResult r = MakePlanOnce(in);
+    // one whole plan's time: the norm rounds below each make a whole plan again; on a big district they run when a
+    // plan is quick (micro-districts of 118 ha: ~8 s), not on a slow one (a 49 ha village: ~4 min)
+    const double planSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     // mirrored houses the plan found no footpath to are put back unmirrored (in-game village: 11 entrances unjoined
     // plain, 14-15 with mirrored houses; the entrance positions matched the game's)
     for (int round = 0; round < 2 && in.houseMirror && !r.mirrorNoPath.empty(); ++round) {
@@ -3033,9 +3141,18 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
         auto unc = [](const PlanResult& x) { return x.utilUncovered[0] + x.utilUncovered[1] + x.utilUncovered[2] + x.utilUncovered[3]; };
         const int kMax[3] = { 6, 4, 3 };
         std::vector<V2> dead[3];        // cluster points where the slot changed nothing (no street row there)
+        // a round is kept when that kind and all kinds together have fewer houses past their norm and enough places;
+        // houses left without a utility node may grow by a third of the gain at most (the nodes move with the plan:
+        // on 132 ha every round shifted 6-20 houses out of reach and none was kept - kindergartens 210 -> 159 refused)
+        auto better = [&](const PlanResult& t, const PlanResult& b, int k) {
+            int gain = farSum(b) - farSum(t);
+            return t.normFar[k] < b.normFar[k] && gain > 0 && unc(t) <= unc(b) + gain / 3 && t.capacity * 100 >= b.capacity * 95;
+        };
+        // the rounds together take at most ~75 s (in-game a 118 ha plan takes ~8 s)
+        auto inTime = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 75; };
         for (int pass = 0; pass < 2; ++pass)
         for (int k = 0; k < 3; ++k)
-            for (int round = 0; round < kMax[k] && r.normFar[k] > 0 && area < 600000; ++round) {
+            for (int round = 0; round < kMax[k] * std::max(1, (int)(area / 500000)) && r.normFar[k] > 0 && (area < 600000 || (planSec < 12 && area < 4000000)) && inTime(); ++round) {
                 // the house past the norm with most others past it around: a small one of that kind in a street-row
                 // house slot near it (the rest of the plan stays where it was); else one more in the pool
                 const float R = NormRadius(kNorm3[k]);
@@ -3077,7 +3194,7 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
                     t = MakePlanOnce(in); tried = true;
                     Log("%s: %d houses past the norm (max %.0f m) -> %s in a house slot near %.0f %.0f (%d past there): %d past, max %.0f m; all kinds %d -> %d, uncovered %d -> %d, places %d -> %d",
                         kWhat[k], r.normFar[k], r.normWalk[k], catalog::All()[small].id.c_str(), at.u, at.v, bestN, t.normFar[k], t.normWalk[k], farSum(r), farSum(t), unc(r), unc(t), r.capacity, t.capacity);
-                    if (!(t.normFar[k] < r.normFar[k] && farSum(t) < farSum(r) && unc(t) <= unc(r) && t.capacity * 100 >= r.capacity * 95)) { in.forceSvc.pop_back(); tried = false; if (t.normFar[k] == r.normFar[k] && farSum(t) == farSum(r)) dead[k].push_back(at); }
+                    if (!(better(t, r, k))) { in.forceSvc.pop_back(); tried = false; if (t.normFar[k] == r.normFar[k] && farSum(t) == farSum(r)) dead[k].push_back(at); }
                 }
                 if (!tried) {
                 add = std::clamp(r.normFar[k] / 40, 1, k == 0 ? 6 : 2);
@@ -3088,7 +3205,7 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
                 in.extraNorm[k] += add;
                 t = MakePlanOnce(in);
                 Log("%s: %d houses past the norm (max %.0f m) -> %d more: %d past, max %.0f m", kWhat[k], r.normFar[k], r.normWalk[k], in.extraNorm[k], t.normFar[k], t.normWalk[k]);
-                if (t.normFar[k] < r.normFar[k] && farSum(t) < farSum(r) && unc(t) <= unc(r) && t.capacity * 100 >= r.capacity * 95) r = t; else { in.extraNorm[k] -= add; break; }
+                if (better(t, r, k)) r = t; else { in.extraNorm[k] -= add; break; }
                 } else r = t;
             }
     }
@@ -3141,18 +3258,37 @@ PlanResult MakePlan(const PlanInput& inRaw) {
     float cu = (minU + maxU) / 2, cv = inRaw.roadV > minV && inRaw.roadV < maxV ? inRaw.roadV : (minV + maxV) / 2;
     if (!inRaw.stopsU.empty()) { cu = 0; for (float s : inRaw.stopsU) cu += s / inRaw.stopsU.size(); }
     PlanResult best;
+    // the part is stretched along the main street (user, 2026-11-29: "norms and stops" - a 1.1 km square left 81 houses
+    // more than 400 m from a stop on that street): at most ~0.9 of the walking radius to either side of it, longer along
+    float halfV = std::max(150.0f, inRaw.walkRadius * 0.9f);
+    // microdistricts: deep enough for one parallel street on each side (it is laid only 1.6 spacings from the edge;
+    // in-game 250 m spacing in a +-360 m band gave no parallel street, so no stops off the main street)
+    if (inRaw.layout == 1 && inRaw.streetSpacing >= 80) halfV = std::max(halfV, 1.6f * inRaw.streetSpacing + 30);
     for (int grow = 0; grow < 5; ++grow, need *= 1.5f) {
-        float side = sqrtf(need), a = 0;
+        float hv = std::min(halfV, sqrtf(need) / 2), hu = need / (4 * hv), a = 0;
         std::vector<V2> part;
-        for (int it = 0; it < 20; ++it, side *= 1.12f) {
-            part = ClipToRect(inRaw.poly, cu - side / 2, cv - side / 2, cu + side / 2, cv + side / 2);
+        for (int it = 0; it < 20; ++it) {
+            part = ClipToRect(inRaw.poly, cu - hu, cv - hv, cu + hu, cv + hv);
             a = PolyAreaOf(part);
             if (a >= need || a >= full * 0.97f) break;
+            if (cu - hu > minU && cu + hu < maxU) hu *= 1.12f; else hv *= 1.12f;     // along first, deeper when the outline ends
         }
         if (a >= full * 0.8f || part.size() < 3) break;
         PlanInput in = inRaw; in.poly = part;
-        Log("plan: %.0f ha for %d residents - planning %.0f ha of the %.0f ha selected (%.0f x %.0f m round %.0f %.0f)",
-            full / 10000, inRaw.population, a / 10000, full / 10000, side, side, cu, cv);
+        in.stopsAllStreets = in.layout == 1;
+        // stops along the main street a walk apart (~1.6 radius), where the player has none
+        if (in.stopType >= 0 && !in.autoStops && in.roadType != 0) {
+            const float gapU = (in.layout == 1 ? 1.0f : 1.6f) * in.walkRadius;   // microdistricts: stops on every street, columns closer
+            // columns a step apart counted from the player's first stop (else from the middle)
+            const float s0 = in.stopsU.empty() ? cu : in.stopsU[0];
+            for (float u = s0 - gapU * floorf((s0 - (cu - hu) - 40) / gapU); u < cu + hu - 40; u += gapU) {
+                bool have = false; for (float s : in.stopsU) if (fabsf(s - u) < gapU * 0.6f) have = true;
+                if (!have) in.stopsU.push_back(u);
+            }
+            std::sort(in.stopsU.begin(), in.stopsU.end());
+        }
+        Log("plan: %.0f ha for %d residents - planning %.0f ha of the %.0f ha selected (%.0f x %.0f m round %.0f %.0f), %d stops",
+            full / 10000, inRaw.population, a / 10000, full / 10000, 2 * hu, 2 * hv, cu, cv, (int)in.stopsU.size());
         best = MakePlanWhole(in);
         if (best.capacity >= inRaw.population * 0.95f) return best;
         Log("plan: %d places of %d - wider", best.capacity, inRaw.population);

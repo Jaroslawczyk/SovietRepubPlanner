@@ -52,7 +52,8 @@ int main(int argc, char** argv) {
     in.services = &svc;
     in.roadType = 1; in.roadV = H / 2; in.stopsU = { W / 2 + 40 }; in.stopType = Find("busstop_big");
     if (in.stopType < 0) in.stopType = Find("bus_stop");
-    in.streetSpacing = 220;
+    if (in.stopType < 0) in.stopType = Find("busstop");
+    in.streetSpacing = getenv("STREET") ? (float)atof(getenv("STREET")) : 220;
     if (getenv("COURT")) in.courtyards = true;
     if (getenv("MIRROR")) in.houseMirror = true;
     if (getenv("TILT")) in.houseTilt = (float)atof(getenv("TILT"));
