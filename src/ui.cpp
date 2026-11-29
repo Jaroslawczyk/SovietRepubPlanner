@@ -427,6 +427,10 @@ void AutoHouses(const Area& a, PlanInput& in) {
     }
     std::sort(c.begin(), c.end(), [&](int x, int y) { return all[x].capacity < all[y].capacity; });
     float usable = a.sqm * 0.30f;          // streets, yards and services take the rest (measured on test plans)
+    // a town, not a village (user, 2026-11-29: almost the whole map selected for 20 000 people gave cottages on 296 ha
+    // and a plan that never finished): from 10 000 residents the houses are picked for the area a town of blocks of
+    // flats needs (~400 residents per ha), the planner then uses only that part of the selection
+    if (g_population >= 10000) usable = std::min(usable, g_population / 400.0f * 10000 * 0.30f);
     int pick = -1;
     for (int t : c) {
         const BuildingType& b = all[t];
