@@ -521,7 +521,9 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             auto tooClose = [&](int c, const std::vector<int>& chosen, int skip) {
                 for (size_t k = 0; k < chosen.size(); ++k) if ((int)k != skip) {
                     V2 a = cv(c), b = cv(chosen[k]);
-                    if (hypotf(a.u - b.u, a.v - b.v) < 2 * hl + 20) return true;
+                    // stops at least a walking radius apart, each serving its own part (user, 2026-11-29: two stops side
+                    // by side on one street - was 2 * stop half length + 20 m)
+                    if (hypotf(a.u - b.u, a.v - b.v) < std::max(2 * hl + 20, R)) return true;
                 }
                 return false;
             };
@@ -1432,12 +1434,12 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                 const float sh = hypotf(au - ahead.u, av - ahead.v);
                                 bool okAxis = true;
                                 for (auto& rd : r.roads) {
-                                    if (hypotf(rd.u1 - au, rd.v1 - av) < 10.5f || hypotf(rd.u2 - au, rd.v2 - av) < 10.5f) { okAxis = false; break; }
+                                    if (hypotf(rd.u1 - au, rd.v1 - av) < 14.0f || hypotf(rd.u2 - au, rd.v2 - av) < 14.0f) { okAxis = false; break; }
                                     float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
                                     if (l2 < 1) continue;
                                     if (fabsf(du * n.u + dv * n.v) / sqrtf(l2) < 0.7f) continue;     // only cross streets
                                     float t = std::clamp(((au - rd.u1) * du + (av - rd.v1) * dv) / l2, 0.0f, 1.0f);
-                                    if (hypotf(rd.u1 + du * t - au, rd.v1 + dv * t - av) < 10.5f) { okAxis = false; break; }   // 10.5 m from the cross street axis (game joined links at 10.4 m; was 12 + w/2)
+                                    if (hypotf(rd.u1 + du * t - au, rd.v1 + dv * t - av) < 14.0f) { okAxis = false; break; }   // 14 m from the cross street axis: the game joined at 10.4 m, but the user sees such a link as one into the junction (2026-11-29)
                                 }
                                 for (auto& dr : r.drives) if (hypotf(dr.u1 - au, dr.v1 - av) < 10.5f || hypotf(dr.u2 - au, dr.v2 - av) < 10.5f) okAxis = false;
                                 // another link's point on the axis: the same point (opposite house) or 8 m away at least - the
@@ -1465,7 +1467,25 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                 float cu = o.u + n.u * (bestT + crossT) / 2, cv = o.v + n.v * (bestT + crossT) / 2;
                                 bool byStop = false;
                                 for (auto& sb : r.buildings) if (sb.stop && fabsf(sb.u - cu) < sb.w / 2 + 6 && fabsf(sb.v - cv) < sb.d / 2 + 6) byStop = true;
-                                if (byStop) { extra.pop_back(); break; }
+                                if (byStop) {
+                                    // a house behind the stop: its footpath goes to the stop's own pedestrian exit (the
+                                    // shelters face both sides - user screenshot 2026-11-29: two houses faced the stop
+                                    // with no path at all)
+                                    float bd = 25; V2 to{};
+                                    for (auto& sb : r.buildings) if (sb.stop) for (auto& sc : all[sb.type].conns) if (sc.kind == 0) {
+                                        V2 q = PlacedTurn(sb, sc.x, sc.z); q.u += sb.ou; q.v += sb.ov;
+                                        float d = hypotf(q.u - o.u, q.v - o.v);
+                                        if (d < 5.5f || d >= bd) continue;
+                                        bool through = false;
+                                        for (auto& bl : r.buildings) for (int k2 = 2; k2 < 9 && !through; ++k2) {
+                                            float uu = o.u + (q.u - o.u) * k2 / 10, vv = o.v + (q.v - o.v) * k2 / 10;
+                                            if (&bl != &b && fabsf(uu - bl.u) < bl.w / 2 - 1 && fabsf(vv - bl.v) < bl.d / 2 - 1) through = true;
+                                        }
+                                        if (!through) { bd = d; to = q; }
+                                    }
+                                    if (bd < 25) { extra.back() = { o.u, o.v, to.u, to.v }; r.pedPts.push_back(o); done = true; ++r.straightLinks; break; }
+                                    extra.pop_back(); break;
+                                }
                             }
                             if (in.crossLinks && nearJunction) noCross.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT });
                             if (in.crossLinks && !nearJunction) { crossAt.push_back(extra.size()); extra.push_back({ o.u + n.u * bestT, o.v + n.v * bestT, o.u + n.u * crossT, o.v + n.v * crossT }); }
@@ -2013,7 +2033,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 if (!onStreet) continue;
                 // an entrance link ending on the axis was placed >= 10.5 m from every node already (v0.97); the 16 m
                 // rule dropped 9 of them, the game took such a link in a probe
-                const float lim = onAxis ? 10.4f : 12.0f + 4.0f;
+                const float lim = onAxis ? 13.9f : 12.0f + 4.0f;
                 for (auto& j : junc) if (hypotf(j.u - eu, j.v - ev) < lim) { drop = true; ++nearJ; break; }
             }
             for (size_t b = 0; b < r.buildings.size() && !drop; ++b) {
