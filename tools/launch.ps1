@@ -34,7 +34,10 @@ if ($Save -and (Test-Path "$ms\save\$Save\header.bin")) {
 Start-Process -FilePath "$root\SOVIET64.exe" -WorkingDirectory $root
 "started"
 if ($NoLoad) { exit }
-Start-Sleep 28
+for ($i = 0; $i -lt 60 -and -not (Get-Process SOVIET64 -EA 0 | Where-Object { $_.MainWindowHandle -ne 0 }); $i++) { Start-Sleep 1 }
+Start-Sleep 25
 & "$PSScriptRoot\click.ps1" -X 510 -Y 505
+Start-Sleep 8
+& "$PSScriptRoot\click.ps1" -X 510 -Y 505     # again, in case the menu was not ready yet (harmless on the loading screen)
 Start-Sleep 25
 & "$PSScriptRoot\shot.ps1" -Out "$env:TEMP\wrsr_loaded.png"
