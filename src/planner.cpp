@@ -3148,8 +3148,8 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
             int gain = farSum(b) - farSum(t);
             return t.normFar[k] < b.normFar[k] && gain > 0 && unc(t) <= unc(b) + gain / 3 && t.capacity * 100 >= b.capacity * 95;
         };
-        // the rounds together take at most ~75 s (in-game a 118 ha plan takes ~8 s)
-        auto inTime = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 75; };
+        // the whole plan with its rounds takes at most ~1 min (user, 2026-11-29: "no more than 1 minute"): rounds stop at 50 s (in-game a 118 ha plan takes ~8 s)
+        auto inTime = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() + planSec < 55; };   // the next round must also end in time
         for (int pass = 0; pass < 2; ++pass)
         for (int k = 0; k < 3; ++k)
             for (int round = 0; round < kMax[k] * std::max(1, (int)(area / 500000)) && r.normFar[k] > 0 && (area < 600000 || (planSec < 12 && area < 4000000)) && inTime(); ++round) {

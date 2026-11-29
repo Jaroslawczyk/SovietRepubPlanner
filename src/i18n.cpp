@@ -556,6 +556,8 @@ static const char* const kPairs[][2] = {
     { "Цены — закупочные из игры (меняются со временем). Какая из двух колонок цен игры — рубли, а какая — доллары, сверено не с окном торговли, а по коду; работа (чел.-дни) в деньги не пересчитана.", "Prices — the game's purchase prices (they change over time). Which of the game's two price columns is roubles and which is dollars was checked in the code, not in the trade window; labour (man-days) is not converted to money." },
     { "Выпуск и потребление — по нормам зданий из файлов игры (на работника в день при полной работе); «сейчас» — по числу работающих.", "Output and consumption — by the buildings' norms from the game files (per worker a day at full work); \"now\" — by the number working." },
     { "Зона##dp_zone", "Zone##dp_zone" },
+    { "Считаю план… осталось ~%.0f с (прошло %.0f с, игра не замирает)", "Computing the plan... ~%.0f s left (%.0f s so far, the game keeps running)" },
+    { "Считаю план… заканчиваю (прошло %.0f с)", "Computing the plan... finishing (%.0f s so far)" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
