@@ -76,6 +76,7 @@ namespace eng {
     void ListBuildings(std::vector<WorldBld>& out);
     // lines already built in the game: mgrOffset 0xf7a0 roads, 0xf968 footpaths; each piece as its curve points
     void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out);
+    extern bool g_gameGuiHidden;     // the game's own interface is hidden (TOGGLE_GUI): the mod draws nothing
     void StopAutoBuild();
     bool ScriptActive();                            // a line script is driving the real mouse
     bool AutoBuildActive();

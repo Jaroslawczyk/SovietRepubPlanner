@@ -13,7 +13,7 @@ std::string WideToUtf8(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr);
     return s;
 }
-void Log(const char* fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
+void Log(const char* fmt, ...) { static DWORD t0 = GetTickCount(); printf("[%6lu] ", GetTickCount() - t0); va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
 
 static int Find(const char* id) {
     const auto& all = catalog::All();

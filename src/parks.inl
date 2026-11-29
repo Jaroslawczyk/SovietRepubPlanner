@@ -752,7 +752,7 @@ void DrawPark() {
 void ParkPanel() {
     ImGui::SetNextWindowSize(ImVec2(480, 540), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("##dp_parks", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
+    if (!ImGui::Begin("##dp_parks", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos(); float ww = ImGui::GetWindowWidth(); const float hh = 36;
     dl->AddRectFilled(wp, ImVec2(wp.x + ww, wp.y + hh), IM_COL32(52, 110, 56, 255), ImGui::GetStyle().WindowRounding, ImDrawFlags_RoundCornersTop);
@@ -769,7 +769,7 @@ void ParkPanel() {
     ImGui::BeginDisabled(!eng::Ready());
     const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
     for (int t = 0; t < 3; ++t) {
-        if (t) FlowSameLine();
+        if (t) FlowSameLine(118 + 4);
         bool active = g_pick && g_pickPark && g_drawTool == t;
         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.43f, 0.22f, 1));
         if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = !active; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
@@ -777,7 +777,7 @@ void ParkPanel() {
     }
     if (g_drawTool == 2 && g_pickPark) {
         ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(T("радиус кисти, м"), &g_brushR, 10, 150, "%.0f");
-        if (g_pick && !g_brushCells.empty()) { FlowSameLine(); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
+        if (g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
     }
     ImGui::EndDisabled();
     bool re = false;
@@ -813,7 +813,7 @@ void ParkPanel() {
     ImGui::BeginDisabled(!g_park.ok || g_park.paths.empty() || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Построить парк"), ImVec2(220, 0))) ParkBuild();
     ImGui::EndDisabled();
-    FlowSameLine();
+    FlowSameLine(BtnW(T("Сбросить"), false));
     if (ImGui::Button(T("Сбросить"), ImVec2(120, 0))) { g_park = Park(); g_parkNote.clear(); }
     ImGui::End();
 }

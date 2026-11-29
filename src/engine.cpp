@@ -1,4 +1,5 @@
 ﻿// Access to the game engine (C3DDLL64.dll) through IAT hooks in SOVIET64.exe.
+#include <deque>
 #include "common.h"
 #include <cmath>
 #include <algorithm>
@@ -143,10 +144,18 @@ static bool FakeButton(const char* kind, const char* name) {
     if (g_fakeLeft > 0 && name && strcmp(name, g_fakeBtn) == 0) { if (kind[0] == 'p') --g_fakeLeft; return true; }
     return false;
 }
+bool g_gameGuiHidden = false;
 static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
     bool v = orig(s, name) || FakeButton(kind, name);
     if (name && kind[0] == 'p' && strcmp(name, "TOOL_CANCEL") == 0) DIAG_GUARD("game.tick", GameThreadTick());
     if (v && name && strcmp(name, "MOUSEDRAG") == 0) { if (kind[0] == 'd') t_drag = true; else t_dragPress = true; }
+    // the game's "hide interface" key: the mod hides with it and comes back with it (user, 2026-11-29). Debounced: the
+    // press may be polled more than once in a frame.
+    if (v && name && kind[0] == 'p' && strcmp(name, "TOGGLE_GUI") == 0) {
+        static DWORD lastT = 0; DWORD now = GetTickCount();
+        if (now - lastT > 300) { g_gameGuiHidden = !g_gameGuiHidden; Log("game interface %s - the mod follows", g_gameGuiHidden ? "hidden" : "shown"); }
+        lastT = now;
+    }
     static std::vector<std::string> seen; static std::mutex mx; static int trues = 0;
     std::lock_guard<std::mutex> l(mx);
     std::string key = std::string(kind) + (name ? name : "?");
@@ -436,7 +445,25 @@ static wchar_t* h_GetStr(void* s, int id) {
 }
 typedef void (*ForestRefresh_t)(void*, void*, void*, unsigned, float, int, bool);
 static ForestRefresh_t o_ForestRefresh; static void* g_forest = nullptr;
-static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a, int b, bool c) { if (g_forest != s) { g_forest = s; Log("forest = %p", s); } o_ForestRefresh(s, cam, list, n, a, b, c); }
+// Trees are planted from here, inside the forest's own per-frame Refresh on the render thread: planted from the game
+// update thread they raced the renderer - both crash dumps of park builds (2026-11-28 08:29, 2026-11-29 05:18) are an
+// access violation in C3D_FOREST::RenderHighModels (C3DDLL64+0x5f6d3). Jobs wait in g_treeQ; at most 24 per frame.
+struct TreeJob { std::string type; V3 pos; size_t slot; };
+static std::mutex g_treeMx; static std::deque<TreeJob> g_treeQ;
+static int PlantTree(const char* type, V3 p);
+static void TreeResult(size_t slot, int code);
+static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a, int b, bool c) {
+    if (g_forest != s) { g_forest = s; Log("forest = %p", s); }
+    for (int k = 0; k < 24; ++k) {
+        TreeJob j;
+        { std::lock_guard<std::mutex> l(g_treeMx); if (g_treeQ.empty()) break; j = g_treeQ.front(); g_treeQ.pop_front(); }
+        int code = PlantTree(j.type.c_str(), j.pos);
+        diag::Count("build.tree", code == 1);
+        if (code != 1) { static int nl = 0; if (nl++ < 20) Log("tree '%s' at %.0f %.0f: %s (code %d)", j.type.c_str(), j.pos.x, j.pos.z, code == -100 ? "no forest object" : code == -300 ? "CRASH caught" : "refused", code); }
+        TreeResult(j.slot, code);
+    }
+    o_ForestRefresh(s, cam, list, n, a, b, c);
+}
 typedef bool (*ForestAdd_t)(void*, V3*, const char*);
 typedef unsigned (*ForestNum_t)(void*);
 typedef char* (*ForestId_t)(void*, int);
@@ -1116,7 +1143,8 @@ void QueueInstant(const std::vector<InstantJob>& jobs) {
     g_inst = jobs; g_instRes.assign(jobs.size(), -999); g_instAt = 0; g_instN = jobs.size(); g_instOrig.clear(); g_instRetried = false; g_instBusy = !jobs.empty();
     Log("instant build: %d jobs queued", (int)jobs.size());
 }
-bool InstantBusy() { return g_instBusy; }
+bool InstantBusy() { if (g_instBusy) return true; std::lock_guard<std::mutex> l(g_treeMx); return !g_treeQ.empty(); }
+static void TreeResult(size_t slot, int code) { std::lock_guard<std::mutex> l(g_instMx); if (slot < g_instRes.size()) g_instRes[slot] = code; }
 void InstantResults(std::vector<int>& codes) { std::lock_guard<std::mutex> l(g_instMx); codes = g_instRes; }
 // Runs on the game's own update thread (from one of its per-frame input polls).
 static bool RoadRepair(V3 at, int roadType);
@@ -1511,11 +1539,9 @@ static void GameThreadTick() {
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
             continue;
         }
-        if (j.kind == 6) {      // tree of type j.type at j.a
-            code = PlantTree(j.type.c_str(), j.a);
-            diag::Count("build.tree", code == 1);
-            if (code != 1) { static int nl = 0; if (nl++ < 20) Log("tree '%s' at %.0f %.0f: %s (code %d)", j.type.c_str(), j.a.x, j.a.z, code == -100 ? "no forest object" : code == -300 ? "CRASH caught" : "refused", code); }
-            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+        if (j.kind == 6) {      // tree of type j.type at j.a: planted by the render thread (h_ForestRefresh)
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = 0; }
+            { std::lock_guard<std::mutex> l(g_treeMx); g_treeQ.push_back({ j.type, j.a, at }); }
             continue;
         }
         if (j.kind == 5) {      // driveway check / repair for the building standing at j.a
