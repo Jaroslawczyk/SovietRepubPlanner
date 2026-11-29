@@ -22,6 +22,11 @@ static int Find(const char* id) {
 }
 int main(int argc, char** argv) {
     catalog::Load();
+    if (const char* q = getenv("TEXTSEARCH")) {      // debug: game text ids whose English text contains q
+        catalog::SetEnglish(true);
+        for (int id = 0; id < 40000; ++id) { std::string t = catalog::GameText(id); if (!t.empty() && t.find(q) != std::string::npos) printf("text %d: %s\n", id, t.c_str()); }
+        return 0;
+    }
     float W = argc > 1 ? (float)atof(argv[1]) : 500, H = argc > 2 ? (float)atof(argv[2]) : 480;
     PlanInput in;
     in.poly = { { 0, 0 }, { W, 0 }, { W, H }, { 0, H } };

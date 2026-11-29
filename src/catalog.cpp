@@ -134,7 +134,9 @@ void Load() {
                 if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
                 std::wstring f = bdir + fd.cFileName + L"\\";
                 if (GetFileAttributesW((f + L"building.ini").c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-                files.push_back({ f + L"building.ini", f + L"building.bbox", f + L"imagegui.png", fd.cFileName, true }); ++dlcFiles;
+                // the game's tool for it is "DLC2_<folder>" (upper-case folder of the DLC + "_"; read from the tool table)
+                std::wstring pre = d; for (auto& ch : pre) ch = (wchar_t)towupper(ch);
+                files.push_back({ f + L"building.ini", f + L"building.bbox", f + L"imagegui.png", pre + L"_" + fd.cFileName, true }); ++dlcFiles;
             } while (FindNextFileW(hb, &fd));
             FindClose(hb);
         }

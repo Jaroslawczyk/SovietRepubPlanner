@@ -333,6 +333,8 @@ void AutoHouses(const Area& a, PlanInput& in) {
     for (size_t i = 0; i < all.size(); ++i) {
         const BuildingType& b = all[i];
         if (b.category != "LIVING" || b.capacity <= 0) continue;
+        if (b.dlc) continue;       // regional DLC houses (Arab, Siberian...) only when picked by hand: auto pick took them
+                                   // for their small capacity and the plan held 276 of 600 residents (2026-11-29)
         if (b.id.find("universit") != std::string::npos || b.id.find("dorm") != std::string::npos || b.id.find("student") != std::string::npos) continue;
         bool ped = false; for (auto& k : b.conns) if (k.kind == 0) ped = true;
         if (ped) c.push_back((int)i);
