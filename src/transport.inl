@@ -94,7 +94,8 @@ static void TrLoad() {
 
 static void* TrTex(TrVeh& v) { if (!v.texTried) { v.texTried = true; v.tex = LoadDdsTexture(v.preview); } return v.tex; }
 
-struct TrResult { int veh; int count; int wagons; float interval, roundMin, perHour; float score; };
+struct TrResult { int veh; int count; int wagons; float interval, roundMin, perHour; float score; int loco = -1; float total = 0, eff = 0, speed = 0; };
+static int g_trSort = 0;           // 0 fitness, 1 price of the whole route, 2 speed, 3 seats, 4 efficiency (seats an hour per price)
 static float TrKm() {
     if (g_trPts.size() >= 2) { float s = 0; for (size_t i = 1; i < g_trPts.size(); ++i) s += hypotf(g_trPts[i].x - g_trPts[i - 1].x, g_trPts[i].z - g_trPts[i - 1].z); return s / 1000.0f; }
     return g_trKm;
@@ -115,7 +116,16 @@ static std::vector<TrResult> TrCompute() {
     float L = TrKm(), P = g_trPerDay * g_trPeakPct / 100.0f;
     if (L <= 0.05f || P <= 0) return out;
     int stops = std::max(0, (int)g_trPts.size() - 2);
-    float bestLoco = 0; for (auto& l : g_trLocos) if (!g_trOnlyNow || (g_trYear >= l.y1 && g_trYear <= l.y2)) bestLoco = std::max(bestLoco, l.speed);
+    // the locomotive for passenger trains (user, 2026-11-29: "trains are locomotive + wagons, pick which and how many"):
+    // the fastest one on sale this year (in the chosen currency), the cheaper one of equal speed
+    int locoI = -1;
+    for (size_t k = 0; k < g_trLocos.size(); ++k) {
+        const TrVeh& l = g_trLocos[k];
+        if (g_trOnlyNow && (g_trYear < l.y1 || g_trYear > l.y2)) continue;
+        if (g_trCur && l.cur != g_trCur) continue;
+        if (locoI < 0 || l.speed > g_trLocos[locoI].speed + 1 || (fabsf(l.speed - g_trLocos[locoI].speed) <= 1 && l.cost < g_trLocos[locoI].cost)) locoI = (int)k;
+    }
+    float bestLoco = locoI >= 0 ? g_trLocos[locoI].speed : 0;
     for (size_t i = 0; i < g_trVeh.size(); ++i) {
         const TrVeh& v = g_trVeh[i];
         if (g_trOnlyNow && (g_trYear < v.y1 || g_trYear > v.y2)) continue;
@@ -132,11 +142,22 @@ static std::vector<TrResult> TrCompute() {
         float perVehHour = 60.0f / roundMin * cap;
         int count = std::max(1, (int)ceilf(P / perVehHour));
         TrResult r{ (int)i, count, wagons, roundMin / count, roundMin, perVehHour, 0 };
+        r.speed = speed;
+        if (v.kind == 3) { r.loco = locoI; r.total = count * (v.cost * wagons + (locoI >= 0 ? g_trLocos[locoI].cost : 0)); }
+        else r.total = count * v.cost;
+        r.eff = r.total > 0 ? perVehHour * count / r.total * 1000.0f : 0;
         float suit = TrSuit(v.kind, L, P);
         r.score = suit * 100 - count * 0.8f - (r.interval > 30 ? (r.interval - 30) * 0.5f : 0) + speed * 0.02f;
         out.push_back(r);
     }
-    std::sort(out.begin(), out.end(), [](const TrResult& a, const TrResult& b) { return a.score > b.score; });
+    std::sort(out.begin(), out.end(), [](const TrResult& a, const TrResult& b) {
+        switch (g_trSort) {
+        case 1: return (a.total > 0 ? a.total : 1e12f) < (b.total > 0 ? b.total : 1e12f);
+        case 2: return a.speed > b.speed;
+        case 3: return a.perHour * a.count > b.perHour * b.count;
+        case 4: return a.eff > b.eff;
+        default: return a.score > b.score;
+        } });
     return out;
 }
 
@@ -191,6 +212,10 @@ void TrPanel() {
             ImGui::EndCombo();
         }
     }
+    {   const char* sorts[5] = { T("по пригодности"), T("по цене всего маршрута"), T("по скорости"), T("по вместимости"), T("по эффективности") };
+        ImGui::SetNextItemWidth(FitW(220)); ImGui::Combo(T("сортировка"), &g_trSort, sorts, 5);
+        ImGui::SetItemTooltip("%s", T("Эффективность — сколько мест в час даёт весь парк машин на каждую 1000 цены покупки (считает мод)."));
+    }
     auto res = TrCompute();
     ImGui::Separator();
     if (res.empty()) { ImGui::TextDisabled("%s", T("Задайте маршрут и число пассажиров.")); ImGui::End(); return; }
@@ -198,23 +223,27 @@ void TrPanel() {
     std::vector<int> kinds; for (auto& r : res) { int k = g_trVeh[r.veh].kind; if (std::find(kinds.begin(), kinds.end(), k) == kinds.end()) kinds.push_back(k); }
     ImGui::Text(T("Лучше всего подходит: %s"), TrKindName(kinds[0]));
     ImGui::BeginChild("##trres", ImVec2(0, 0)); WrapText();
-    for (size_t ki = 0; ki < kinds.size() && ki < 3; ++ki) {
+    for (size_t ki = 0; ki < kinds.size(); ++ki) {         // every kind (trains were hidden behind the best three)
         ImGui::SeparatorText(TrKindName(kinds[ki]));
         int shown = 0;
         for (auto& r : res) {
             TrVeh& v = g_trVeh[r.veh];
-            if (v.kind != kinds[ki] || shown >= 3) continue;
+            if (v.kind != kinds[ki] || shown >= 4) continue;
             ++shown;
             ImGui::PushID(r.veh);
             if (void* t = TrTex(v)) { ImGui::Image((ImTextureID)t, ImVec2(96, 48)); FlowSameLine(); }
             ImGui::BeginGroup();
             ImGui::PushTextWrapPos(0.0f);       // long lines wrap at the panel edge instead of being cut
             ImGui::Text("%s  (%d-%d)", v.name.c_str(), v.y1, v.y2);
-            if (v.kind == 3) ImGui::Text(T("%d поездов по %d вагонов (%d мест), интервал %.0f мин"), r.count, r.wagons, v.cap * r.wagons, r.interval);
+            if (v.kind == 3) {
+                ImGui::Text(T("%d поездов по %d вагонов (%d мест), интервал %.0f мин"), r.count, r.wagons, v.cap * r.wagons, r.interval);
+                if (r.loco >= 0) ImGui::TextDisabled(T("локомотив: %s (%.0f км/ч, цена %.0f %s)"), g_trLocos[r.loco].name.c_str(), g_trLocos[r.loco].speed, g_trLocos[r.loco].cost, g_trLocos[r.loco].cur == 1 ? T("руб.") : "$");
+            }
             else ImGui::Text(T("%d шт. по %d мест, интервал %.0f мин"), r.count, v.cap, r.interval);
-            ImGui::TextDisabled(T("круг %.0f мин, %.0f пасс./ч на машину, скорость %.0f км/ч"), r.roundMin, r.perHour, v.speed);
+            ImGui::TextDisabled(T("круг %.0f мин, %.0f пасс./ч на машину, скорость %.0f км/ч"), r.roundMin, r.perHour, r.speed);
             if (v.cost > 0 || !v.country.empty())
                 ImGui::TextDisabled("%s%.0f %s%s%s", T("цена "), v.cost, v.cur == 1 ? T("руб.") : v.cur == 2 ? "$" : "", v.country.empty() ? "" : "  ·  ", v.country.c_str());
+            if (r.total > 0) ImGui::TextDisabled(T("весь маршрут: %.0f %s, %.0f мест/ч, эффективность %.1f"), r.total, v.cur == 1 ? T("руб.") : "$", r.perHour * r.count, r.eff);
             ImGui::PopTextWrapPos();
             ImGui::EndGroup();
             ImGui::PopID();

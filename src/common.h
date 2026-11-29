@@ -158,6 +158,7 @@ struct ServiceRule {
     const char* pool = nullptr;
 };
 struct PlanInput {
+    int extraShops = 0;              // shops added on top of the demand (houses past the walking norm)
     std::vector<V2> poly;                           // district outline
     int   population = 1000;
     float gap = 8.0f;

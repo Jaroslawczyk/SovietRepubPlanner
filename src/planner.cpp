@@ -244,12 +244,20 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     need -= (float)all[pick].workers * all[pick].serve;
                     got += " " + all[pick].id;
                 }
+                // more shops when houses at the edge are past the walking norm (user, 2026-11-29: "people cannot reach
+                // the shop from the edge of the district - too far"): the smallest full-assortment shop, spread later
+                // over the blocks like the others
+                if (std::string(s.category) == "SHOP" && in.extraShops > 0) {
+                    int small = -1; for (int t : pool) if (small < 0 || all[t].sx * all[t].sz < all[small].sx * all[small].sz) small = t;
+                    for (int e = 0; e < in.extraShops && small >= 0; ++e) { items.push_back(MakeItem(small)); got += " +" + all[small].id; }
+                }
                 Log("plan: %s for %d residents (%.0f places at once):%s", s.category, base, base * s.visitShare, got.c_str());
                 continue;
             }
         }
         int n = (int)ceilf((float)base / (float)std::max(1, s.perResidents));
         for (int i = 0; i < std::max(1, n); ++i) items.push_back(MakeItem(s.typeIndex));
+        if (std::string(s.category) == "SHOP") for (int e = 0; e < in.extraShops; ++e) items.push_back(MakeItem(s.typeIndex));
     }
     int cap = 0;
     // houses in the requested proportion: each time take the type that is furthest behind its share
@@ -2689,6 +2697,16 @@ PlanResult MakePlan(const PlanInput& inRaw) {
         PlanResult t = MakePlanOnce(in);
         Log("mirror: %d mirrored houses without a footpath put back plain -> no footpath %d (was %d)", (int)r.mirrorNoPath.size(), t.noPath, r.noPath);
         if (t.noPath <= r.noPath) r = t; else break;
+    }
+    // houses past the shop norm: up to 4 more shops while that helps (districts up to ~60 ha - each round is a whole plan)
+    {   float area = 0; for (size_t i = 0; i < in.poly.size(); ++i) { const V2 &a = in.poly[i], &b = in.poly[(i + 1) % in.poly.size()]; area += a.u * b.v - b.u * a.v; }
+        area = fabsf(area) / 2;
+        for (int round = 0; round < 6 && r.normFar[0] > 0 && area < 600000; ++round) {
+            in.extraShops += std::clamp(r.normFar[0] / 40, 1, 6);
+            PlanResult t = MakePlanOnce(in);
+            Log("shops: %d houses past the shop norm (max %.0f m) -> %d more shops: %d past, max %.0f m", r.normFar[0], r.normWalk[0], in.extraShops, t.normFar[0], t.normWalk[0]);
+            if (t.normFar[0] < r.normFar[0] && t.capacity * 100 >= r.capacity * 95) r = t; else { in.extraShops -= std::clamp(r.normFar[0] / 40, 1, 6); break; }
+        }
     }
     if (!in.autoStops || in.stopType < 0) return r;
     // only when many houses are out of reach: 9 far houses of 106 gave 3 stops for 600 residents (user: "very strange")
