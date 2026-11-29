@@ -157,6 +157,7 @@ bool  g_dirty = true, g_areaChanged = false, g_inited = false;
 // between the new buildings and the overlay showed buildings that were never meant (user, 2026-11-29). A new plan
 // comes only from "Пересобрать план" or a new area.
 bool  g_planBuilt = false;
+bool  g_courtyards = false;   // village: streets further apart, a footpath in the middle of each block, houses facing it
 char  g_filter[64] = "";
 int   g_dragStop = -1, g_hoverStop = -1;
 bool  g_autoStops = true;           // add stops and spread them evenly until every house is within walking distance
@@ -419,6 +420,7 @@ void Regenerate() {
         in.layout = lay == 1 ? 2 : lay == 2 ? 1 : 0;
         in.blocks = lay != 3;
         in.ringRoad = g_ringRoad;
+        in.courtyards = g_courtyards || GetFileAttributesW((GameDir() + L"DistrictPlanner.court").c_str()) != INVALID_FILE_ATTRIBUTES;
         in.boiler = g_boiler;
         in.autoStops = g_autoStops && in.layout == 2;
         if (in.autoStops) in.stopsU.clear();
@@ -1373,6 +1375,8 @@ void TabArea() {
     ImGui::SetItemTooltip(T("Малая котельная встаёт на участке дальше всего от центра (дым подальше от жилья), от неё тянется труба к тепловым пунктам."));
     if (ImGui::Checkbox(T("дорога по периметру зоны"), &g_ringRoad)) g_dirty = true;
     ImGui::SetItemTooltip(T("Улица вдоль всей границы участка (режим «деревня»); улицы внутри примыкают к ней."));
+    // "кварталы со двором" (g_courtyards) is not offered yet: in game it held 441 of 600 residents, 25 entrances
+    // unjoined (2026-11-29) - only through the debug flag DistrictPlanner.court
     if (ImGui::Checkbox(T("застроить весь участок"), &g_fillAll)) g_dirty = true;
     ImGui::SetItemTooltip(T("Дома ставятся, пока помещаются, без оглядки на число жителей выше."));
     if (ImGui::Checkbox(T("зеркалить часть домов"), &g_houseMirror)) { HouseSeedCompose(); g_dirty = true; }
