@@ -1033,9 +1033,28 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 const Item& it = queue[qi];
                 const BuildingType& bt = all[it.type];
                 bool placed = false;
-                for (float v = minV + 4; v < maxV - 4 && !placed; v += 3)
-                for (float u = minU + 4; u < maxU - 4 && !placed; u += 3)
+                // the spots in turn: bottom-up for houses; a shop / kindergarten / school (user, 2026-11-29: village of
+                // cottages - they did not fit the shallow rows and the first free gap was the district's edge, 2379 of
+                // 2667 houses past the shop norm) tries first where it reaches the most street lots its kind does not
+                std::vector<V2> spots;
+                for (float v = minV + 4; v < maxV - 4; v += 3) for (float u = minU + 4; u < maxU - 4; u += 3) spots.push_back({ u, v });
+                if (float Rn = NormRadius(bt.category) * 0.8f; isSvc && Rn > 0 && !lotPts.empty()) {
+                    std::vector<char> served(lotPts.size(), 0);
+                    for (auto& o : r.buildings) if (all[o.type].category == bt.category)
+                        for (size_t q = 0; q < lotPts.size(); ++q) if (fabsf(lotPts[q].u - o.u) + fabsf(lotPts[q].v - o.v) < Rn) served[q] = 1;
+                    std::vector<std::pair<float, V2>> sc;      // coarse 24 m cells by reach, each tried with its 3 m spots
+                    for (float v = minV + 4; v < maxV - 4; v += 24) for (float u = minU + 4; u < maxU - 4; u += 24) {
+                        int n = 0;
+                        for (size_t q = 0; q < lotPts.size(); ++q) if (!served[q] && fabsf(lotPts[q].u - u) + fabsf(lotPts[q].v - v) < Rn) ++n;
+                        sc.push_back({ (float)n, { u, v } });
+                    }
+                    std::stable_sort(sc.begin(), sc.end(), [](const std::pair<float, V2>& x, const std::pair<float, V2>& y) { return x.first > y.first; });
+                    spots.clear();
+                    for (auto& c : sc) for (float dv = 0; dv < 24; dv += 3) for (float du = 0; du < 24; du += 3) spots.push_back({ c.second.u + du, c.second.v + dv });
+                }
+                for (size_t si = 0; si < spots.size() && !placed; ++si)
                 for (int t = 0; t < 4 && !placed; ++t) {
+                    const float u = spots[si].u, v = spots[si].v;
                     int rot = (it.rot + t) & 3; bool usedCourt = false;
                     bool sw = (t & 1) != 0;
                     float lw = sw ? it.d : it.w, ld = sw ? it.w : it.d;        // lot with apron, in plan axes
@@ -1582,6 +1601,9 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             // its side, which then stood on the street next to it (offline U-shaped outline)
             if (cu - w / 2 < curB[0] - 0.5f || cu + w / 2 > curB[1] + 0.5f || cv - d / 2 < curB[2] - 0.5f || cv + d / 2 > curB[3] + 0.5f) return -F;
             if (busy(cu, cv, w, d) || heightRange(cu, cv, w, d) > in.maxDiff) return -F;
+            // clear of the stops on the streets (user screenshot 2026-11-29: a stop on a parallel street stood on a
+            // block of flats and a cinema - the game builds neither)
+            for (auto& sb : r.buildings) if (sb.stop && fabsf(sb.u - cu) < (sb.w + w) / 2 + 2 && fabsf(sb.v - cv) < (sb.d + d) / 2 + 2) return -F;
             Placed pb{ it0.type, cu, cv, w, d, (rot & 1) != 0 };
             pb.rot = rot;
             SetOrigin(pb, in, r.buildings.size());
@@ -1876,6 +1898,19 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         for (auto& b : r.buildings) if (b.net >= 0 && b.role == 0) r.utilNodes[b.net].push_back({ b.u, b.v });
     }
 
+    // Safety net (user, 2026-11-29: "in places one object runs onto another - the game will not build that"): a
+    // building whose footprint overlaps one placed before it (more than 1 m into it) is left out; stops stay.
+    {
+        std::vector<Placed> keep; int dropped = 0;
+        for (auto& b : r.buildings) {
+            bool hit = false;
+            if (!b.stop) for (auto& o : keep)
+                if (fabsf(o.u - b.u) < (o.w + b.w) / 2 - 1 && fabsf(o.v - b.v) < (o.d + b.d) / 2 - 1) { hit = true; break; }
+            if (hit) { ++dropped; ++r.unplaced; Log("plan: '%s' at u %.0f v %.0f overlaps another building - left out", all[b.type].id.c_str(), b.u, b.v); continue; }
+            keep.push_back(b);
+        }
+        if (dropped) r.buildings.swap(keep);
+    }
     // Connections: a footpath from every building's footpath entrance to the nearest footpath, and a driveway from
     // the road connection of buildings that need vehicles to the nearest street. A search on a 2 m grid with a
     // price on turns keeps the lines straight and out of the buildings.
