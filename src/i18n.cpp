@@ -558,6 +558,7 @@ static const char* const kPairs[][2] = {
     { "Зона##dp_zone", "Zone##dp_zone" },
     { "Считаю план… осталось ~%.0f с (прошло %.0f с, игра не замирает)", "Computing the plan... ~%.0f s left (%.0f s so far, the game keeps running)" },
     { "Считаю план… заканчиваю (прошло %.0f с)", "Computing the plan... finishing (%.0f s so far)" },
+    { " — до %d пассажиров", " - up to %d passengers" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

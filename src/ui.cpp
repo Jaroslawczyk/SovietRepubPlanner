@@ -430,7 +430,13 @@ void AutoHouses(const Area& a, PlanInput& in) {
     // a town, not a village (user, 2026-11-29: almost the whole map selected for 20 000 people gave cottages on 296 ha
     // and a plan that never finished): from 10 000 residents the houses are picked for the area a town of blocks of
     // flats needs (~400 residents per ha), the planner then uses only that part of the selection
-    if (g_population >= 10000) usable = std::min(usable, g_population / 400.0f * 10000 * 0.30f);
+    // (user, later the same day: "with that much room use smaller houses, not only towers"): ~200 residents per ha -
+    // mid-rise blocks of flats, at least 30 per house so the plan stays microdistricts (a village of cottages on
+    // ~300 ha takes many minutes)
+    if (g_population >= 10000) {
+        usable = std::min(usable, g_population / 200.0f * 10000 * 0.30f);
+        c.erase(std::remove_if(c.begin(), c.end(), [&](int t) { return all[t].capacity < 30; }), c.end());
+    }
     int pick = -1;
     for (int t : c) {
         const BuildingType& b = all[t];
@@ -2609,7 +2615,24 @@ void TabRoads() {
     ImGui::SetItemTooltip(T("Пока есть дома дальше пешей доступности, мод добавляет остановку и заново делит главную улицу поровну между всеми.\nПеретаскивание или ручное добавление выключает это."));
     {
         const auto& all = catalog::All();
-        auto nameOf = [&](const char* id) -> std::string { for (auto& t : all) if (t.id == id) return t.name; return id; };
+        // the name with how many passengers wait there at once (user, 2026-11-29: "a choice between the bus stop for up to
+        // 200 people and bus stations that hold more"), read from the type's ini ($STORAGE RESOURCE_TRANSPORT_PASSANGER)
+        auto paxOf = [](const char* id) {
+            static std::map<std::string, int> cache;
+            auto it = cache.find(id); if (it != cache.end()) return it->second;
+            int n = 0;
+            if (FILE* f = _wfopen((GameDir() + L"media_soviet\buildings_types\\" + std::wstring(id, id + strlen(id)) + L".ini").c_str(), L"r")) {
+                char line[256];
+                while (fgets(line, sizeof line, f)) if (const char* q = strstr(line, "RESOURCE_TRANSPORT_PASSANGER")) { n = atoi(q + 28); break; }
+                fclose(f);
+            }
+            return cache[id] = n;
+        };
+        auto nameOf = [&](const char* id) -> std::string {
+            std::string nm = id; for (auto& t : all) if (t.id == id) { nm = t.name; break; }
+            if (int n = paxOf(id)) { char buf[64]; snprintf(buf, sizeof buf, T(" — до %d пассажиров"), n); nm += buf; }
+            return nm;
+        };
         std::string cur = kStopIds[g_stopKind][0] ? nameOf(kStopIds[g_stopKind]) : std::string(T("только отметить место"));
         ImGui::SetNextItemWidth(FitW(280));
         if (ImGui::BeginCombo(NL(T("вид остановки")), cur.c_str())) {
@@ -3183,10 +3206,19 @@ void Draw() {
         }
         // automatic stops: one more while houses are out of walking reach, all of them spread evenly along the main
         // street (each serves an equal stretch, not 2 houses on one and 20 on the other)
-        if (g_autoStops && g_layout != 1 && g_area.ok && g_roadType > 0 && g_plan.farHouses > 0 && g_stops.size() < 8) {   // the village layout spreads its own stops
+        // Once per plan change, not one stop per replan (user, 2026-11-29: "the timer keeps running and never stops" -
+        // a 1-minute plan was redone up to 8 times, one stop more each time): the count the street needs at once
+        // (a stop per walking radius), then again only while that still lowers the far houses. The planner sets its
+        // own stops on a big selection (more stops in the plan than the player's): nothing to add then.
+        static int prevFar = -1; static size_t prevStops = 0; static float prevSqm = -1;
+        if (g_area.sqm != prevSqm) { prevSqm = g_area.sqm; prevFar = -1; }   // a new area: try again
+        if (g_stops.size() == prevStops && prevFar >= 0 && g_plan.farHouses >= prevFar) prevFar = -2;   // the last one did not help
+        if (g_plan.stops.size() > g_stops.size() + 1) prevFar = -2;
+        if (g_autoStops && g_layout != 1 && g_area.ok && g_roadType > 0 && g_plan.farHouses > 0 && g_stops.size() < 8 && prevFar != -2) {   // the village layout spreads its own stops
             float L, R;
             if (PolyScan(g_area.local, g_roadV, L, R) && (R - L) / (g_stops.size() + 1) > 60) {
-                size_t n = g_stops.size() + 1;
+                size_t n = std::max(g_stops.size() + 1, std::min<size_t>(8, (size_t)ceilf((R - L) / std::max(100.0f, g_walk))));
+                prevFar = g_plan.farHouses; prevStops = n;
                 g_stops.clear();
                 for (size_t k = 0; k < n; ++k) g_stops.push_back(L + (R - L) * (k + 0.5f) / n);
                 g_dirty = true;
