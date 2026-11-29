@@ -169,7 +169,7 @@ struct ServiceRule {
     int   minCount = 1;     // at least this many (sport "mixed": two pitches)
 };
 struct PlanInput {
-    int extraShops = 0;
+    int extraNorm[3] = { 0, 0, 0 };   // shops / kindergartens / schools added on top of the demand (houses past the walking norm)
     int ringCorners = 0;             // ring road corners: 0 arcs, 1 crossings with 12 m stubs              // shops added on top of the demand (houses past the walking norm)
     std::vector<V2> poly;                           // district outline
     int   population = 1000;

@@ -364,6 +364,7 @@ void SettingsSave() {
     if (!f) return;
     fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
+    fprintf(f, "english %d\n", (int)i18n::en);
     fclose(f);
 }
 void SettingsLoad() {
@@ -377,6 +378,7 @@ void SettingsLoad() {
         else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 22.0f, 200.0f);
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
+        else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
         else if (key == "infStations") g_infStationsCfg = (int)v;   // test only: 0 / 1 overrides the panel switch
         else if (key.size() == 9 && key.rfind("zoneNorm", 0) == 0 && key[8] >= '0' && key[8] <= '5') g_zoneNorm[key[8] - '0'] = std::clamp(v, 0.0f, 10.0f);
     }
@@ -3008,7 +3010,7 @@ void SelfTest() {
     std::wstring flag = GameDir() + L"DistrictPlanner.selftest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     int stMode = 1; { FILE* f = _wfopen(flag.c_str(), L"r"); if (f) { fscanf(f, "%d", &stMode); fclose(f); } }   // 2 = keep the services, 3 = also bigger (450 m, 2000 people)
-    const float side = stMode == 3 ? 450.0f : 300.0f;
+    const float side = stMode == 6 ? 700.0f : stMode == 3 ? 450.0f : 300.0f;   // 6 = big (700 m, 6000 people): kindergarten / school walking norms
     DeleteFileW(flag.c_str());
     g_selfTest = 2;
     ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -3052,7 +3054,7 @@ void SelfTest() {
                 found = true;
             }
     }
-    g_population = stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
+    g_population = stMode == 6 ? 6000 : stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
     { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.walk").c_str(), L"r"); if (f) { fscanf(f, "%f", &g_walk); fclose(f); Log("selftest: walk radius %.0f m", g_walk); } }
     { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.houseseed").c_str(), L"r"); char sb[32] = {};
       if (f) { fscanf(f, "%31s", sb); fclose(f); if (HouseSeedParse(sb)) { HouseSeedCompose(); Log("selftest: house seed %s", g_houseSeedText); } } }

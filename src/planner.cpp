@@ -389,6 +389,10 @@ std::vector<RoadSeg> RingRoadAlong(const std::vector<V2>& poly, float hw, std::v
     return r.roads;
 }
 
+static int NormIndex(const char* cat) {
+    std::string c = cat ? cat : "";
+    return c == "SHOP" ? 0 : c == "KINDERGARTEN" ? 1 : c == "SCHOOL" ? 2 : -1;
+}
 PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
     DIAG_SCOPE("plan.MakePlanImpl");
     PlanResult r;
@@ -437,9 +441,10 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 // more shops when houses at the edge are past the walking norm (user, 2026-11-29: "people cannot reach
                 // the shop from the edge of the district - too far"): the smallest full-assortment shop, spread later
                 // over the blocks like the others
-                if (std::string(s.category) == "SHOP" && in.extraShops > 0) {
+                // (kindergartens and schools the same way: their norms are 350 / 500 m)
+                if (int ni = NormIndex(s.category); ni >= 0 && in.extraNorm[ni] > 0) {
                     int small = -1; for (int t : pool) if (small < 0 || all[t].sx * all[t].sz < all[small].sx * all[small].sz) small = t;
-                    for (int e = 0; e < in.extraShops && small >= 0; ++e) { items.push_back(MakeItem(small)); got += " +" + all[small].id; }
+                    for (int e = 0; e < in.extraNorm[ni] && small >= 0; ++e) { items.push_back(MakeItem(small)); got += " +" + all[small].id; }
                 }
                 Log("plan: %s for %d residents (%.0f places at once):%s", s.category, base, base * s.visitShare, got.c_str());
                 continue;
@@ -447,7 +452,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         }
         int n = (int)ceilf((float)base / (float)std::max(1, s.perResidents));
         for (int i = 0; i < std::max(std::max(1, s.minCount), n); ++i) items.push_back(MakeItem(s.typeIndex));
-        if (std::string(s.category) == "SHOP") for (int e = 0; e < in.extraShops; ++e) items.push_back(MakeItem(s.typeIndex));
+        if (int ni = NormIndex(s.category); ni >= 0) for (int e = 0; e < in.extraNorm[ni]; ++e) items.push_back(MakeItem(s.typeIndex));
     }
     int cap = 0;
     // houses in the requested proportion: each time take the type that is furthest behind its share
@@ -1543,6 +1548,25 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             }
         };
         for (size_t bi = 0; bi < blks.size(); ++bi) {
+            // houses used up, a shop / kindergarten / school still to place: the next block is the one nearest the house
+            // worst served by that kind (the blocks go outward from the middle, so the services held back by the walking
+            // norm used to land side by side in the next empty ring - in-game 6000 residents: 83 houses past the shop norm)
+            if (hi >= houses.size() && !svcAll.empty() && bi + 1 < blks.size()) {
+                const std::string* cat = nullptr;
+                for (auto& x : svcAll) if (NormRadius(all[x.type].category) > 0) { cat = &all[x.type].category; break; }
+                float tu = 0, tv = 0, worst = -1;
+                if (cat) for (auto& h : r.buildings) {
+                    if (all[h.type].category != "LIVING") continue;
+                    float d = 1e9f;
+                    for (auto& s : r.buildings) if (all[s.type].category == *cat) d = std::min(d, fabsf(h.u - s.u) + fabsf(h.v - s.v));
+                    if (d > worst) { worst = d; tu = h.u; tv = h.v; }
+                }
+                if (worst > NormRadius(cat ? *cat : std::string())) {
+                    auto dist = [&](const Blk& x) { return hypotf((x.u0 + x.u1) / 2 - tu, (x.v0 + x.v1) / 2 - tv); };
+                    auto best = std::min_element(blks.begin() + bi, blks.end(), [&](const Blk& x, const Blk& y) { return dist(x) < dist(y); });
+                    std::rotate(blks.begin() + bi, best, best + 1);
+                }
+            }
             const Blk& b = blks[bi];
             curB[0] = b.u0; curB[1] = b.u1; curB[2] = b.v0; curB[3] = b.v1;
             bool fill = hi < houses.size();
@@ -1559,9 +1583,10 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     float R = NormRadius(all[svcAll[k].type].category);
                     float bu = (b.u0 + b.u1) / 2, bv = (b.v0 + b.v1) / 2;
                     if (R > 0) for (auto& p : r.buildings)
-                        if (p.type == svcAll[k].type && fabsf(p.u - bu) + fabsf(p.v - bv) < 0.6f * R) { have = true; break; }
+                        if (all[p.type].category == all[svcAll[k].type].category && fabsf(p.u - bu) + fabsf(p.v - bv) < 0.6f * R) { have = true; break; }
                 }
-                if (!have || !fill) { svc.push_back(svcAll[k]); svcAll.erase(svcAll.begin() + k); } else ++k;
+                // houses used up: still one of each kind per block, so the next one goes where it is needed most
+                if (!have || (!fill && NormRadius(all[svcAll[k].type].category) <= 0)) { svc.push_back(svcAll[k]); svcAll.erase(svcAll.begin() + k); } else ++k;
             }
             // gates: middle of each side, or at a stop standing on that side's street
             float gS = (b.u0 + b.u1) / 2, gN = gS, gW = (b.v0 + b.v1) / 2, gE = gW;
@@ -2911,15 +2936,20 @@ PlanResult MakePlan(const PlanInput& inRaw) {
         Log("mirror: %d mirrored houses without a footpath put back plain -> no footpath %d (was %d)", (int)r.mirrorNoPath.size(), t.noPath, r.noPath);
         if (t.noPath <= r.noPath) r = t; else break;
     }
-    // houses past the shop norm: up to 4 more shops while that helps (districts up to ~60 ha - each round is a whole plan)
+    // houses past the shop / kindergarten / school norm: more of that service while that helps (districts up to ~60 ha -
+    // each round is a whole plan); kindergartens and schools were left past the norm before (roadmap v0.111.0)
     {   float area = 0; for (size_t i = 0; i < in.poly.size(); ++i) { const V2 &a = in.poly[i], &b = in.poly[(i + 1) % in.poly.size()]; area += a.u * b.v - b.u * a.v; }
         area = fabsf(area) / 2;
-        for (int round = 0; round < 6 && r.normFar[0] > 0 && area < 600000; ++round) {
-            in.extraShops += std::clamp(r.normFar[0] / 40, 1, 6);
-            PlanResult t = MakePlanOnce(in);
-            Log("shops: %d houses past the shop norm (max %.0f m) -> %d more shops: %d past, max %.0f m", r.normFar[0], r.normWalk[0], in.extraShops, t.normFar[0], t.normWalk[0]);
-            if (t.normFar[0] < r.normFar[0] && t.capacity * 100 >= r.capacity * 95) r = t; else { in.extraShops -= std::clamp(r.normFar[0] / 40, 1, 6); break; }
-        }
+        static const char* kWhat[3] = { "shops", "kindergartens", "schools" };
+        const int kMax[3] = { 6, 4, 3 };
+        for (int k = 0; k < 3; ++k)
+            for (int round = 0; round < kMax[k] && r.normFar[k] > 0 && area < 600000; ++round) {
+                int add = std::clamp(r.normFar[k] / 40, 1, k == 0 ? 6 : 2);
+                in.extraNorm[k] += add;
+                PlanResult t = MakePlanOnce(in);
+                Log("%s: %d houses past the norm (max %.0f m) -> %d more: %d past, max %.0f m", kWhat[k], r.normFar[k], r.normWalk[k], in.extraNorm[k], t.normFar[k], t.normWalk[k]);
+                if (t.normFar[k] < r.normFar[k] && t.capacity * 100 >= r.capacity * 95) r = t; else { in.extraNorm[k] -= add; break; }
+            }
     }
     if (!in.autoStops || in.stopType < 0) return r;
     // only when many houses are out of reach: 9 far houses of 106 gave 3 stops for 600 residents (user: "very strange")
