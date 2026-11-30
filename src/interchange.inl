@@ -11,15 +11,17 @@
 // road's middle is refused). Curved ramps are chains of arc pieces (curve = true continues the tangent of the piece
 // before it), each leg between two waypoints a biarc - the same as the rail routes.
 
-enum { IC_CLOVER, IC_PARCLO, IC_DIAMOND, IC_T, IC_ROUND, IC_N };
-static const char* kIcName[IC_N] = { "клеверный лист («бабочка»)", "полуклеверный лист", "ромб", "Т-образная", "кольцо" };
+enum { IC_CLOVER, IC_PARCLO, IC_DIAMOND, IC_T, IC_ROUND, IC_TRUMPET, IC_N };
+static const char* kIcName[IC_N] = { "клеверный лист («бабочка»)", "полуклеверный лист", "ромб", "Т-образная", "кольцо", "труба" };
 static const char* kIcTip[IC_N] = {
     "Главная дорога внизу, вторая — над ней по мосту; четыре петли и четыре внешних съезда: все повороты без пересечений.",
     "Как «бабочка», но петли и съезды только с одной стороны второй дороги — вдвое меньше места.",
     "Вторая дорога по мосту над главной, четыре прямых съезда к ней ромбом; на концах съездов — перекрёстки.",
     "Вторая дорога примыкает к главной в одном уровне, два плавных съезда-уширения по сторонам.",
-    "Круговое движение в одном уровне: кольцо и четыре въезда (две дороги под заданным углом)." };
-static bool g_icOpen = false, g_icPick = false, g_icPlaced = false, g_icExisting = true;
+    "Круговое движение в одном уровне: кольцо и четыре въезда (две дороги под заданным углом).",
+    "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом." };
+static bool g_icOpen = false, g_icPick = false, g_icPlaced = false, g_icExisting = true, g_icDual = false;
+static float g_icDualD = 22;                   // axis distance of the two lines of a dual second road
 static int g_icType = IC_CLOVER;
 static float g_icAngle = 90, g_icStretch = 1.0f, g_icRadius = 40, g_icDir = 0, g_icHeight = 10;
 static V3 g_icC{};
@@ -38,7 +40,7 @@ static V3 icW(IcV p) { V3 w{ p.x, 0, p.z }; w.y = eng::TerrainHeight(w.x, w.z); 
 // a ramp from P0 (direction t0) to P1 (direction t1): a 12 m straight off the road, then a biarc per leg through the
 // waypoints (point, direction); heights h0 -> h1 along the length
 struct IcWay { IcV p, t; };
-static void IcRamp(std::vector<IcWay> way, float h0, float h1, std::vector<IcPiece>& out, bool straightOnly = false) {
+static void IcRamp(std::vector<IcWay> way, float h0, float h1, std::vector<IcPiece>& out, bool straightOnly = false, bool turnStart = true) {
     if (way.size() < 2) return;
     if (straightOnly) {   // one straight piece node to node (a diamond ramp meets both roads at 45 deg or more anyway)
         IcPiece p; p.a = icW(way.front().p); p.b = icW(way.back().p); p.road = 2; p.ha = h0; p.hb = h1; out.push_back(p); return;
@@ -49,7 +51,7 @@ static void IcRamp(std::vector<IcWay> way, float h0, float h1, std::vector<IcPie
     auto cross = [](IcV a, IcV b) { return a.x * b.z - a.z * b.x; };
     const float kOff = 50 * kPi / 180;
     {   IcV t0 = icNorm(way[0].t), nx{ way[1].p.x - way[0].p.x, way[1].p.z - way[0].p.z };
-        way[0].t = rot(t0, cross(t0, nx) >= 0 ? kOff : -kOff);
+        if (turnStart) way[0].t = rot(t0, cross(t0, nx) >= 0 ? kOff : -kOff);   // (not when the ramp continues a road's end)
         IcV& L = way.back().p; IcV t1 = icNorm(way.back().t), pv{ way[way.size() - 2].p.x - L.x, way[way.size() - 2].p.z - L.z };
         way.back().t = rot(t1, cross(t1, pv) >= 0 ? -kOff : kOff); }
     std::vector<std::pair<IcV, char>> pts;              // point, curve flag of the piece ending there
@@ -124,77 +126,107 @@ static void IcGenerate() {
     const float r = g_icRadius, g = 16, st = g_icStretch;   // g: loop to road axis gap (road 12 m + ramp 8 m)
     auto hS = [&](float q) { float d = fabsf(q); return d <= Bh ? H : d < Bh + Lr ? H * (1 - (d - Bh) / Lr) : 0.0f; };
     auto zero = [](float) { return 0.0f; };
-    std::vector<float> cutM, cutS; std::vector<IcPiece> ramps;
+    // The second road may be a pair of parallel roads (user, 2026-11-30: "a parallel button - then 2 roads count, not
+    // 1"): lines at -D/2 (side -1) and +D/2 (side +1) of its axis, each over the main road on its own bridge; a ramp
+    // on one side of the second road joins the line on that side. Cs(side) = where the main road meets that line.
+    const bool dual = g_icDual && g_icType != IC_ROUND;
+    const float D = dual ? g_icDualD : 0;
+    IcV nS{ -s.z, s.x };                                             // left of the second road
+    const float mn = icDot(m, nS);
+    auto sideOf = [&](IcV e) { return dual ? (icDot(e, nS) >= 0 ? 1 : -1) : 0; };
+    auto Cs = [&](int side) { return side == 0 || fabsf(mn) < 1e-3f ? C : icAdd(C, m, side * D / (2 * mn)); };
+    std::vector<float> cutM; std::map<int, std::vector<float>> cutS; std::vector<IcPiece> ramps;
+    auto cutSAt = [&](int side, IcV P) { IcV c = Cs(side); cutS[side].push_back(icDot({ P.x - c.x, P.z - c.z }, s)); };
+    auto cutMAt = [&](IcV P) { cutM.push_back(icDot({ P.x - C.x, P.z - C.z }, m)); };
+    std::vector<int> sides = dual ? std::vector<int>{ -1, 1 } : std::vector<int>{ 0 };
     g_icReach = 0;
     int nRamps = 0;
+    float mainExt = 0;
     if (g_icType == IC_CLOVER || g_icType == IC_PARCLO) {
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
             if (g_icType == IC_PARCLO && j < 0) continue;
             IcV e1{ m.x * i, m.z * i }, e2{ s.x * j, s.z * j };
+            const int sd = sideOf(e1); const IcV Cq = Cs(sd);          // the quadrant's corner on the near line
             float phi = acosf(std::clamp(icDot(e1, e2), -1.0f, 1.0f));     // the quadrant's angle
             float R = r * st, dc = (R + g) / sinf(phi / 2);
-            IcV bis = icNorm(icAdd(e1, e2)), O = icAdd(C, bis, dc);
+            IcV bis = icNorm(icAdd(e1, e2)), O = icAdd(Cq, bis, dc);
             float tM = (R + g) / tanf(phi / 2);                              // foot of the circle's centre on each road
-            IcV nM = icNorm({ O.x - (C.x + e1.x * tM), O.z - (C.z + e1.z * tM) }), nS = icNorm({ O.x - (C.x + e2.x * tM), O.z - (C.z + e2.z * tM) });
-            IcV PM = icAdd(O, nM, -R), PS = icAdd(O, nS, -R);                // the circle's points next to each road
-            // around the far side: from PM moving along +e1 to PS moving along -e2
+            IcV nM = icNorm({ O.x - (Cq.x + e1.x * tM), O.z - (Cq.z + e1.z * tM) }), nSq = icNorm({ O.x - (Cq.x + e2.x * tM), O.z - (Cq.z + e2.z * tM) });
+            IcV PM = icAdd(O, nM, -R), PS = icAdd(O, nSq, -R);
             float al0 = atan2f(PM.z - O.z, PM.x - O.x), al1 = atan2f(PS.z - O.z, PS.x - O.x);
             float ccw = (-sinf(al0)) * e1.x + cosf(al0) * e1.z > 0 ? 1.0f : -1.0f;
             float sweep = ccw > 0 ? al1 - al0 : al0 - al1; while (sweep <= 0) sweep += 2 * kPi;
             std::vector<IcWay> way;
-            float L1 = std::min(std::max(30.0f, 3 * g), tM - 24);   // the loop leaves the main road 24 m from the centre at least (not under the bridge)
-            IcV A = icAdd(C, e1, tM - L1); cutM.push_back(icDot({ A.x - C.x, A.z - C.z }, m));
+            float L1 = std::min(std::max(30.0f, 3 * g), tM - 24);   // the loop leaves the main road 24 m from the corner at least (not under the bridge)
+            IcV A = icAdd(Cq, e1, tM - L1); cutMAt(A);
             way.push_back({ A, e1 });           // (the circle's points next to the roads are left out: after the 50 deg
                                                 // turn off the road there was no room to turn back to them - refused)
             int nSeg = std::max(2, (int)ceilf(sweep / (kPi / 3)));
             // (the last circle point left out: room for the 50 deg straight into the road)
             for (int k = 1; k < nSeg - 1; ++k) { float al = al0 + ccw * sweep * k / nSeg; IcV P = icAdd(O, { cosf(al), sinf(al) }, R); way.push_back({ P, { -sinf(al) * ccw, cosf(al) * ccw } }); }
             float qB = std::max(tM - L1, Bh + 40);                            // joins the second road off its bridge
-            IcV Bn = icAdd(C, e2, qB); cutS.push_back(icDot({ Bn.x - C.x, Bn.z - C.z }, s));
+            IcV Bn = icAdd(Cq, e2, qB); cutSAt(sd, Bn);
             way.push_back({ Bn, { -e2.x, -e2.z } });
             IcRamp(way, 0, hS(qB), ramps); ++nRamps;
-            // the outer ramp outside the loop: from the main road heading in, to the second road heading out
-            // its arc touches both roads at D2 from the centre; its point nearest the centre (D2 (1 - sin) / cos of half
-            // the quadrant angle) stays outside the loop (in game 2026-11-30 a closer one ran through the loops)
+            // the outer ramp outside the loop: its arc touches both roads at D2 from the corner; its point nearest the
+            // corner stays outside the loop (in game 2026-11-30 a closer one ran through the loops)
             float D2 = (dc + R + g) * cosf(phi / 2) / std::max(0.05f, 1 - sinf(phi / 2));
-            g_icReach = std::max(g_icReach, D2);
-            IcV A2 = icAdd(C, e1, D2), B2 = icAdd(C, e2, D2);
-            cutM.push_back(icDot({ A2.x - C.x, A2.z - C.z }, m)); cutS.push_back(icDot({ B2.x - C.x, B2.z - C.z }, s));
-            {   // through the middle of the ideal arc, so the ramp stays a curve after its 50 deg turn off the road
-                float dq = D2 / cosf(phi / 2), rho = D2 * tanf(phi / 2);
-                IcV Qc = icAdd(C, bis, dq);
-                // the arc from its tangent point on the main road to the one on the second, in quarters (one arc piece of
-                // 117 m was refused, in game 2026-11-30)
-                IcV pa = icNorm({ A2.x - Qc.x, A2.z - Qc.z }), pb = icNorm({ B2.x - Qc.x, B2.z - Qc.z });
-                float aA = atan2f(pa.z, pa.x), aB = atan2f(pb.z, pb.x), dA = remainderf(aB - aA, 2 * kPi);
-                std::vector<IcWay> w2{ { A2, { -e1.x, -e1.z } }, { B2, e2 } };
-                (void)aA; (void)dA; (void)rho;
-                IcRamp(w2, 0, hS(D2), ramps); ++nRamps; }
+            g_icReach = std::max(g_icReach, D2 + D);
+            IcV A2 = icAdd(Cq, e1, D2), B2 = icAdd(Cq, e2, D2);
+            cutMAt(A2); cutSAt(sd, B2);
+            IcRamp({ { A2, { -e1.x, -e1.z } }, { B2, e2 } }, 0, hS(D2), ramps); ++nRamps;
         }
-        float ext = g_icReach + 60;
-        if (!g_icExisting) IcLine(C, m, -std::max(ext, Lr + 60), std::max(ext, Lr + 60), cutM, zero, 0, 0, g_icPieces);
-        IcLine(C, s, g_icType == IC_PARCLO ? -(Bh + Lr + 40) : -(std::max(ext, Bh + Lr) + 40), std::max(ext, Bh + Lr) + 40, cutS, hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
+        mainExt = std::max(g_icReach + 60, Lr + 60 + D);
+        for (int sd : sides) {
+            float ext = std::max(g_icReach, Bh + Lr) + 40;
+            IcLine(Cs(sd), s, g_icType == IC_PARCLO ? -(Bh + Lr + 40) : -ext, ext, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
+        }
     } else if (g_icType == IC_DIAMOND) {
-        float Dm = 160 * st, Ds = Bh + Lr + 60 * st;   // the ramp keeps clear of the second road's embankment
+        float Dm = 160 * st + D, Ds = Bh + Lr + 60 * st;   // the ramp keeps clear of the second road's embankment
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
-            IcV A = icAdd(C, m, i * Dm), B = icAdd(C, s, j * Ds);
-            cutM.push_back(i * Dm); cutS.push_back(j * Ds);
+            IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1);
+            IcV A = icAdd(C, m, i * Dm), B = icAdd(Cs(sd), s, j * Ds);
+            cutMAt(A); cutSAt(sd, B);
             // directions along the roads (toward the centre on the main one, outward on the second): the 50 deg turn
             // then sets which side the ramp leaves and meets them (a chord direction crossed the second road)
-            IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps); ++nRamps;     // a straight one met the second road at 33 deg - refused (45 at least)
+            IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps); ++nRamps;
         }
-        if (!g_icExisting) IcLine(C, m, -(Dm + 60), Dm + 60, cutM, zero, 0, 0, g_icPieces);
-        IcLine(C, s, -(Ds + 60), Ds + 60, cutS, hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
+        mainExt = Dm + 60;
+        for (int sd : sides) IcLine(Cs(sd), s, -(Ds + 60), Ds + 60, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
     } else if (g_icType == IC_T) {
-        float Dm = 80 * st, Ds = 80 * st;   // 55 m: the ramps' arcs touched the corner of the T - refused
+        float Dm = 80 * st + D, Ds = 80 * st;   // 55 m: the ramps' arcs touched the corner of the T - refused
         for (int i = -1; i <= 1; i += 2) {
-            IcV A = icAdd(C, m, i * Dm), B = icAdd(C, s, Ds);
-            cutM.push_back(i * Dm); cutS.push_back(Ds);
+            IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1);
+            IcV A = icAdd(C, m, i * Dm), B = icAdd(Cs(sd), s, Ds);
+            cutMAt(A); cutSAt(sd, B);
             IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, s } }, 0, 0, ramps); ++nRamps;
         }
-        cutM.push_back(0);
-        if (!g_icExisting) IcLine(C, m, -(Dm + 60), Dm + 60, cutM, zero, 0, 0, g_icPieces);
-        IcLine(C, s, 0, Ds + 80, cutS, zero, 0, 1, g_icPieces);      // from the main road outward (a T where it starts)
+        for (int sd : sides) { cutMAt(Cs(sd)); }
+        mainExt = Dm + 60;
+        for (int sd : sides) IcLine(Cs(sd), s, 0, Ds + 80, cutS[sd], zero, 0, 1, g_icPieces);      // from the main road outward (a T where it starts)
+    } else if (g_icType == IC_TRUMPET) {
+        // Trumpet: the second road ends at the main one. One line goes over the main road on a bridge and turns back
+        // in a half loop to join it on the far side (the left turn); the other turn is a curved ramp on the near side.
+        // A pair of lines: the flyover line is side +1, the other (side -1) ends near the main road and becomes the ramp.
+        const float Rl = std::max(40.0f, r * st);
+        const int iR = 1, iL = -1;                                        // near ramp toward +m, the loop toward -m
+        const int sdF = dual ? sideOf({ m.x * iL, m.z * iL }) : 0, sdR = dual ? -sdF : 0;
+        const IcV CF = Cs(sdF), CR = Cs(sdR);
+        const float qF = -(Bh + Lr + 20), qR = Bh + Lr + 40;              // the flyover's far end, the near ramp's node
+        IcV F = icAdd(CF, s, qF);
+        // the half loop beyond the main road: from F heading away, round, back toward the main road on the iL side
+        IcV P1 = icAdd(icAdd(F, s, -Rl), m, iL * Rl), P2 = icAdd(F, m, iL * 2 * Rl);
+        IcV AL = icAdd(C, m, icDot({ P2.x - C.x, P2.z - C.z }, m) - iL * 30);
+        cutMAt(AL);
+        IcRamp({ { F, { -s.x, -s.z } }, { P1, { m.x * iL, m.z * iL } }, { P2, s }, { AL, { -m.x * iL, -m.z * iL } } }, 0, 0, ramps, false, false); ++nRamps;
+        // the near ramp: from the second road (its node, or the end of the other line) to the main road on the iR side
+        IcV B = icAdd(CR, s, qR), A = icAdd(C, m, iR * (Rl + 60 + D));
+        cutMAt(A); if (!dual) cutSAt(sdR, B);
+        IcRamp({ { A, { -m.x * iR, -m.z * iR } }, { B, s } }, 0, 0, ramps); ++nRamps;
+        mainExt = std::max(icLen({ AL.x - C.x, AL.z - C.z }), icLen({ A.x - C.x, A.z - C.z })) + 60;
+        const float farQ = qR + 160;
+        IcLine(CF, s, qF, farQ, cutS[sdF], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
+        if (dual) IcLine(CR, s, qR, farQ, cutS[sdR], zero, 0, 1, g_icPieces);
     } else {                                    // roundabout: a 16-sided ring, four arms ending on its corners
         const int N = 16; float R = std::max(32.0f, r * st);
         std::vector<IcV> ring;
@@ -209,12 +241,13 @@ static void IcGenerate() {
         }
         nRamps = 0;
     }
+    if (g_icType != IC_ROUND && !g_icExisting) IcLine(C, m, -mainExt, mainExt, cutM, zero, 0, 0, g_icPieces);
     g_icPieces.insert(g_icPieces.end(), ramps.begin(), ramps.end());
     int nBridge = 0; for (auto& p : g_icPieces) nBridge += p.bridge;
     char b[200]; snprintf(b, sizeof(b), T("%s: %d кусков, съездов %d, мостов %d"), T(kIcName[g_icType]), (int)g_icPieces.size(), nRamps, nBridge);
     g_icNote = b;
-    Log("interchange %d at %.0f %.0f dir %.0f angle %.0f stretch %.2f radius %.0f: %d pieces, %d ramps, %d bridge pieces",
-        g_icType, C.x, C.z, g_icDir, g_icAngle, g_icStretch, g_icRadius, (int)g_icPieces.size(), nRamps, nBridge);
+    Log("interchange %d at %.0f %.0f dir %.0f angle %.0f stretch %.2f radius %.0f dual %.0f: %d pieces, %d ramps, %d bridge pieces",
+        g_icType, C.x, C.z, g_icDir, g_icAngle, g_icStretch, g_icRadius, D, (int)g_icPieces.size(), nRamps, nBridge);
 }
 
 static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<eng::InstantJob>& jobs);
@@ -253,7 +286,7 @@ static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<en
 // The route sets its own interchanges (user, 2026-11-30): where a straight stretch of the main line crosses a built
 // road, the stretch +-E round the crossing is replaced by a diamond (the route on a bridge over the road, four ramps
 // to it). The route must run straight there (checked); the parallel line is not handled.
-static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<eng::InstantJob>& extra) {
+static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* route2, std::vector<eng::InstantJob>& extra) {
     std::vector<std::vector<V3>> L; eng::ListNetLines(0xf7a0, L);
     auto segX = [](V3 a, V3 b, V3 c, V3 d, float& t, float& u) {
         float rx = b.x - a.x, rz = b.z - a.z, sx = d.x - c.x, sz = d.z - c.z, den = rx * sz - rz * sx;
@@ -262,7 +295,11 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<eng::Instan
         return t > 0 && t < 1 && u >= 0 && u <= 1;
     };
     // the window's own settings are kept: the generator works on the globals
-    int sType = g_icType; float sAng = g_icAngle, sSt = g_icStretch, sDir = g_icDir; V3 sC = g_icC; bool sEx = g_icExisting, sPl = g_icPlaced;
+    int sType = g_icType; float sAng = g_icAngle, sSt = g_icStretch, sDir = g_icDir; V3 sC = g_icC; bool sEx = g_icExisting, sPl = g_icPlaced, sDual = g_icDual; float sDD = g_icDualD;
+    // with the parallel line the diamond has a dual second road: the route is its side -1 line, the parallel one (left
+    // of the route at the axis distance) its side +1 line
+    const bool par = route2 && !route2->empty();
+    g_icDual = par; if (par) g_icDualD = g_infParallelDist;
     std::vector<V3> done; int made = 0, skipped = 0;
     for (size_t k = 0; k < route.size(); ++k) {
         const InfPiece pc = route[k]; if (pc.bridge || pc.tunnel || pc.curve) continue;
@@ -304,7 +341,12 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<eng::Instan
                 if (fabsf(th) < kPi / 6) { ++skipped; continue; }
                 if (th < 0) { ra += kPi; th = kPi + th; }
             }
-            g_icC = X; g_icAngle = th * 180 / kPi; g_icDir = ra * 180 / kPi;
+            g_icAngle = th * 180 / kPi; g_icDir = ra * 180 / kPi;
+            {   // the centre on the main road between the two lines (the route is the side -1 line through X)
+                IcV mm{ cosf(ra), sinf(ra) }, nS{ -dr.z, dr.x }; float mn = icDot(mm, nS);
+                g_icC = X;
+                if (par && fabsf(mn) > 1e-3f) { g_icC.x += mm.x * g_icDualD / (2 * mn); g_icC.z += mm.z * g_icDualD / (2 * mn); }
+            }
             IcGenerate();
             float E = 0;
             for (auto& p : g_icPieces) if (p.road == 1) for (V3* e : { &p.a, &p.b }) E = std::max(E, fabsf((e->x - X.x) * dr.x + (e->z - X.z) * dr.z));
@@ -320,13 +362,36 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<eng::Instan
                     r.a = Pp; r.ha = 0; r.curve = false; if (hypotf(r.b.x - r.a.x, r.b.z - r.a.z) >= 12) nr.push_back(r); }
             }
             route.swap(nr);
+            if (par) {   // the parallel line: cut the same way round its own crossing (side +1 line of the diamond)
+                IcV mm{ cosf(ra), sinf(ra) }, nS{ -dr.z, dr.x }; float mn = icDot(mm, nS);
+                V3 C2 = g_icC; if (fabsf(mn) > 1e-3f) { C2.x += mm.x * g_icDualD / (2 * mn); C2.z += mm.z * g_icDualD / (2 * mn); }
+                V3 S2m{ C2.x - dr.x * E, 0, C2.z - dr.z * E }, S2p{ C2.x + dr.x * E, 0, C2.z + dr.z * E }; S2m.y = eng::TerrainHeight(S2m.x, S2m.z); S2p.y = eng::TerrainHeight(S2p.x, S2p.z);
+                std::vector<InfPiece> n2; int cut2 = 0;
+                for (auto r : *route2) {
+                    float a1 = (r.a.x - C2.x) * dr.x + (r.a.z - C2.z) * dr.z, b1 = (r.b.x - C2.x) * dr.x + (r.b.z - C2.z) * dr.z;
+                    float la = fabsf(-(r.a.x - C2.x) * dr.z + (r.a.z - C2.z) * dr.x), lb = fabsf(-(r.b.x - C2.x) * dr.z + (r.b.z - C2.z) * dr.x);
+                    bool near2 = std::min(la, lb) < 60;
+                    bool ain = fabsf(a1) < Eg && la < 60, bin = fabsf(b1) < Eg && lb < 60;
+                    if (ain && bin) { ++cut2; continue; }
+                    if (!ain && !bin) { if (near2 && a1 * b1 < 0 && fabsf(a1) < 2 * Eg && fabsf(b1) < 2 * Eg) { ++cut2; continue; } n2.push_back(r); continue; }
+                    float edge = (ain ? b1 : a1) > 0 ? Eg : -Eg, tt = (edge - a1) / (b1 - a1);
+                    V3 P{ r.a.x + (r.b.x - r.a.x) * tt, 0, r.a.z + (r.b.z - r.a.z) * tt }; P.y = eng::TerrainHeight(P.x, P.z);
+                    InfPiece c = r; c.ha = c.hb = 0; c.curve = c.bridge = c.tunnel = false;
+                    if (ain) { r.a = P; r.ha = 0; r.curve = false; c.a = (edge > 0 ? S2p : S2m); c.b = P; }
+                    else { r.b = P; r.hb = 0; r.curve = false; c.a = P; c.b = (edge > 0 ? S2p : S2m); }
+                    if (ain) { if (hypotf(c.b.x - c.a.x, c.b.z - c.a.z) >= 1) n2.push_back(c); if (hypotf(r.b.x - r.a.x, r.b.z - r.a.z) >= 12) n2.push_back(r); }
+                    else { if (hypotf(r.b.x - r.a.x, r.b.z - r.a.z) >= 12) n2.push_back(r); if (hypotf(c.b.x - c.a.x, c.b.z - c.a.z) >= 1) n2.push_back(c); }
+                }
+                route2->swap(n2);
+                Log("interchange auto: parallel line cut round %.0f %.0f (%d pieces dropped)", C2.x, C2.z, cut2);
+            }
             IcJobs(g_icPieces, g_icC, extra);
             done.push_back(X); ++made;
             Log("interchange auto: diamond at %.0f %.0f, road at %.0f deg, crossing %.0f deg, route cut over +-%.0f m", X.x, X.z, g_icDir, g_icAngle, E);
             k = (size_t)-1;                                                    // the route changed: from its start again
         }
     }
-    g_icType = sType; g_icAngle = sAng; g_icStretch = sSt; g_icDir = sDir; g_icC = sC; g_icExisting = sEx; g_icPlaced = sPl;
+    g_icType = sType; g_icAngle = sAng; g_icStretch = sSt; g_icDir = sDir; g_icC = sC; g_icExisting = sEx; g_icPlaced = sPl; g_icDual = sDual; g_icDualD = sDD;
     if (sPl) IcGenerate(); else g_icPieces.clear();
     if (made || skipped) Log("interchange auto: %d diamonds, %d crossings skipped", made, skipped);
 }
@@ -387,6 +452,9 @@ void IcWindow() {
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("направление главной дороги, °")), &g_icDir, -180, 180, "%.0f");
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("высота моста, м")), &g_icHeight, 10, 14, "%.1f");
     re |= ImGui::Checkbox(T("главная дорога уже построена (не строить её)"), &g_icExisting);
+    re |= ImGui::Checkbox(T("вторая дорога двойная (две параллельные)"), &g_icDual);
+    ImGui::SetItemTooltip("%s", T("Шоссе из двух параллельных дорог: каждая идёт над главной по своему мосту, съезды примыкают к дороге со своей стороны."));
+    if (g_icDual) { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("расстояние между осями, м")), &g_icDualD, 22, 80, "%.0f"); }
     ImGui::TextDisabled("%s", T("Вид дороги и моста — как в прокладке трассы выше."));
     if (ImGui::Button(g_icPick ? T("Отмена") : T("Поставить на карту"), ImVec2(200, 0))) g_icPick = !g_icPick;
     FlowSameLine(BtnW(T("Построить"), false));
@@ -428,8 +496,9 @@ static void IcTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.ictest";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
     V3 c; if (!ViewCentre(c)) return;
-    int type = 0, existing = 0, build = 1; float ang = 90, stc = 1, rad = 40;
-    { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%d %f %f %f %d %d", &type, &ang, &stc, &rad, &existing, &build); fclose(f); } }
+    int type = 0, existing = 0, build = 1; float ang = 90, stc = 1, rad = 40, dual = 0;
+    { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%d %f %f %f %d %d %f", &type, &ang, &stc, &rad, &existing, &build, &dual); fclose(f); } }
+    g_icDual = dual > 0; if (dual > 0) g_icDualD = dual;
     if (!DeleteFileW(fn.c_str())) return;
     g_icType = std::clamp(type, 0, IC_N - 1); g_icAngle = ang; g_icStretch = stc; g_icRadius = rad; g_icDir = 0; g_icOpen = true;
     g_icC = c; g_icPlaced = true; g_icExisting = false;
@@ -448,10 +517,11 @@ static void CamUpTick() {
 // test: DistrictPlanner.autoictest - a straight road along x through the view centre, then a route across it (points
 // 500 m either side along z) built with "interchanges at crossings" on
 static void AutoIcTest() {
-    static int stage = 0; static V3 c{}; static DWORD t0 = 0;
+    static int stage = 0; static V3 c{}; static DWORD t0 = 0; static bool s_par = false;
     std::wstring fn = GameDir() + L"DistrictPlanner.autoictest";
     if (stage == 0) {
         if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy() || !ViewCentre(c)) return;
+        { FILE* f = _wfopen(fn.c_str(), L"r"); int v = 1; if (f) { fscanf(f, "%d", &v); fclose(f); } s_par = v == 2; }
         if (!DeleteFileW(fn.c_str())) return;
         std::vector<eng::InstantJob> jobs;
         for (int k = -3; k < 3; ++k) {
@@ -467,7 +537,7 @@ static void AutoIcTest() {
         g_infPts.clear();
         for (float dz : { -500.0f, 500.0f }) { V3 p{ c.x + 3, 0, c.z + dz }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
         g_infNet = 0; g_infOpen = true; g_infAutoIc = true;
-        bool par = g_infParallel; g_infParallel = false;
+        bool par = g_infParallel; g_infParallel = s_par;
         InfMakeRoute();
         Log("autoictest: route %d pieces, building with interchanges", (int)g_infRoute.size());
         if (!g_infRoute.empty()) InfBuild();

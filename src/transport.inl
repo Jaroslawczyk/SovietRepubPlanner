@@ -942,11 +942,11 @@ static void InfMakeRoute() {
     Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, stations %d, joins %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined, g_infNet, lo, hi);
 }
 static bool g_infAutoIc = false;     // interchanges at the crossings with built roads (interchange.inl)
-static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<eng::InstantJob>& extra);
+static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* route2, std::vector<eng::InstantJob>& extra);
 static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
     std::vector<eng::InstantJob> icJobs;
-    if (g_infAutoIc && g_infNet == 0) IcAutoForRoute(g_infRoute, icJobs);
+    if (g_infAutoIc && g_infNet == 0) IcAutoForRoute(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, icJobs);
     for (auto& st : g_infStationList) {                  // stations first: the track pieces then join their track ends
         eng::InstantJob j; j.kind = 0; j.type = catalog::All()[st.type].id; j.a = st.origin; j.rot = g_buildRotSign * st.ang;
         jobs.push_back(j);
@@ -1102,7 +1102,7 @@ void InfPanel() {
     if (ImGui::Button(T("Развязки…"))) g_icOpenReq = true;   // interchange.inl: its own window
     FlowSameLine(CheckW(T("развязки на пересечениях с дорогами")));
     ImGui::Checkbox(T("развязки на пересечениях с дорогами"), &g_infAutoIc);
-    ImGui::SetItemTooltip("%s", T("Где прямой участок трассы пересекает построенную дорогу, трасса уходит над ней по мосту, к дороге - четыре съезда (ромб). Для параллельного пути пока нет."));
+    ImGui::SetItemTooltip("%s", T("Где прямой участок трассы пересекает построенную дорогу, трасса уходит над ней по мосту, к дороге - четыре съезда (ромб). С параллельным путём — двойной ромб: у каждой линии свой мост и свои съезды."));
     if (ImGui::Checkbox(T("параллельный путь"), &g_infParallel)) { g_infRoute.clear(); SettingsSave(); }
     if (g_infParallel) { FlowSameLine(CheckW(T("встречное направление"))); if (ImGui::Checkbox(T("встречное направление"), &g_infOpposite)) SettingsSave(); }
     if (g_infParallel) ImGui::SetItemTooltip("%s", T("Параллельная линия строится от дальнего конца: для односторонних дорог и путей движение по ней идёт навстречу основной."));

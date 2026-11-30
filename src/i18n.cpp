@@ -672,7 +672,11 @@ static const char* const kPairs[][2] = {
     { "Цвет: оранжевый — дорога, тёмно-оранжевый — насыпь, синий — мост, жёлтый — съезды.", "Colour: orange - road, dark orange - embankment, blue - bridge, yellow - ramps." },
     { "Развязки…", "Interchanges…" },
     { "развязки на пересечениях с дорогами", "interchanges where it crosses roads" },
-    { "Где прямой участок трассы пересекает построенную дорогу, трасса уходит над ней по мосту, к дороге - четыре съезда (ромб). Для параллельного пути пока нет.", "Where the route crosses a built road, it goes over it on a bridge with four ramps to it (a diamond). Not yet for the parallel lane." },
+    { "Где прямой участок трассы пересекает построенную дорогу, трасса уходит над ней по мосту, к дороге - четыре съезда (ромб). С параллельным путём — двойной ромб: у каждой линии свой мост и свои съезды.", "Where the route crosses a built road, it goes over it on a bridge with four ramps to it (a diamond). With the parallel lane - a dual diamond: each line has its own bridge and ramps." },
+    { "труба", "trumpet" },
+    { "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом.", "The second road meets the main one without level crossings: the left turn goes over the main road on a bridge and back in a half loop, the right turn by a smooth ramp." },
+    { "вторая дорога двойная (две параллельные)", "the second road is dual (two parallel roads)" },
+    { "Шоссе из двух параллельных дорог: каждая идёт над главной по своему мосту, съезды примыкают к дороге со своей стороны.", "A highway of two parallel roads: each goes over the main road on its own bridge, ramps join the road on their side." },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
