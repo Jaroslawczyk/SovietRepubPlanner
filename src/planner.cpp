@@ -1591,6 +1591,14 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 for (int e = 0; e < add; ++e) svcAll.push_back(proto);
                 x.q[k] = 2; nAll += add;
             }
+            // kindergartens / schools: more than counted at first - all of them sized to the same places (8 big
+            // schools meant for 5 did not fit the blocks: in-game 185-382 houses past the school norm); shops keep
+            // their big ones and get small groceries for the far blocks
+            if (k != 0 && nAll > n) {
+                float places = 0; for (auto& x : svcAll) if (all[x.type].category == kc[k] && !(x.type == proto.type)) places += (float)all[x.type].workers * all[x.type].serve;
+                if (int t = PickNormType(in, kc[k], places / nAll); t >= 0)
+                    for (auto& x : svcAll) if (all[x.type].category == kc[k]) x = MakeItem(t);
+            }
             dealt[k] = true;
             {   std::string at; char buf[48];
                 for (auto& x : blks) for (int c = 0; c < x.q[k]; ++c) { snprintf(buf, sizeof buf, " %.0f,%.0f", (x.u0 + x.u1) / 2, (x.v0 + x.v1) / 2); at += buf; }
@@ -3211,6 +3219,7 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
     // one whole plan's time: the norm rounds below each make a whole plan again; on a big district they run when a
     // plan is quick (micro-districts of 118 ha: ~8 s), not on a slow one (a 49 ha village: ~4 min)
     const double planSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    Log("plan: first whole plan %.1f s (%.1f s since the start)", planSec, std::chrono::duration<double>(std::chrono::steady_clock::now() - g_planStart).count());
     // mirrored houses the plan found no footpath to are put back unmirrored (in-game village: 11 entrances unjoined
     // plain, 14-15 with mirrored houses; the entrance positions matched the game's)
     for (int round = 0; round < 2 && in.houseMirror && !r.mirrorNoPath.empty(); ++round) {
@@ -3240,7 +3249,7 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
         auto inTime = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_planStart).count() + planSec < 55; };   // from the start of the whole MakePlan   // the next round must also end in time
         for (int pass = 0; pass < 2; ++pass)
         for (int k = 0; k < 3; ++k)
-            for (int round = 0; round < kMax[k] * std::max(1, (int)(area / 500000)) && r.normFar[k] > 0 && (area < 600000 || (planSec < 12 && area < 4000000)) && inTime(); ++round) {
+            for (int round = 0; round < kMax[k] * std::max(1, (int)(area / 500000)) && r.normFar[k] > 0 && (area < 600000 || (planSec < 25 && area < 4000000)) && inTime(); ++round) {
                 // the house past the norm with most others past it around: a small one of that kind in a street-row
                 // house slot near it (the rest of the plan stays where it was); else one more in the pool
                 const float R = NormRadius(kNorm3[k]);
@@ -3274,16 +3283,17 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
                 PlanResult t;
                 bool tried = false;
                 for (auto& c : cand) {
-                    if (tried) break;
+                    if (tried || !inTime()) break;      // each try is a whole plan: the time is checked before each
                     const V2 at = c.second; const int bestN = c.first;
                     small = PickNormType(in, kNorm3[k], needAt(at));
                     if (small < 0) break;
                     in.forceSvc.push_back({ at, small });
                     t = MakePlanOnce(in); tried = true;
-                    Log("%s: %d houses past the norm (max %.0f m) -> %s in a house slot near %.0f %.0f (%d past there): %d past, max %.0f m; all kinds %d -> %d, uncovered %d -> %d, places %d -> %d",
+                    Log("[%.0f s] %s: %d houses past the norm (max %.0f m) -> %s in a house slot near %.0f %.0f (%d past there): %d past, max %.0f m; all kinds %d -> %d, uncovered %d -> %d, places %d -> %d", std::chrono::duration<double>(std::chrono::steady_clock::now() - g_planStart).count(),
                         kWhat[k], r.normFar[k], r.normWalk[k], catalog::All()[small].id.c_str(), at.u, at.v, bestN, t.normFar[k], t.normWalk[k], farSum(r), farSum(t), unc(r), unc(t), r.capacity, t.capacity);
                     if (!(better(t, r, k))) { in.forceSvc.pop_back(); tried = false; if (t.normFar[k] == r.normFar[k] && farSum(t) == farSum(r)) dead[k].push_back(at); }
                 }
+                if (!tried && !inTime()) break;
                 if (!tried) {
                 add = std::clamp(r.normFar[k] / 40, 1, k == 0 ? 6 : 2);
                 {   float res = 0;
@@ -3292,7 +3302,7 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
                 }
                 in.extraNorm[k] += add;
                 t = MakePlanOnce(in);
-                Log("%s: %d houses past the norm (max %.0f m) -> %d more: %d past, max %.0f m", kWhat[k], r.normFar[k], r.normWalk[k], in.extraNorm[k], t.normFar[k], t.normWalk[k]);
+                Log("[%.0f s] %s: %d houses past the norm (max %.0f m) -> %d more: %d past, max %.0f m", std::chrono::duration<double>(std::chrono::steady_clock::now() - g_planStart).count(), kWhat[k], r.normFar[k], r.normWalk[k], in.extraNorm[k], t.normFar[k], t.normWalk[k]);
                 if (better(t, r, k)) r = t; else { in.extraNorm[k] -= add; break; }
                 } else r = t;
             }
@@ -3380,10 +3390,12 @@ static PlanResult MakePlanSized(const PlanInput& inRaw) {
         // stops along the main street a walk apart (~1.6 radius), where the player has none
         if (in.stopType >= 0 && !in.autoStops && in.roadType != 0) {
             const float gapU = (in.layout == 1 ? 1.0f : 1.6f) * in.walkRadius;   // microdistricts: stops on every street, columns closer
-            // columns a step apart counted from the player's first stop (else from the middle)
-            const float s0 = in.stopsU.empty() ? cu : in.stopsU[0];
-            for (float u = s0 - gapU * floorf((s0 - (cu - hu) - 40) / gapU); u < cu + hu - 40; u += gapU) {
-                bool have = false; for (float s : in.stopsU) if (fabsf(s - u) < gapU * 0.6f) have = true;
+            // columns spread evenly over the whole width (from the player's first stop the ends were left 370 m
+            // from any stop); a column near a stop of the player's is left to that stop
+            const float w = 2 * hu - 40; const int nc = std::max(1, (int)ceilf(w / gapU));
+            for (int c = 0; c < nc; ++c) {
+                float u = cu - hu + 20 + w * (c + 0.5f) / nc;
+                bool have = false; for (float s : inRaw.stopsU) if (fabsf(s - u) < 60) have = true;   // only where it would stand on it
                 if (!have) in.stopsU.push_back(u);
             }
             std::sort(in.stopsU.begin(), in.stopsU.end());
