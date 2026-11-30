@@ -617,6 +617,7 @@ static const char* const kPairs[][2] = {
     { "Когда всё достроено, при загрузке %d %%: %.0f работников, людей с учётом смен (×%.1f): %.0f", "When everything is built, at %d %% load: %.0f workers, people with shifts (×%.1f): %.0f" },
     { "Мест в жилье: %d, рабочих мест: %d (как выше, «когда всё достроено»)", "Housing places: %d, jobs: %d (as above, \"when everything is built\")" },
     { "ширина дорог с тротуарами, м", "width of roads with pavements, m" },
+    { "Троллейбус", "Trolleybus" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

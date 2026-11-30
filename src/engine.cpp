@@ -2479,6 +2479,29 @@ void ZoneScan(std::vector<ZoneBld>& out) {
         out.push_back(z);
     }
 }
+bool VehiclePrices(std::map<std::string, std::pair<int, int>>& out) {
+    out.clear();
+    if (!gx::Supported()) return false;
+    BYTE* v[2] = {}; if (!ReadMem(gx::Game() + 0x128f8, v, 16) || !v[0] || v[1] <= v[0] || (v[1] - v[0]) % 0xa0c8 || (v[1] - v[0]) / 0xa0c8 > 5000) return false;
+    for (BYTE* r = v[0]; r < v[1]; r += 0xa0c8) {
+        char nm[129] = {}; int usd = 0, rub = 0;
+        if (!ReadMem(r + 0x200, nm, 128) || !nm[0] || !ReadMem(r + 0x860c, &usd, 4) || !ReadMem(r + 0x8610, &rub, 4)) continue;
+        std::string k = nm; for (auto& c : k) c = (char)tolower((unsigned char)c);
+        // the game's price (exe 0x418830): the vehicle's resource list (+0x8618, records {resource*, amount float}) at
+        // the resources' purchase prices (+0x5c roubles, +0x58 dollars; x0.45 when resource+0x44 == -1), x1.27 for
+        // roubles when it is sold for dollars too, x0.65 for dollars when sold for roubles too
+        BYTE* rv[2] = {}; double pr = 0, pu = 0;
+        if (ReadMem(r + 0x8618, rv, 16) && rv[0] && rv[1] > rv[0] && (rv[1] - rv[0]) / 16 < 64)
+            for (BYTE* e = rv[0]; e < rv[1]; e += 16) {
+                BYTE* res = nullptr; float amt = 0, p5c = 0, p58 = 0; int f44 = 0;
+                if (!ReadMem(e, &res, 8) || !res || !ReadMem(e + 8, &amt, 4) || !ReadMem(res + 0x5c, &p5c, 4) || !ReadMem(res + 0x58, &p58, 4) || !ReadMem(res + 0x44, &f44, 4)) continue;
+                pr += (double)amt * p5c * (f44 == -1 ? 0.45 : 1.0); pu += (double)amt * p58;
+            }
+        if (usd > 0) pr *= 1.27; if (rub > 0) pu *= 0.65;
+        out[k] = { rub > 0 ? (int)lround(pr) : 0, usd > 0 ? (int)lround(pu) : 0 };
+    }
+    return !out.empty();
+}
 bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& out) {
     out.clear();
     if (!gx::Supported()) return false;
