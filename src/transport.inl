@@ -282,6 +282,7 @@ void TrPanel() {
 // The cell path is then straightened into pieces of 10..60 m that stay on the found corridor, and given a height
 // profile: where the ground is steeper than the mode allows, the low points are raised (embankment, a bridge when
 // high - the game decides from the road's height over the ground). Cuts and tunnels are not done.
+static bool g_icOpenReq = false, g_icCloseReq = false;   // the interchanges window asked for (opened in interchange.inl)
 static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static std::string g_infNote;
 static int g_infMode = 0; static unsigned g_infSeed = 1;
 // Road and bridge kinds as the game's own tools call the road manager (recorded 2026-11-28 by selecting each tool and
@@ -940,8 +941,12 @@ static void InfMakeRoute() {
     Log("infrastructure: lowest point %.0f %.0f", low.x, low.z);
     Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, stations %d, joins %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined, g_infNet, lo, hi);
 }
+static bool g_infAutoIc = false;     // interchanges at the crossings with built roads (interchange.inl)
+static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<eng::InstantJob>& extra);
 static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
+    std::vector<eng::InstantJob> icJobs;
+    if (g_infAutoIc && g_infNet == 0) IcAutoForRoute(g_infRoute, icJobs);
     for (auto& st : g_infStationList) {                  // stations first: the track pieces then join their track ends
         eng::InstantJob j; j.kind = 0; j.type = catalog::All()[st.type].id; j.a = st.origin; j.rot = g_buildRotSign * st.ang;
         jobs.push_back(j);
@@ -1006,6 +1011,7 @@ static void InfBuild() {
         j.curve = rail ? q > 0 : p.curve;
         jobs.push_back(j);
     }
+    jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
     eng::QueueInstant(jobs);
     char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
     Log("infrastructure: %d road pieces queued", (int)jobs.size());
@@ -1093,6 +1099,10 @@ void InfPanel() {
     }
     if (ImGui::Checkbox(T("примыкать к своей сети у концов"), &g_infJoin)) g_infRoute.clear();
     if (g_infNet == 0 && ImGui::Checkbox(T("сглаживать углы пути"), &g_infSmooth)) { g_infRoute.clear(); SettingsSave(); }
+    if (ImGui::Button(T("Развязки…"))) g_icOpenReq = true;   // interchange.inl: its own window
+    FlowSameLine(CheckW(T("развязки на пересечениях с дорогами")));
+    ImGui::Checkbox(T("развязки на пересечениях с дорогами"), &g_infAutoIc);
+    ImGui::SetItemTooltip("%s", T("Где прямой участок трассы пересекает построенную дорогу, трасса уходит над ней по мосту, к дороге - четыре съезда (ромб). Для параллельного пути пока нет."));
     if (ImGui::Checkbox(T("параллельный путь"), &g_infParallel)) { g_infRoute.clear(); SettingsSave(); }
     if (g_infParallel) { FlowSameLine(CheckW(T("встречное направление"))); if (ImGui::Checkbox(T("встречное направление"), &g_infOpposite)) SettingsSave(); }
     if (g_infParallel) ImGui::SetItemTooltip("%s", T("Параллельная линия строится от дальнего конца: для односторонних дорог и путей движение по ней идёт навстречу основной."));
@@ -1227,6 +1237,6 @@ static void UiTestTick() {
     std::string c = w;
     if (c == "tr") { g_trOpen = true; g_trPts.clear(); if (got >= 2) g_trKm = a; if (got >= 3) g_trPerDay = b; }
     else if (c == "inf") g_infOpen = true; else if (c == "set") g_setOpen = true; else if (c == "park") g_parkOpen = true;
-    else if (c == "off") g_trOpen = g_infOpen = g_setOpen = false;
+    else if (c == "off") { g_trOpen = g_infOpen = g_setOpen = false; g_icCloseReq = true; }
     Log("uitest: %s", w);
 }
