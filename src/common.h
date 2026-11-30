@@ -8,6 +8,7 @@
 #include <cmath>
 #include <functional>
 #include <atomic>
+#include <map>
 #include "diag.h"
 
 struct V3 { float x, y, z; };
@@ -85,6 +86,9 @@ namespace eng {
     void ZoneScan(std::vector<ZoneBld>& out);
     // purchase / sale prices of every resource (resource object +0x58 +0x5c +0x60 +0x64), build 26898154 only
     bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& out);
+    // the game's own vehicle prices (VehicleTypes, script 112000): array at G+0x128f8 of 0xa0c8-byte records, name
+    // +0x200, price USD +0x860c, RUB +0x8610 (build 26898154; the files all say COST_RUB 4300)
+    bool VehiclePrices(std::map<std::string, std::pair<int, int>>& rubUsd);
     // lines already built in the game: mgrOffset 0xf7a0 roads, 0xf968 footpaths; each piece as its curve points
     void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out);
     // the same with both node positions as the ends (the curve points stop short of the nodes: the zone map showed

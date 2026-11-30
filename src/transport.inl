@@ -14,9 +14,10 @@ static std::vector<V3> g_trPts;
 static int g_trPerDay = 2000, g_trYear = 1980, g_trPeakPct = 15; static float g_trKm = 0; static bool g_trOnlyNow = true;
 // filters (user, 2026-11-28): bought for roubles / dollars, country of the maker
 static int g_trCur = 0; static std::string g_trCountry;
+static int g_trKinds = 0x7f;       // which kinds are shown (user, 2026-11-30: "a filter by the kind of transport")
 static const char* TrKindName(int k) {
-    static const char* ru[] = { "Автобус", "Трамвай", "Метро", "Поезд", "Вертолёт", "Самолёт" };
-    return T(ru[std::clamp(k, 0, 5)]);
+    static const char* ru[] = { "Автобус", "Трамвай", "Метро", "Поезд", "Вертолёт", "Самолёт", "Троллейбус" };
+    return T(ru[std::clamp(k, 0, 6)]);
 }
 
 static void TrLoad() {
@@ -25,7 +26,7 @@ static void TrLoad() {
     std::vector<std::wstring> dirs = { L"vehicles", L"trains", L"helicopters", L"airplanes" };
     for (int d = 2; d <= 5; ++d) dirs.push_back(L"dlc" + std::to_wstring(d) + L"\\vehicles");
     std::map<std::string, int> wagonCap;              // trainset wagons of trams / metro
-    struct Raw { TrVeh v; std::string type, set; bool tram = false, metro = false, loco = false, pass = false; };
+    struct Raw { TrVeh v; std::string type, set; bool tram = false, metro = false, loco = false, pass = false, trolley = false; };
     std::vector<Raw> raws;
     for (auto& dname : dirs) {
         std::wstring base = media + dname + L"\\";
@@ -43,6 +44,7 @@ static void TrLoad() {
                 const char* rest = line + strcspn(line, " \t") ; while (*rest == ' ' || *rest == '\t') ++rest;
                 std::string k = key;
                 if (k == "TYPE") r.type = rest;
+                else if (k == "SOUND_PARAMS" && strstr(rest, "trolleybus")) r.trolley = true;   // trolleybuses: only their sound (and the folder bust_) tells
                 else if (k == "NAME") nameId = atoi(rest);
                 else if (k == "NAME_STR") { nameStr = rest; while (!nameStr.empty() && (nameStr.back() == '\n' || nameStr.back() == '\r')) nameStr.pop_back(); }
                 else if (k == "MOVEMENT_SPEED") r.v.speed = (float)atof(rest);
@@ -67,7 +69,7 @@ static void TrLoad() {
     for (auto& r : raws) if (r.type.find("RAIL_VAGON") != std::string::npos && r.pass) wagonCap[r.v.id] = r.v.cap;
     for (auto& r : raws) {
         TrVeh v = r.v;
-        if (r.type.find("VEHICLETYPE_ROAD") != std::string::npos) { if (!r.pass || v.cap < 10) continue; v.kind = 0; }   // buses (not cars)
+        if (r.type.find("VEHICLETYPE_ROAD") != std::string::npos) { if (!r.pass || v.cap < 10) continue; v.kind = (r.trolley || v.id.rfind("bust_", 0) == 0) ? 6 : 0; }   // buses (not cars), trolleybuses apart
         else if (r.type.find("HELICOPTER") != std::string::npos) { if (!r.pass) continue; v.kind = 4; }
         else if (r.type.find("AIRPLANE") != std::string::npos) { if (!r.pass) continue; v.kind = 5; }
         else if (r.type.find("RAIL_LOCOMOTIVE") != std::string::npos) {
@@ -87,7 +89,18 @@ static void TrLoad() {
         else continue;
         g_trVeh.push_back(v);
     }
-    Log("transport: %d passenger vehicles, %d locomotives read from the game files", (int)g_trVeh.size(), (int)g_trLocos.size());
+    // prices as the game sells them (user, 2026-11-30: "the prices are wrong" - every file says COST_RUB 4300)
+    std::map<std::string, std::pair<int, int>> pr;
+    int priced = 0;
+    if (eng::VehiclePrices(pr)) {
+        auto fix = [&](TrVeh& v) { std::string k = v.id; for (auto& c : k) c = (char)tolower((unsigned char)c);
+            auto it = pr.find(k); if (it == pr.end()) return;
+            if (it->second.first > 0) { v.cost = (float)it->second.first; v.cur = 1; } else if (it->second.second > 0) { v.cost = (float)it->second.second; v.cur = 2; }
+            ++priced; };
+        for (auto& v : g_trVeh) fix(v); for (auto& v : g_trLocos) fix(v);
+    }
+    Log("transport: %d passenger vehicles, %d locomotives read from the game files, %d priced from the game (%d types)", (int)g_trVeh.size(), (int)g_trLocos.size(), priced, (int)pr.size());
+    for (auto& v : g_trVeh) if (v.id == "bus_lz677" || v.id == "bus_zil_158" || v.id == "bus_krs_sl11") Log("transport: price %s %.0f %s", v.id.c_str(), v.cost, v.cur == 1 ? "RUB" : "USD");
 }
 
 // A loaded DDS (DXT1/3/5) or PNG picture of a vehicle, the first time it is drawn.
@@ -104,6 +117,7 @@ static float TrKm() {
 static float TrSuit(int kind, float L, float P) {
     switch (kind) {
     case 0: return (L <= 25 ? 1.0f : 25 / L) * (P <= 1500 ? 1.0f : 1500 / P);
+    case 6: return (L <= 20 ? 1.0f : 20 / L) * (P <= 1800 ? 1.0f : 1800 / P);      // trolleybus: town routes under its wires
     case 1: return (L <= 15 ? 1.0f : 15 / L) * (P >= 600 ? 1.0f : P / 600) * (P <= 7000 ? 1.0f : 7000 / P);
     case 2: return (L <= 30 ? 1.0f : 30 / L) * (P >= 4000 ? 1.0f : P / 4000);
     case 3: return (L >= 8 ? 1.0f : L / 8) * (P >= 300 ? 1.0f : P / 300);
@@ -131,6 +145,7 @@ static std::vector<TrResult> TrCompute() {
         if (g_trOnlyNow && (g_trYear < v.y1 || g_trYear > v.y2)) continue;
         if (g_trCur && v.cur != g_trCur) continue;
         if (!g_trCountry.empty() && v.country != g_trCountry) continue;
+        if (!(g_trKinds >> v.kind & 1)) continue;
         float speed = v.speed, eff = v.kind <= 1 ? 0.55f : v.kind == 2 ? 0.7f : v.kind == 3 ? 0.75f : 0.85f;
         int wagons = 1, cap = v.cap;
         if (v.kind == 3) { if (bestLoco <= 0) continue; speed = std::min(speed > 0 ? speed : bestLoco, bestLoco); }
@@ -210,6 +225,13 @@ void TrPanel() {
             if (ImGui::Selectable(T("все страны"), g_trCountry.empty())) g_trCountry.clear();
             for (auto& c : countries) if (ImGui::Selectable(c.c_str(), c == g_trCountry)) g_trCountry = c;
             ImGui::EndCombo();
+        }
+    }
+    {   static const int order[7] = { 0, 6, 1, 2, 3, 4, 5 };   // bus, trolleybus, tram, metro, train, helicopter, plane
+        for (int q = 0; q < 7; ++q) {
+            int k = order[q]; if (q) FlowSameLine(CheckW(TrKindName(k)));
+            bool on = g_trKinds >> k & 1;
+            if (ImGui::Checkbox(TrKindName(k), &on)) g_trKinds = on ? g_trKinds | (1 << k) : g_trKinds & ~(1 << k);
         }
     }
     {   const char* sorts[5] = { T("по пригодности"), T("по цене всего маршрута"), T("по скорости"), T("по вместимости"), T("по эффективности") };
