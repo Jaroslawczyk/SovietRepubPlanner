@@ -1196,7 +1196,7 @@ static void UiTestTick() {
     if (got < 1) return;
     std::string c = w;
     if (c == "tr") { g_trOpen = true; g_trPts.clear(); if (got >= 2) g_trKm = a; if (got >= 3) g_trPerDay = b; }
-    else if (c == "inf") g_infOpen = true; else if (c == "set") g_setOpen = true;
+    else if (c == "inf") g_infOpen = true; else if (c == "set") g_setOpen = true; else if (c == "park") g_parkOpen = true;
     else if (c == "off") g_trOpen = g_infOpen = g_setOpen = false;
     Log("uitest: %s", w);
 }

@@ -186,6 +186,8 @@ void ReadyDistrictsUi() {
     for (int i = 0; i < (int)(sizeof(kHousePresets) / sizeof(kHousePresets[0])); ++i) {
         ImGui::PushID(i);
         ImGui::SeparatorText(T(kHousePresets[i].name));
+        {   std::string first = kHousePresets[i].houses; first = first.substr(0, first.find(','));   // the game's picture of its first house
+            if (void* ic = Icon(first)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(40, 40)); FlowSameLine(); } }
         ImGui::TextWrapped("%s", T(kHousePresets[i].tip));
         bool act = g_stamp.on && g_stamp.kind == 1 && g_stamp.idx == i;
         if (ImGui::Button(act ? T("Отмена") : T("Поставить на карту"), ImVec2(200, 0))) { if (act) g_stamp.on = false; else StartStamp(1, i); }
@@ -200,6 +202,8 @@ void ReadyParksUi() {
         ImGui::PushID(i);
         const ParkPreset& p = kParkPresets[i];
         ImGui::SeparatorText(T(p.name));
+        {   static const char* kSetIcon[] = { "fountain2", "tree_beech", "fountain3", "monument_statue_big", "tree_poplar", "monument_star", "playground_football", "co_ferris_wheel", "tree_pine" };
+            if (void* ic = Icon(kSetIcon[p.style % 9])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(40, 40)); FlowSameLine(); } }
         ImGui::TextWrapped("%s%s%s", T(kParkStyles[p.style].tip), p.ring ? " · " : "", p.ring ? T(ringName[p.ring]) : "");
         bool act = g_stamp.on && g_stamp.kind == 2 && g_stamp.idx == i;
         if (ImGui::Button(act ? T("Отмена") : T("Поставить на карту"), ImVec2(200, 0))) { if (act) g_stamp.on = false; else StartStamp(2, i); }
@@ -212,6 +216,7 @@ void ReadyIndustryUi() {
     for (int i = 0; i < (int)(sizeof(kIndPresets) / sizeof(kIndPresets[0])); ++i) {
         ImGui::PushID(i);
         ImGui::SeparatorText(T(kIndPresets[i].name));
+        if (void* ic = ResIcon(kIndPresets[i].product)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(40, 40)); FlowSameLine(); }   // the product's picture
         ImGui::TextWrapped("%s", T(kIndPresets[i].tip));
         bool act = g_stamp.on && g_stamp.kind == 3 && g_stamp.idx == i;
         if (ImGui::Button(act ? T("Отмена") : T("Поставить на карту"), ImVec2(200, 0))) { if (act) g_stamp.on = false; else StartStamp(3, i); }
