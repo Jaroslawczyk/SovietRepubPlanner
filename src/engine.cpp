@@ -1189,6 +1189,30 @@ void DumpToolRecords(const std::vector<std::string>& want) {
         }
     }
 }
+// the game's tree tools (build menu "Trees": tree_beech, tree_pine, tree_bush, ...) and the forest types each one plants
+// (tool record +0x98..+0xa0); debug flag DistrictPlanner.treetools logs the raw list
+bool TreeTools(std::vector<std::pair<std::string, std::vector<std::string>>>& out, bool log) {
+    out.clear();
+    if (!gx::Supported()) return false;
+    BYTE* G = gx::Game(); BYTE* b = nullptr; BYTE* e = nullptr;
+    if (!ReadMem(G + gx::F(0xd280), &b, 8) || !ReadMem(G + gx::F(0xd288), &e, 8) || !b || e <= b || (e - b) / 0x2d0 > 20000) return false;
+    std::vector<std::string> types = TreeTypes();
+    for (; b < e; b += 0x2d0) {
+        char nm[64] = {}; if (!ReadMem(b, nm, 63)) continue;
+        std::string n = nm;
+        bool tree = n.rfind("tree_", 0) == 0 || n.find("kriak") != std::string::npos || n.rfind("afg", 0) == 0 || n.rfind("fjord_", 0) == 0 || n.rfind("jungle_", 0) == 0;
+        if (!tree) continue;
+        BYTE* v[2] = {}; if (!ReadMem(b + 0x98, v, 16) || !v[0] || v[1] <= v[0] || v[1] - v[0] > 0x1000) continue;
+        std::vector<std::string> kinds;
+        size_t len = v[1] - v[0];
+        if (log) { unsigned w[16] = {}; ReadMem(v[0], w, std::min<size_t>(len, 64)); Log("TREETOOL %s: %zu bytes: %08x %08x %08x %08x %08x %08x %08x %08x", nm, len, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]); }
+        // elements: 0x40-byte records, the forest type name as a C string at the start (in game 2026-11-30)
+        for (size_t o = 0; o + 0x40 <= len; o += 0x40) { char t[49] = {}; if (ReadMem(v[0] + o, t, 48) && t[0]) kinds.push_back(t); }
+        if (log) { std::string k; for (auto& x : kinds) k += " " + x; Log("TREETOOL %s ->%s", nm, k.c_str()); }
+        out.push_back({ n, kinds });
+    }
+    return !out.empty();
+}
 bool ReplacedTypes(std::vector<std::string>& out) {
     out.clear();
     if (!gx::Supported()) return false;
@@ -1604,6 +1628,7 @@ static void GameThreadTick() {
     if (!gx::Supported()) return;
     GuiDiffTick();
     BldDumpTick(); PieceDumpTick();
+    if (DeleteFileW((GameDir() + L"DistrictPlanner.treetools").c_str())) { std::vector<std::pair<std::string, std::vector<std::string>>> t; TreeTools(t, true); }
     StageDumpTick();
     ResDumpTick();
     if (g_dumpTools.exchange(false)) gx::DumpTools();

@@ -99,6 +99,7 @@ namespace eng {
     // building types the game replaced by newer ones: their tool record (G+0xd280, 0x2d0 bytes) has a pointer at +0x60
     // (to the newer type's object, which that type keeps at +0x58); such types are not in the build menu
     bool ReplacedTypes(std::vector<std::string>& out);
+    bool TreeTools(std::vector<std::pair<std::string, std::vector<std::string>>>& out, bool log = false);
     bool GameGuiHiddenNow();         // reads the game's own flag (G+0xffc)
     extern bool g_gameGuiHidden;     // the game's own interface is hidden (TOGGLE_GUI): the mod draws nothing
     void StopAutoBuild();

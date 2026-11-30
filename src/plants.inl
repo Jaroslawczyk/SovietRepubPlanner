@@ -175,31 +175,69 @@ static int ParkPlantText(Park& p, std::vector<std::pair<V2, int>>& out) {
     return planted;
 }
 
+// The plant picker grouped like the game's build menu (user, 2026-11-30): each tree tool of the game (tree_beech,
+// tree_pine, tree_bush, ... with its own icon) and the forest types it plants (tool record +0x98, eng::TreeTools);
+// types no tool names go under "other".
+static bool PlantPicker(const char* label, std::vector<std::string>& sel, const char* autoText) {
+    bool re = false;
+    static std::vector<std::pair<std::string, std::vector<std::string>>> groups; static std::vector<std::string> types; static DWORD lastT = 0;
+    if ((types.empty() || groups.empty()) && GetTickCount() - lastT > 2000) {
+        lastT = GetTickCount(); types = eng::TreeTypes(); eng::TreeTools(groups);
+        std::vector<std::string> rest;
+        for (auto& t : types) { bool in = false; for (auto& g : groups) for (auto& k : g.second) if (k == t) in = true; if (!in && !t.empty()) rest.push_back(t); }
+        if (!rest.empty() && !groups.empty()) groups.push_back({ "", rest });
+    }
+    std::string prev = sel.empty() ? std::string(autoText) : std::to_string(sel.size()) + T(" вид(ов)");
+    ImGui::SetNextItemWidth(FitW(240));
+    if (ImGui::BeginCombo(label, prev.c_str(), ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::Selectable(autoText, sel.empty(), ImGuiSelectableFlags_NoAutoClosePopups)) { sel.clear(); re = true; }
+        const char* kinds[3] = { T("лиственное"), T("хвойное"), T("куст") };
+        auto item = [&](const std::string& t, void* ic) {
+            bool on = std::find(sel.begin(), sel.end(), t) != sel.end();
+            ImGui::PushID(t.c_str());
+            if (ic) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(22, 22)); ImGui::SameLine(); }
+            std::string lab = t + "  (" + kinds[PlantKind(t)] + ")";
+            if (ImGui::Selectable(lab.c_str(), on, ImGuiSelectableFlags_NoAutoClosePopups, ImVec2(0, 22))) {
+                if (on) sel.erase(std::find(sel.begin(), sel.end(), t)); else sel.push_back(t);
+                re = true;
+            }
+            ImGui::PopID();
+        };
+        if (groups.empty()) for (auto& t : types) item(t, nullptr);
+        for (auto& g : groups) {
+            void* ic = g.first.empty() ? nullptr : Icon(g.first.c_str());
+            ImGui::PushID(g.first.c_str());
+            if (ic) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(28, 28)); ImGui::SameLine(); }
+            // the whole group with one click
+            bool all = !g.second.empty(); for (auto& k : g.second) if (std::find(sel.begin(), sel.end(), k) == sel.end()) all = false;
+            static const std::pair<const char*, const char*> kGroupName[] = {
+                { "tree_poplar", "Тополь" }, { "tree_beech", "Лиственные" }, { "tree_pine", "Хвойные" }, { "tree_bush", "Кусты" },
+                { "tree_acacia", "Акация" }, { "afgan_bush", "Южный куст" }, { "afghan_tree", "Южное дерево" }, { "afghan_small_tree", "Южное деревце" },
+                { "tallkriak1", "Высокий куст 1" }, { "tallkriak2", "Высокий куст 2" }, { "leafkriak_green", "Лиственный куст" },
+                { "fjord_oldpine", "Северная старая сосна" }, { "fjord_pine", "Северная сосна" }, { "fjord_bush", "Северный куст" }, { "fjord_small_bush", "Северный кустик" },
+                { "jungle_bananabush", "Банановый куст" }, { "jungle_bananapalm", "Банановая пальма" }, { "jungle_cocoapalm", "Кокосовая пальма" },
+                { "jungle_jungletree", "Тропическое дерево" }, { "jungle_broadbush", "Тропический куст" } };
+            std::string head = g.first.empty() ? std::string(T("другие")) : g.first;
+            for (auto& gn : kGroupName) if (g.first == gn.first) head = T(gn.second);
+            if (ImGui::Selectable(head.c_str(), all, ImGuiSelectableFlags_NoAutoClosePopups, ImVec2(0, 28))) {
+                for (auto& k : g.second) { auto it = std::find(sel.begin(), sel.end(), k); if (all && it != sel.end()) sel.erase(it); else if (!all && it == sel.end()) sel.push_back(k); }
+                re = true;
+            }
+            ImGui::Indent(18); for (auto& k : g.second) item(k, ic); ImGui::Unindent(18);
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    return re;
+}
 // panel part: switches, kinds, way of planting, text
 static bool ParkPlantsUI() {
     bool re = false;
     ImGui::SeparatorText(T("Растения"));
     re |= ImGui::Checkbox(T("деревья"), &g_parkTreesOn); FlowSameLine(CheckW(T("кусты"))); re |= ImGui::Checkbox(T("кусты"), &g_parkBushesOn);
+    re |= PlantPicker(NL(T("виды растений")), g_parkTreeSel, T("авто — по набору"));
     static std::vector<std::string> types; static DWORD lastT = 0;
     if (types.empty() && GetTickCount() - lastT > 2000) { lastT = GetTickCount(); types = eng::TreeTypes(); }
-    auto multi = [&](const char* label, std::vector<std::string>& sel) {
-        std::string prev = sel.empty() ? std::string(T("авто — по набору")) : std::to_string(sel.size()) + T(" вид(ов)");
-        ImGui::SetNextItemWidth(FitW(220));
-        if (ImGui::BeginCombo(label, prev.c_str())) {
-            if (ImGui::Selectable(T("авто — по набору"), sel.empty(), ImGuiSelectableFlags_NoAutoClosePopups)) { sel.clear(); re = true; }
-            for (auto& t : types) {
-                bool on = std::find(sel.begin(), sel.end(), t) != sel.end();
-                const char* kinds[3] = { T("лиственное"), T("хвойное"), T("куст") };
-                std::string lab = t + "  (" + kinds[PlantKind(t)] + ")";
-                if (ImGui::Selectable(lab.c_str(), on, ImGuiSelectableFlags_NoAutoClosePopups)) {
-                    if (on) sel.erase(std::find(sel.begin(), sel.end(), t)); else sel.push_back(t);
-                    re = true;
-                }
-            }
-            ImGui::EndCombo();
-        }
-    };
-    multi(T("виды растений"), g_parkTreeSel);
     if (types.empty()) ImGui::TextDisabled("%s", T("виды появятся, когда загружена карта"));
     const char* modes[5] = { T("как в наборе"), T("случайно"), T("вдоль дорожек и объектов"), T("баланс"), T("узоры и фигуры") };
     ImGui::SetNextItemWidth(FitW(220)); re |= ImGui::Combo(NL(T("посадка")), &g_parkTreeMode, modes, 5);
@@ -211,17 +249,6 @@ static bool ParkTextUI() {
     ImGui::TextUnformatted(T("текст (латиница или кириллица)"));
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::InputText("##ptext", g_parkText, sizeof(g_parkText))) re = true;
-    static std::vector<std::string> types; static DWORD lastT = 0;
-    if (types.empty() && GetTickCount() - lastT > 2000) { lastT = GetTickCount(); types = eng::TreeTypes(); }
-    std::string prev = g_parkTextSel.empty() ? std::string(T("авто — кусты")) : std::to_string(g_parkTextSel.size()) + T(" вид(ов)");
-    ImGui::SetNextItemWidth(FitW(240));
-    if (ImGui::BeginCombo(NL(T("растения для букв")), prev.c_str())) {
-        if (ImGui::Selectable(T("авто — кусты"), g_parkTextSel.empty(), ImGuiSelectableFlags_NoAutoClosePopups)) { g_parkTextSel.clear(); re = true; }
-        for (auto& t : types) {
-            bool on = std::find(g_parkTextSel.begin(), g_parkTextSel.end(), t) != g_parkTextSel.end();
-            if (ImGui::Selectable(t.c_str(), on, ImGuiSelectableFlags_NoAutoClosePopups)) { if (on) g_parkTextSel.erase(std::find(g_parkTextSel.begin(), g_parkTextSel.end(), t)); else g_parkTextSel.push_back(t); re = true; }
-        }
-        ImGui::EndCombo();
-    }
+    re |= PlantPicker(NL(T("растения для букв")), g_parkTextSel, T("авто — кусты"));
     return re;
 }
