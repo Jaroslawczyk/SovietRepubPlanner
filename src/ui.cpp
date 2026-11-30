@@ -68,7 +68,7 @@ float g_infParallelDist = 22.0f;    // axis to axis, m
 bool  g_infSmooth = true;           // corners of the route rounded
 int   g_infStationsCfg = -1;        // test override of "stations in intermediate points" (-1 = panel)
 bool  g_infOpposite = false;        // the parallel line drawn from the far end (one-way: traffic the other way)
-void SettingsSave(); void SettingsLoad(); extern float g_zoneNorm[6];
+void SettingsSave(); void SettingsLoad(); extern float g_zoneNorm[6]; extern int g_zoneLayers;
 std::vector<ServiceRule> g_services = {     // labels are translated with T() where shown
     { "SHOP",          "Магазин",                true,  2000, -1, nullptr, 0.25f, "shop_prior,shop_beta,shop_lipa,shop_mier" },   // full assortment only
     { "PUB",           "Пивная",                 true,  3000, -1, "pub", 0.10f, "pub" },
@@ -77,7 +77,7 @@ std::vector<ServiceRule> g_services = {     // labels are translated with T() wh
     { "UNIVERSITY",    "Университет",            true,  6000, -1, "university_technical" },
     { "KINO",          "Кинотеатр / культура",   true,  5000, -1, "kino", 0.10f, "kino,kino_druzba" },
     { "SPORT",         "Спорт: футбольное поле", true,  3000, -1, "playground_football" },
-    { "SPORT",         "Спорт: теннис",          false, 2500, -1, "playground_tenis" },   // off: the user asked for no tennis courts (2026-11-29)
+    { "SPORT",         "Спорт: теннис",          false, 2500, -1, "playground_tenis2" },  // off: the user asked for no tennis courts (2026-11-29); the small court - the big one is not in the game's menu
     { "SPORT",         "Спорт: крытый зал",      false, 5000, -1, "DLC3_sports_hall" },   // indoor, works in winter (DLC3)
     { "ATTRACTION",    "Бассейн / пляж",         false, 8000, -1, "co_swimmingpool" },
     { "MONUMENT",      "Памятник",               true,  4000, -1, "monument_statue_small" },
@@ -374,6 +374,7 @@ void SettingsSave() {
     if (!f) return;
     fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
+    fprintf(f, "zoneLayers %d\n", g_zoneLayers);
     fprintf(f, "english %d\n", (int)i18n::en);
     fprintf(f, "popmode %d\n", g_popMode);
     fclose(f);
@@ -390,6 +391,7 @@ void SettingsLoad() {
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
+        else if (key == "zoneLayers") g_zoneLayers = (int)v;
         else if (key == "popmode") g_popMode = std::clamp((int)v, 0, 1);
         else if (key == "infStations") g_infStationsCfg = (int)v;   // test only: 0 / 1 overrides the panel switch
         else if (key.size() == 9 && key.rfind("zoneNorm", 0) == 0 && key[8] >= '0' && key[8] <= '5') g_zoneNorm[key[8] - '0'] = std::clamp(v, 0.0f, 10.0f);
@@ -556,6 +558,7 @@ void Regenerate() {
     in.band = 8.0f - g_density * 0.035f;             // and 8 -> 4.5 m for the footpath strip between rows
     in.fillAll = g_fillAll;
     in.seed = g_houseSeed; in.houseMirror = g_houseMirror; in.houseTilt = (float)g_houseTilt;
+    in.allEntrances = GetFileAttributesW((GameDir() + L"DistrictPlanner.oneentrance").c_str()) == INVALID_FILE_ATTRIBUTES;   // A/B: one footpath per building (v0.134)
     if (g_autoHouse) AutoHouses(a, in);      // nothing picked by the player: the mod picks what fits the area and the population
     else for (size_t i = 0; i < g_houseSel.size(); ++i) if (g_houseSel[i]) { in.houseTypes.push_back((int)i); in.houseWeights.push_back((float)g_houseShare[i]); }
     in.services = &g_services;
@@ -765,6 +768,39 @@ ImU32 CategoryColor(const std::string& c, int alpha) {
     if (c == "HOSPITAL")   return IM_COL32(240, 80, 80, alpha);
     return IM_COL32(200, 200, 200, alpha);
 }
+// One palette for the zone map and the plan preview (user, 2026-11-30): what a building is for. Industry by its main
+// product, all warehouses one colour, utility nodes in the colour of their network, transport light grey.
+ImU32 BuildingColor(const BuildingType& t, int alpha) {
+    const std::string& c = t.category;
+    auto has = [](const std::string& s, const char* w) { return s.find(w) != std::string::npos; };
+    if (c == "LIVING" || c == "HOTEL") return IM_COL32(90, 160, 255, alpha);
+    if (c == "SHOP" || c == "PUB" || c == "CAR_DEALER") return IM_COL32(255, 170, 40, alpha);
+    if (c == "KINDERGARTEN" || c == "SCHOOL" || c == "UNIVERSITY" || c == "ORPHANAGE") return IM_COL32(120, 220, 120, alpha);
+    if (c == "HOSPITAL") return IM_COL32(240, 80, 80, alpha);
+    if (c == "KINO" || c == "CHURCH" || c == "MONUMENT" || c == "ATTRACTION" || c == "BROADCAST") return IM_COL32(200, 110, 230, alpha);
+    if (c == "SPORT") return IM_COL32(60, 200, 190, alpha);
+    if (c == "STORAGE" || has(c, "CARGO_STATION") || c == "CONTAINER_FACILITY") return IM_COL32(150, 120, 90, alpha);
+    if (c == "POWERPLANT" || c == "ELETRIC_IMPORT" || c == "ELETRIC_EXPORT") return IM_COL32(250, 220, 40, alpha);
+    if (c == "SUBSTATION" || c == "TRANSFORMATOR" || c == "RAIL_TRAFO") return IM_COL32(230, 210, 70, alpha);
+    if (has(c, "HEATING")) return IM_COL32(230, 60, 50, alpha);
+    if (has(c, "WATER")) return IM_COL32(40, 110, 230, alpha);
+    if (has(c, "SEWAGE")) return IM_COL32(130, 85, 45, alpha);
+    if (has(c, "TRASH") || has(c, "GARBAGE") || c == "SCRAPYARD") return IM_COL32(110, 120, 90, alpha);
+    if (has(c, "PASSANGER") || has(c, "WAITING") || has(c, "PARKING") || has(c, "DEPO") || has(c, "AIRPLANE") || has(c, "GATE")
+        || c == "GAS_STATION" || c == "SHIP_DOCK" || has(c, "OFFICE") || c == "ENGINE" || c == "PEDESTRIAN_BRIDGE") return IM_COL32(205, 205, 210, alpha);
+    // industry, mines, farms: by the first product
+    std::string p = t.prod.empty() ? t.id : t.prod[0].first;
+    if (has(p, "oil") || has(p, "fuel") || has(p, "bitumen")) return IM_COL32(35, 35, 35, alpha);
+    if (has(p, "coal")) return IM_COL32(85, 85, 90, alpha);
+    if (has(p, "iron") || has(p, "steel") || has(p, "alumin") || has(p, "bauxite") || has(p, "uran")) return IM_COL32(120, 140, 165, alpha);
+    if (has(p, "wood") || has(p, "boards")) return IM_COL32(140, 90, 40, alpha);
+    if (has(p, "food") || has(p, "meat") || has(p, "plants") || has(p, "livestock") || has(p, "alcohol") || c == "FARM" || c == "FIELD") return IM_COL32(70, 170, 60, alpha);
+    if (has(p, "chemic") || has(p, "plastic")) return IM_COL32(150, 70, 190, alpha);
+    if (has(p, "gravel") || has(p, "cement") || has(p, "concrete") || has(p, "bricks") || has(p, "prefab") || has(p, "asphalt")) return IM_COL32(215, 190, 130, alpha);
+    if (has(p, "eletronic") || has(p, "component")) return IM_COL32(40, 190, 190, alpha);
+    if (has(p, "fabric") || has(p, "clothes")) return IM_COL32(240, 130, 180, alpha);
+    return IM_COL32(200, 200, 200, alpha);
+}
 bool Proj(const V3& w, ImVec2& s) {
     ImVec2 ds = ImGui::GetIO().DisplaySize;
     return eng::WorldToScreen(w, ds.x, ds.y, s.x, s.y);
@@ -790,7 +826,7 @@ void DrawBuilding(ImDrawList* dl, const Quad& q) {
     ImVec2 g[4]; bool ok = true;
     for (int i = 0; i < 4 && ok; ++i) ok = Proj(q.g[i], g[i]);
     if (!ok) return;
-    ImU32 line = q.tooFar ? IM_COL32(255, 60, 50, 255) : CategoryColor(b.category, 255);
+    ImU32 line = q.tooFar ? IM_COL32(255, 60, 50, 255) : BuildingColor(b, 255);
     float lineW = q.tooFar ? 2.5f : 1.5f;
     ImVec2 labelAt; bool haveLabel = Proj(q.mid, labelAt);
     float minX = std::min(std::min(g[0].x, g[1].x), std::min(g[2].x, g[3].x));
@@ -804,17 +840,17 @@ void DrawBuilding(ImDrawList* dl, const Quad& q) {
         if (!ok) return;
         for (int i = 0; i < 4; ++i) {
             int j = (i + 1) % 4;
-            dl->AddQuadFilled(lo[i], lo[j], hi[j], hi[i], CategoryColor(b.category, 60));
+            dl->AddQuadFilled(lo[i], lo[j], hi[j], hi[i], BuildingColor(b, 60));
             dl->AddLine(lo[i], hi[i], line, 1.0f);
         }
-        dl->AddQuadFilled(hi[0], hi[1], hi[2], hi[3], CategoryColor(b.category, 85));
+        dl->AddQuadFilled(hi[0], hi[1], hi[2], hi[3], BuildingColor(b, 85));
         dl->AddQuad(hi[0], hi[1], hi[2], hi[3], line, lineW);
         const ImU32 yellow = IM_COL32(255, 225, 40, 255);
         dl->AddQuad(lo[0], lo[1], lo[2], lo[3], yellow, 2.0f);                 // the levelled pad
         for (int i = 0; i < 4; ++i) dl->AddLine(lo[i], g[i], yellow, 2.0f);    // cut (ground above) or fill (ground below)
         haveLabel = haveLabel && Proj(V3{ q.mid.x, q.pad + q.h, q.mid.z }, labelAt);
     } else {
-        dl->AddQuadFilled(g[0], g[1], g[2], g[3], CategoryColor(b.category, 90));
+        dl->AddQuadFilled(g[0], g[1], g[2], g[3], BuildingColor(b, 90));
         dl->AddQuad(g[0], g[1], g[2], g[3], line, lineW);
     }
     ImVec2 ts = ImGui::CalcTextSize(b.name.c_str());
@@ -1086,7 +1122,7 @@ int  g_resMin = 0, g_resMax = 1000; int g_matFilter = 0;   // house list filter:
 void SortHouses(ImGuiTableSortSpecs* specs) {
     const auto& all = catalog::All();
     if (g_houseOrder.empty())
-        for (size_t i = 0; i < all.size(); ++i) if (all[i].category == "LIVING" && all[i].capacity > 0) g_houseOrder.push_back((int)i);
+        for (size_t i = 0; i < all.size(); ++i) if (all[i].category == "LIVING" && all[i].capacity > 0 && all[i].inMenu) g_houseOrder.push_back((int)i);
     if (!specs || specs->SpecsCount == 0) return;
     int col = specs->Specs[0].ColumnIndex;
     bool asc = specs->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
@@ -1141,7 +1177,7 @@ const std::vector<int>& MenuOrder() {
     if (order.empty() || !exact) {
         const auto& all = catalog::All();
         order.clear();
-        for (size_t i = 0; i < all.size(); ++i) if (all[i].category == "LIVING" && all[i].capacity > 0) order.push_back((int)i);
+        for (size_t i = 0; i < all.size(); ++i) if (all[i].category == "LIVING" && all[i].capacity > 0 && all[i].inMenu) order.push_back((int)i);
         exact = eng::ToolOrder(all[order.empty() ? 0 : order[0]].id) >= 0 || eng::ToolOrder("hrusevka") >= 0;
         std::stable_sort(order.begin(), order.end(), [&](int x, int y) {
             int a = eng::ToolOrder(all[x].id), b = eng::ToolOrder(all[y].id);
@@ -1846,6 +1882,7 @@ eng::InstantJob InstantBuilding(const Placed& b) {
     eng::InstantJob j; j.kind = 0; j.type = catalog::All()[b.type].id;
     j.a = LocalToWorld(g_area, b.ou, b.ov, 0);
     j.rot = g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2 + b.tilt); j.mirror = b.mirror;
+    j.shift = !b.stop;
     return j;
 }
 std::vector<eng::InstantJob> g_crossPending;     // footpath crossings waiting for their streets to be finished (CrossTick)
@@ -1899,7 +1936,11 @@ void InstantStart() {
             if (b.stop) { V3 w2 = LocalToWorld(g_area, b.ou, b.ov, 0); Log("stop building at world %.0f %.0f", w2.x, w2.z); }
         }
     };
-    const bool oldOrder = GetFileAttributesW((GameDir() + L"DistrictPlanner.oldorder").c_str()) != INVALID_FILE_ATTRIBUTES;   // A/B: buildings first
+    // Order (user, 2026-11-30, as the game is built by hand): stops, all streets and arcs, the buildings (moved off a
+    // road the game refuses them for), driveways, footpaths (trunk, then every entrance), road checks. A/B flags:
+    // DistrictPlanner.oldorder = buildings first, DistrictPlanner.midorder = v0.131 (arteries, buildings, other streets).
+    const bool oldOrder = GetFileAttributesW((GameDir() + L"DistrictPlanner.oldorder").c_str()) != INVALID_FILE_ATTRIBUTES;
+    const bool midOrder = !oldOrder && GetFileAttributesW((GameDir() + L"DistrictPlanner.midorder").c_str()) != INVALID_FILE_ATTRIBUTES;
     addBuildings(true);
     if (oldOrder) addBuildings(false);
     // arteries: the main street (at the main street's line), arcs of the ring, and the widest streets when widths differ
@@ -2016,7 +2057,9 @@ void InstantStart() {
         if (arcs || chords) Log("instant build: %d corners rounded with arcs, %d short L-bends replaced by one straight piece", arcs, chords);
     }
     int nMain = 0; for (char c : pieceMain) nMain += c;
-    Log("instant build order: %d stops, %d artery pieces, then %d buildings, %d other street pieces, driveways, footpaths, road checks, ticked utilities",
+    Log(oldOrder ? "instant build order (old): %d stops, buildings, %d artery pieces, %d buildings, %d other street pieces, driveways, footpaths, road checks"
+        : midOrder ? "instant build order (v0.131): %d stops, %d artery pieces, then %d buildings, %d other street pieces, driveways, footpaths, road checks"
+        : "instant build order: %d stops, %d artery pieces and the other streets, then %d buildings (%d of the street pieces off the arteries), driveways, footpaths, road checks",
         (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return b.stop; }), nMain,
         (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return !b.stop; }), (int)streetPieces.size() - nMain);
     // A straight road piece takes its direction at the start from the piece already standing there: started at a node
@@ -2078,7 +2121,7 @@ void InstantStart() {
     }
     int maxLevel = 0; for (int l : level) maxLevel = std::max(maxLevel, l);
     for (int pass = 0; pass < 2; ++pass) {
-    if (pass == 1 && !oldOrder) addBuildings(false);     // the buildings come after the arteries
+    if (pass == 1 && midOrder) addBuildings(false);      // v0.131: the buildings came after the arteries
     for (int lv = 0; lv <= maxLevel; ++lv)
     for (size_t k = 0; k < streetPieces.size(); ++k) {
         if (level[k] != lv) continue;
@@ -2103,6 +2146,7 @@ void InstantStart() {
     }
     for (auto& c : corners) if (!c.drive && (c.main != 0) == (pass == 0)) { InstantLine(1, g_roadKind, c.a.u, c.a.v, c.b.u, c.b.v, 0, 0, true); emitted.push_back({ c.a.u, c.a.v, c.b.u, c.b.v }); }   // the arcs, once both pieces stand
     }
+    if (!oldOrder && !midOrder) addBuildings(false);   // every street stands: now the buildings
     // driveways are drawn from the street: a road piece that starts on a built road joins it, one that ends on it was
     // refused (v0.91 joins, in-game 2026-11-28: a driveway ending on the ring road refused)
     for (auto d : drivePieces) {
@@ -3163,6 +3207,36 @@ void SelfTest() {
 }
 
 #include "parks.inl"
+// Only what the game's build menu offers (user, 2026-11-30: "a crooked big tennis court that is not in the menu"):
+// once the game is up, types replaced by newer ones are marked, unticked and swapped out of the service rules.
+void ApplyMenuFilter() {
+    // the game fills tool +0x60 later than the menu loads (at start only 3 vehicle tools had it; playground_tenis got
+    // it later in the session), so the check repeats every 10 s and re-applies when more types turn up.
+    // playground_tenis is always out: it is not in the build menu (only playground_tenis2 is)
+    static DWORD last = 0; static size_t seen = (size_t)-1;
+    if (!eng::Ready() || GetTickCount() - last < 10000) return;
+    last = GetTickCount();
+    std::vector<std::string> rep; if (!eng::ReplacedTypes(rep)) return;
+    rep.push_back("playground_tenis");
+    if (rep.size() == seen) return;
+    seen = rep.size();
+    catalog::SetReplaced(rep);
+    const auto& all = catalog::All();
+    std::string names; int inCat = 0;
+    for (auto& t : all) if (!t.inMenu) { ++inCat; if (names.size() < 600) names += " " + t.id; }
+    for (size_t i = 0; i < all.size() && i < g_houseSel.size(); ++i) if (!all[i].inMenu) g_houseSel[i] = 0;
+    g_houseOrder.clear();
+    for (auto& s : g_services) {
+        if (s.typeIndex < 0 || all[s.typeIndex].inMenu) continue;
+        int best = -1; float area = 1e9f;
+        for (size_t i = 0; i < all.size(); ++i) if (all[i].category == s.category && all[i].inMenu && all[i].sx * all[i].sz < area) { area = all[i].sx * all[i].sz; best = (int)i; }
+        Log("menu filter: service '%s' %s -> %s", s.label, all[s.typeIndex].id.c_str(), best >= 0 ? all[best].id.c_str() : "none");
+        s.typeIndex = best; if (best < 0) s.enabled = false;
+    }
+    std::string rn; for (auto& x : rep) rn += " " + x;
+    Log("menu filter: %d tool records name a replacement:%s; %d catalog types not in the menu:%s", (int)rep.size(), rn.c_str(), inCat, names.c_str());
+    g_dirty = true;
+}
 #include "zone.inl"
 #include "industry.inl"
 #include "transport.inl"
@@ -3233,7 +3307,7 @@ void Draw() {
     }
     if (g_parkOpen && !eng::ScriptActive()) ParkPanel();
     if (g_indOpen && !eng::ScriptActive()) IndPanel();
-    UiTestTick();
+    UiTestTick(); ApplyMenuFilter();
     if (g_infOpen && !eng::ScriptActive()) InfPanel(); else g_infPick = false;
     if (g_trOpen && !eng::ScriptActive()) TrPanel(); else g_trPick = false;
     if (g_setOpen && !eng::ScriptActive()) SettingsPanel();

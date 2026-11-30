@@ -407,7 +407,7 @@ static int PickNormType(const PlanInput& in, const char* cat, float need) {
         std::string ids = s.pool ? s.pool : "";
         if (s.visitShare > 0) {
             for (size_t i = 0; i < all.size(); ++i) {
-                if (all[i].category != cat || all[i].workers * all[i].serve <= 0) continue;
+                if (all[i].category != cat || all[i].workers * all[i].serve <= 0 || !all[i].inMenu) continue;
                 if (!ids.empty() && ("," + ids + ",").find("," + all[i].id + ",") == std::string::npos) continue;
                 pool.push_back((int)i);
             }
@@ -2265,15 +2265,18 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     ++r.straightMiss;
                 }
                 bool has = false; float best = -1; std::vector<V2> line, bestLine;
+                std::vector<std::vector<V2>> okLines;    // every entrance that got a route (footpaths, allEntrances)
                 int tried = 0;
+                const int maxTry = mode == 0 && in.allEntrances ? 8 : 4;
                 for (auto& c : t.conns) {
                     if (c.kind != mode) continue;
                     if (mode == 0 && SharedWithRoad(t, c)) continue;   // the driveway takes this exit
                     has = true;
-                    if (!gridOk || (mode == 1 && r.roads.empty()) || tried++ >= 4) continue;
+                    if (!gridOk || (mode == 1 && r.roads.empty()) || tried++ >= maxTry) continue;
                     V2 o = PlacedTurn(b, c.x, c.z), n = PlacedTurn(b, c.dx, c.dz);
                     float price = route({ b.ou + o.u, b.ov + o.v }, n, mode, b, line);
                     if (price >= 0 && (best < 0 || price < best)) { best = price; bestLine = line; }
+                    if (price >= 0 && mode == 0 && in.allEntrances) okLines.push_back(line);
                 }
                 if (!has) continue;
                 if (best < 0 && mode == 1 && !r.roads.empty()) {
@@ -2326,26 +2329,40 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     }
                 }
                 if (best < 0) { ++(mode ? r.noRoad : r.noPath); if (!mode && b.mirror) r.mirrorNoPath.push_back({ b.u, b.v }); Log("plan: no %s for '%s' at u %.0f v %.0f", mode ? "driveway" : "footpath", t.id.c_str(), b.u, b.v); continue; }
-                (mode ? r.roadPts : r.pedPts).push_back(bestLine[0]);
                 // the game refuses pieces shorter than ~9 m (road) / ~5 m (footpath): a short leg is folded into its
                 // neighbour, so the corner becomes one slanted piece
-                {   const float minL = mode ? 10.0f : 5.5f;
-                    for (bool again = true; again && bestLine.size() > 2;) {
+                auto addLine = [&](std::vector<V2> L) {
+                    (mode ? r.roadPts : r.pedPts).push_back(L[0]);
+                    const float minL = mode ? 10.0f : 5.5f;
+                    for (bool again = true; again && L.size() > 2;) {
                         again = false;
-                        for (size_t k = 1; k + 1 < bestLine.size(); ++k) {
-                            float l1 = hypotf(bestLine[k].u - bestLine[k - 1].u, bestLine[k].v - bestLine[k - 1].v);
-                            float l2 = hypotf(bestLine[k + 1].u - bestLine[k].u, bestLine[k + 1].v - bestLine[k].v);
-                            if (l1 < minL || l2 < minL) { bestLine.erase(bestLine.begin() + k); again = true; break; }
+                        for (size_t k = 1; k + 1 < L.size(); ++k) {
+                            float l1 = hypotf(L[k].u - L[k - 1].u, L[k].v - L[k - 1].v);
+                            float l2 = hypotf(L[k + 1].u - L[k].u, L[k + 1].v - L[k].v);
+                            if (l1 < minL || l2 < minL) { L.erase(L.begin() + k); again = true; break; }
                         }
                     }
-                }
-                for (size_t k = 0; k + 1 < bestLine.size(); ++k) {
-                    PathSeg sg{ bestLine[k].u, bestLine[k].v, bestLine[k + 1].u, bestLine[k + 1].v };
-                    if (fabsf(sg.u2 - sg.u1) + fabsf(sg.v2 - sg.v1) < 0.05f) continue;
-                    if (mode) r.drives.push_back(sg); else extra.push_back(sg);
+                    for (size_t k = 0; k + 1 < L.size(); ++k) {
+                        PathSeg sg{ L[k].u, L[k].v, L[k + 1].u, L[k + 1].v };
+                        if (fabsf(sg.u2 - sg.u1) + fabsf(sg.v2 - sg.v1) < 0.05f) continue;
+                        if (mode) r.drives.push_back(sg); else extra.push_back(sg);
+                    }
+                };
+                addLine(bestLine);
+                // the other entrances too (user, 2026-11-30: "footpaths to every free entrance, not only the first"):
+                // each one 8 m or more from an entrance already linked (two doors side by side share one footpath)
+                if (mode == 0 && in.allEntrances) {
+                    std::vector<V2> linked{ bestLine[0] };
+                    for (auto& L : okLines) {
+                        if (L.empty()) continue;
+                        bool closeBy = false; for (auto& q : linked) if (hypotf(q.u - L[0].u, q.v - L[0].v) < 8) closeBy = true;
+                        if (closeBy) continue;
+                        linked.push_back(L[0]); addLine(L); ++r.extraEntrances;
+                    }
                 }
             }
         }
+        if (r.extraEntrances) Log("plan: footpaths to %d further entrances", r.extraEntrances);
         // Paired crossings (user, 2026-11-28: every entrance link crossed its street and ended past the far kerb in
         // nothing - 61 dead ends in the net report). Two crossings of the same street from opposite sides, 5-14 m apart:
         // the first one's far end is joined along the far kerb to the second one's link end, the second crossing is

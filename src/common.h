@@ -53,7 +53,7 @@ namespace eng {
     bool InstantSupported();                        // direct build calls exist for this game build
     // one direct call into the game: kind 0 = building "type" at a turned by rot, 1 = road a->b, 2 = footpath a->b
     // kind 3 = a utility line a->b: mgr = offset of the network manager in the game state, lineType / sub / arg as the game's own tool passes them
-    struct InstantJob { int kind = 0; std::string type; V3 a{}, b{}; float rot = 0; int lineType = 0; int mgr = 0, sub = 0, arg = -20; float ha = 0, hb = 0; bool curve = false; int chain = -1; bool mirror = false; };   // chain: pieces of one utility line, built in order, the rest skipped after a refusal
+    struct InstantJob { int kind = 0; std::string type; V3 a{}, b{}; float rot = 0; int lineType = 0; int mgr = 0, sub = 0, arg = -20; float ha = 0, hb = 0; bool curve = false; int chain = -1; bool mirror = false; bool shift = false; };   // shift: a building refused for a road (code 1) is moved 2 / 4 / 6 m away from the nearest built road   // chain: pieces of one utility line, built in order, the rest skipped after a refusal
     void QueueInstant(const std::vector<InstantJob>& jobs);
     bool InstantBusy();
     std::vector<std::string> TreeTypes();           // forest type names (InstantJob kind 6 plants j.type at j.a)
@@ -78,12 +78,22 @@ namespace eng {
     // a standing building for the zone statistics: construction site flag (+0xe58), workers now (+0xc40) and needed
     // (+0xdec), construction stages (+0x610: per resource delivered / needed, "workers" = man-days of work)
     struct ZoneRes { std::string res; float have = 0, need = 0; };
-    struct ZoneBld { std::string id; V3 pos; float yaw = 0; bool site = false; int wNow = 0, wNeed = 0; std::vector<ZoneRes> cost; };
+    // connections (+0xa10, records gx::CS() bytes): kind +0, world position +8, attached +0x28 (see docs/internals.md)
+    struct ZoneConn { int kind = 0; V3 p; bool att = false; };
+    struct ZoneBld { std::string id; V3 pos; float yaw = 0; bool mirror = false; bool site = false; int wNow = 0, wNeed = 0; std::vector<ZoneRes> cost; std::vector<ZoneConn> conns; };
     void ZoneScan(std::vector<ZoneBld>& out);
     // purchase / sale prices of every resource (resource object +0x58 +0x5c +0x60 +0x64), build 26898154 only
     bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& out);
     // lines already built in the game: mgrOffset 0xf7a0 roads, 0xf968 footpaths; each piece as its curve points
     void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out);
+    // the same with both node positions as the ends (the curve points stop short of the nodes: the zone map showed
+    // cut dead ends and gaps at junctions) and every node with the number of pieces that meet there
+    struct NetPiece { std::vector<V3> pts; UINT64 n1 = 0, n2 = 0; };
+    struct NetNode { V3 p; int deg = 0; };
+    void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<NetNode>& nodes);
+    // building types the game replaced by newer ones: their tool record (G+0xd280, 0x2d0 bytes) has a pointer at +0x60
+    // (to the newer type's object, which that type keeps at +0x58); such types are not in the build menu
+    bool ReplacedTypes(std::vector<std::string>& out);
     bool GameGuiHiddenNow();         // reads the game's own flag (G+0xffc)
     extern bool g_gameGuiHidden;     // the game's own interface is hidden (TOGGLE_GUI): the mod draws nothing
     void StopAutoBuild();
@@ -107,6 +117,8 @@ namespace eng {
 struct Conn { int kind; float x, z, dx, dz; float y = 0; };   // y: height of the connection point above the model origin
 struct BuildingType {
     std::string id;         // ini file name without extension
+    bool inMenu = true;     // false: the game's tool record names a newer type that replaced it (tool +0x60), so it is
+                            // not in the build menu (playground_tenis -> playground_tenis2); the planner never picks it
     std::wstring icon;      // own picture (DLC: imagegui.png in its folder); empty = media_soviet/editor/tool_<id>.png
     bool dlc = false;       // from media_soviet/dlc*/buildings/<id>/
     bool lshape = false;    // an L-shaped (corner) section: its box has two parts and one corner of it is empty
@@ -150,6 +162,7 @@ namespace catalog {
     void Load();
     const std::vector<BuildingType>& All();
     void SetEnglish(bool en);                       // switch BuildingType::name
+    void SetReplaced(const std::vector<std::string>& ids);   // marks these types inMenu = false
     std::string GameText(int id);                   // a string of the game's text files by id (current language)
 }
 
@@ -186,6 +199,7 @@ struct PlanInput {
     bool  straightLinks = true;
     bool  crossLinks = true;                        // village: each entrance link also crosses its street - the only way the game joins a footpath to a road (finished roads only; the build retries these later)                     // village: entrance footpaths as one straight piece to the street
     bool  axisLinks = true;                         // village: entrance links end on the street axis (joined there), no crossing
+    bool  allEntrances = true;                      // a footpath to every pedestrian entrance (8 m apart at least), not only the cheapest
     bool  courtyards = false;                       // village: blocks with a footpath in the middle, houses facing it (user 2026-11-29)
     bool  pairCrossings = false;                    // village: opposite crossings share one (DistrictPlanner.paircross; off: half the crossings are refused and a pair then loses both houses)
     bool  ringRoad = false;
@@ -264,6 +278,7 @@ struct PlanResult {
     int noPath = 0, noRoad = 0;
     std::vector<V2> mirrorNoPath;                   // mirrored houses the plan found no footpath to
     int axisLinks = 0;                              // entrance links ending on a street axis
+    int extraEntrances = 0;                         // footpaths to a building's further entrances (allEntrances)
     int walkUnjoined = 0;                           // houses with no planned way to any stop (distance estimated straight)
     int cutOff = 0, cutOffPaths = 0;                // buildings / footpaths dropped: not joined to the street net                     // buildings left without a footpath / without a needed road
     int capacity = 0, houses = 0, services = 0, unplaced = 0, farHouses = 0, steepSkipped = 0, jobs = 0, busySkipped = 0;
