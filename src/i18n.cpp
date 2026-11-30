@@ -639,6 +639,15 @@ static const char* const kPairs[][2] = {
     { "Кокосовая пальма", "Coconut palm" },
     { "Тропическое дерево", "Tropical tree" },
     { "Тропический куст", "Tropical bush" },
+    { "присоединять к ближайшим дорогам и дорожкам", "join the nearest roads and footpaths" },
+    { "декоративное покрытие площади", "decorative surface on the square" },
+    { "плитка 1", "paving 1" },
+    { "плитка 2", "paving 2" },
+    { "плитка 3", "paving 3" },
+    { "по длинной стороне зоны", "along the zone's longest side" },
+    { "по улицам рядом", "along the streets nearby" },
+    { "оси парка", "park axes" },
+    { "поворот раскладки, °", "layout rotation, °" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
