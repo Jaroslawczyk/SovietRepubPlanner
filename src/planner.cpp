@@ -1543,8 +1543,16 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             static const char* kc[3] = { "SHOP", "KINDERGARTEN", "SCHOOL" };
             int n = 0; for (auto& x : svcAll) if (all[x.type].category == kc[k]) ++n;
             if (n < 2) continue;
-            const float R = NormRadius(kc[k]) * 0.85f;
             auto mid = [&](const Blk& x) { return V2{ (x.u0 + x.u1) / 2, (x.v0 + x.v1) / 2 }; };
+            const float R = NormRadius(kc[k]);
+            // a building at an edge of block a reaches block b when the middles' distance plus half of both blocks'
+            // half-perimeters is within the norm (in-game 250 m blocks: the "neighbour reached" by middles was in fact
+            // 500 m off at its far side - 113 houses past the kindergarten norm)
+            auto reach = [&](const Blk& a, const Blk& b) {
+                V2 ma = mid(a), mb = mid(b);
+                float span = 0.5f * ((a.u1 - a.u0 + a.v1 - a.v0) / 2 + (b.u1 - b.u0 + b.v1 - b.v0) / 2);
+                return fabsf(ma.u - mb.u) + fabsf(ma.v - mb.v) + span <= R;
+            };
             std::vector<char> cov(blks.size(), 0);
             // blocks no building of the kind reaches after n: one more of the kind each (at most n more) - 3 shops for
             // 4 blocks of 350 m left the 4th block 880 m from a shop
@@ -1556,7 +1564,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 int best = -1, bestN = -1, bestSc = 0;
                 for (size_t a2 = 0; a2 < blks.size(); ++a2) {
                     V2 m = mid(blks[a2]); int c = 0;
-                    for (size_t b2 = 0; b2 < blks.size(); ++b2) { V2 o = mid(blks[b2]); if (!cov[b2] && fabsf(o.u - m.u) + fabsf(o.v - m.v) < R) ++c; }
+                    for (size_t b2 = 0; b2 < blks.size(); ++b2) if (!cov[b2] && reach(blks[a2], blks[b2])) ++c;
                     // a block that already holds others of the dealt kinds counts as reaching fewer (a school, a
                     // kindergarten and a shop in one block left 3 of 9 schools without room)
                     int load = blks[a2].q[0] + blks[a2].q[1] + blks[a2].q[2];
@@ -1569,7 +1577,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 }
                 ++blks[best].q[k];
                 V2 m = mid(blks[best]);
-                for (size_t b2 = 0; b2 < blks.size(); ++b2) { V2 o = mid(blks[b2]); if (fabsf(o.u - m.u) + fabsf(o.v - m.v) < R) cov[b2] = 1; }
+                for (size_t b2 = 0; b2 < blks.size(); ++b2) if (reach(blks[best], blks[b2])) cov[b2] = 1;
             }
             // a big block takes two (one at each end): the building stands at a block edge, 350 x 350 m blocks with
             // one shop each had the far corner 700 m away
