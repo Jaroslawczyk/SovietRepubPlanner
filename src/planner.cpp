@@ -1666,6 +1666,18 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         auto svcHereOk = [&](const Item& x, int side, float edgeCoord, float t, bool fill) {
             if (!all[x.type].needsRoad) return false;
             float R = NormRadius(all[x.type].category);
+            if (R > 0) {
+                // the second of a kind in a block goes to another side of it, not along the same street (user, 2026-11-30:
+                // "far-side service" - two shops of a 350 m block stood on the main street, the far corner 640 m away)
+                for (auto& p : r.buildings) {
+                    if (all[p.type].category != all[x.type].category) continue;
+                    if (p.u < curB[0] - 1 || p.u > curB[1] + 1 || p.v < curB[2] - 1 || p.v > curB[3] + 1) continue;   // another block
+                    const float dS = fabsf(p.v - curB[2]), dN = fabsf(curB[3] - p.v), dW = fabsf(p.u - curB[0]), dE = fabsf(curB[1] - p.u);
+                    const float m = std::min(std::min(dS, dN), std::min(dW, dE));
+                    int ps = m == dS ? 0 : m == dN ? 1 : m == dW ? 2 : 3;
+                    if (ps == side) return false;
+                }
+            }
             if (R <= 0 || !fill || hi >= houses.size()) return true;
             float u = side < 2 ? t : edgeCoord, v = side < 2 ? edgeCoord : t;
             for (auto& p : r.buildings) if (all[p.type].category == all[x.type].category && fabsf(p.u - u) + fabsf(p.v - v) < 0.6f * R) return false;
@@ -1717,7 +1729,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 maxD = std::max(maxD, lastDepth);
                 const Placed& pb = r.buildings.back();
                 if (isNode) nodeQ.pop_front();
-                else if (isSvc) svcHere.erase(svcHere.begin());
+                else if (isSvc) { if (getenv("SVCLOG")) Log("svc edge %s side %d at %.0f %.0f", all[pb.type].id.c_str(), side, pb.u, pb.v); svcHere.erase(svcHere.begin()); }
                 else if (forcedIdx >= 0) forced.erase(forced.begin() + forcedIdx);
                 else { ++hi; wantNodes(pb.u, pb.v); }
                 t += used + gap;
@@ -1774,6 +1786,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         }
                         SetOrigin(pb, in, r.buildings.size());
                         r.buildings.push_back(pb); ++placedHere;
+                        if (isSvc && getenv("SVCLOG")) Log("svc court %s at %.0f %.0f", all[pb.type].id.c_str(), pb.u, pb.v);
                         if (isSvc) svcHere.erase(svcHere.begin()); else ++hi;
                         u += it.w + gap;
                     }
