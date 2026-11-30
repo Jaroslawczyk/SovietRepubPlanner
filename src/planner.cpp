@@ -1632,6 +1632,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         };
         float lastDepth = 0;
         float curB[4] = { -1e9f, 1e9f, -1e9f, 1e9f };      // the block being filled: u0 u1 v0 v1
+        float cornerDebt = 0;           // places the corner sections took that are not yet taken off the house queue
         // place one item; side 0 S (back at v=edge, entrance +v), 1 N, 2 W (back at u=edge, entrance +u), 3 E.
         // t = start along the side; returns the frontage used, 0 = did not fit here
         auto putAt = [&](const Item& it0, int side, float edgeCoord, float t, int net, int role, int grp, bool roadOut) -> float {
@@ -1887,11 +1888,45 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             }
             // edge rows: street-side services and nodes go in the row facing the main street first
             const bool stS = (b.sS || b.oS) && !b.fS, stN = (b.sN || b.oN) && !b.fN, stW = (b.sW || b.oW) && !b.fW, stE = (b.sE || b.oE) && !b.fE;
-            float dS = edgeRow(0, b.v0, b.u0, b.u1, gS, stopS, svc, fill, stS);
-            float dN = edgeRow(1, b.v1, b.u0, b.u1, gN, stopN, svc, fill, stN);
+            // Corner sections (user, 2026-11-30: "corner sections"): in a perimeter block an L-shaped house of the
+            // chosen ones stands in each corner where two street sides meet, its empty quadrant towards the courtyard;
+            // the edge rows start after it. cw[c] / cd[c] = its extent along u / v (SW, SE, NW, NE).
+            float cw[4] = { 0, 0, 0, 0 }, cd[4] = { 0, 0, 0, 0 };
+            if (in.perimeter && fill) {
+                const bool cornerOk[4] = { stS && stW, stS && stE, stN && stW, stN && stE };
+                const float su[4] = { -1, 1, -1, 1 }, sv[4] = { -1, -1, 1, 1 };
+                for (int c = 0; c < 4; ++c) {
+                    if (!cornerOk[c] || hi >= houses.size()) continue;
+                    if (in.cornerType < 0 || !all[in.cornerType].lshape) break;
+                    const BuildingType& t = all[in.cornerType];
+                    int rot = -1;
+                    for (int q = 0; q < 4; ++q) { V2 e = Turn(q, t.lex, t.lez); if (e.u * -su[c] > 0.5f && e.v * -sv[c] > 0.5f) { rot = q; break; } }
+                    if (rot < 0) continue;
+                    float w = (rot & 1) ? t.sz : t.sx, d = (rot & 1) ? t.sx : t.sz;
+                    float cu = su[c] < 0 ? b.u0 + inset + w / 2 : b.u1 - inset - w / 2, cv = sv[c] < 0 ? b.v0 + inset + d / 2 : b.v1 - inset - d / 2;
+                    if (!inside(cu, cv, w, d) || busy(cu, cv, w, d) || heightRange(cu, cv, w, d) > in.maxDiff) continue;
+                    bool clash = false;
+                    for (auto& o : r.buildings) if (fabsf(o.u - cu) < (o.w + w) / 2 && fabsf(o.v - cv) < (o.d + d) / 2) clash = true;
+                    if (clash) continue;
+                    Placed pb{ in.cornerType, cu, cv, w, d, (rot & 1) != 0 };
+                    pb.rot = rot; SetOrigin(pb, in, r.buildings.size());
+                    r.buildings.push_back(pb); wantNodes(pb.u, pb.v);
+                    // it takes the place of as many residents from the end of the queue (the plan keeps its total)
+                    cornerDebt += (float)t.capacity;
+                    while (houses.size() > hi + 1 && cornerDebt >= (float)all[houses.back().type].capacity) { cornerDebt -= (float)all[houses.back().type].capacity; houses.pop_back(); }
+                    cw[c] = w + inset + 1; cd[c] = d + inset + 1;
+                    static int nLog = 0; if (nLog++ < 6) Log("plan: corner section %s at %.0f %.0f, turn %d", t.id.c_str(), cu, cv, rot);
+                }
+            }
+            float dS = edgeRow(0, b.v0, b.u0 + cw[0], b.u1 - cw[1], gS, stopS, svc, fill, stS);
+            float dN = edgeRow(1, b.v1, b.u0 + cw[2], b.u1 - cw[3], gN, stopN, svc, fill, stN);
+            dS = std::max(dS, std::max(cd[0], cd[1]) - inset); dN = std::max(dN, std::max(cd[2], cd[3]) - inset);
             float wv0 = b.v0 + std::max(dS, 4.0f) + 2, wv1 = b.v1 - std::max(dN, 4.0f) - 2;
-            float dW = wv1 - wv0 > 20 ? edgeRow(2, b.u0, wv0, wv1, gW, false, svc, fill, stW) : 0;
-            float dE = wv1 - wv0 > 20 ? edgeRow(3, b.u1, wv0, wv1, gE, false, svc, fill, stE) : 0;
+            float wW0 = std::max(wv0, b.v0 + cd[0] + 1), wW1 = std::min(wv1, b.v1 - cd[2] - 1);
+            float wE0 = std::max(wv0, b.v0 + cd[1] + 1), wE1 = std::min(wv1, b.v1 - cd[3] - 1);
+            float dW = wW1 - wW0 > 20 ? edgeRow(2, b.u0, wW0, wW1, gW, false, svc, fill, stW) : 0;
+            float dE = wE1 - wE0 > 20 ? edgeRow(3, b.u1, wE0, wE1, gE, false, svc, fill, stE) : 0;
+            dW = std::max(dW, std::max(cw[0], cw[2]) - inset); dE = std::max(dE, std::max(cw[1], cw[3]) - inset);
             // the ring
             float rv0 = b.v0 + std::max(dS, 0.0f) + 1.5f, rv1 = b.v1 - std::max(dN, 0.0f) - 1.5f;
             float ru0 = b.u0 + std::max(dW, 0.0f) + 1.5f, ru1 = b.u1 - std::max(dE, 0.0f) - 1.5f;
