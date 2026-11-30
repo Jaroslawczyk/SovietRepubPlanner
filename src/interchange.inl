@@ -21,7 +21,7 @@ static const char* kIcTip[IC_N] = {
     "Круговое движение в одном уровне: кольцо и четыре въезда (две дороги под заданным углом).",
     "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом." };
 static bool g_icOpen = false, g_icPick = false, g_icPlaced = false, g_icExisting = true, g_icDual = false;
-static float g_icDualD = 30;                   // axis distance of the two lines of a dual second road
+static float g_icDualD = 45;                   // axis distance of the two lines of a dual second road (at 30 m the side slopes of the two embankments overlapped - one refused; 45 m built all, in game 2026-11-30)
 static int g_icType = IC_CLOVER;
 static float g_icAngle = 90, g_icStretch = 1.0f, g_icRadius = 40, g_icDir = 0, g_icHeight = 10;
 static V3 g_icC{};
@@ -218,10 +218,11 @@ static void IcGenerate() {
         IcV P1 = icAdd(icAdd(F, s, -Rl), m, iL * Rl), P2 = icAdd(F, m, iL * 2 * Rl);
         IcV AL = icAdd(C, m, icDot({ P2.x - C.x, P2.z - C.z }, m) - iL * 30);
         cutMAt(AL);
-        {   // the half loop along its circle every 45 deg (three points left a corner at its bottom, one piece refused)
+        {   // the half loop along its circle every 90 deg: the biarc between two circle points with their tangents is the
+            // circle itself (three loose points left a corner at its bottom; 45 deg steps gave 15 m arc pieces - refused)
             std::vector<IcWay> w{ { F, { -s.x, -s.z } } };
             IcV O = icAdd(F, m, iL * Rl), u{ -m.x * iL, -m.z * iL }, v{ -s.x, -s.z };
-            for (int k = 1; k <= 4; ++k) { float ph = kPi * k / 4;
+            for (int k = 1; k <= 2; ++k) { float ph = kPi * k / 2;
                 IcV P{ O.x + (u.x * cosf(ph) + v.x * sinf(ph)) * Rl, O.z + (u.z * cosf(ph) + v.z * sinf(ph)) * Rl };
                 IcV tg{ -u.x * sinf(ph) + v.x * cosf(ph), -u.z * sinf(ph) + v.z * cosf(ph) };
                 w.push_back({ P, tg }); }
