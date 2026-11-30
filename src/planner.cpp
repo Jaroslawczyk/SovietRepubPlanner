@@ -1424,7 +1424,11 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 for (float v : hvs) {
                     if (fabsf(v - roadV) < 1) continue;
                     const bool odd = (int)lroundf(fabsf(v - roadV) / S) % 2 == 1;
-                    for (auto& sp : PolyScanAll(lanePoly, v)) for (float u : (odd && !half.empty() ? half : cols)) {
+                    // the streets off the main one take both the columns and the half steps between them (a stop every
+                    // ~190 m): the rows beyond them were still 400+ m on foot from a stop (in-game 146 of 667 houses)
+                    std::vector<float> both = cols; both.insert(both.end(), half.begin(), half.end());
+                    (void)odd;
+                    for (auto& sp : PolyScanAll(lanePoly, v)) for (float u : both) {
                         if (u < sp.first + hl + 25 || u > sp.second - hl - 25) continue;
                         Placed pb{ in.stopType, u + st.cx, v + st.cz, st.sx, st.sz, false };
                         pb.rot = 0; pb.ou = u; pb.ov = v; pb.stop = true;
