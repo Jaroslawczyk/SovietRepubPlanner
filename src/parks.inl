@@ -17,7 +17,17 @@ struct Park {
     bool water = false;
     std::vector<std::vector<V3>> edge;          // overlay: outline of the trimmed ground
     std::vector<RoadSeg> ringRoads;             // the perimeter street (g_parkRing 2), built before everything else
+    std::vector<PathSeg> surf;                  // decorative surface strips (the game's "second_road" tools)
+    std::vector<V3> outline;                    // the zone as drawn (the axes are recomputed from it on a turn)
 } g_park;
+// user, 2026-11-30: "a straight rectangle comes out at an angle - let me turn it like the district layout";
+// "a checkbox whether to join the nearest roads / footpaths"; "try the decorative surfaces in parks (with a checkbox)"
+int   g_parkAxis = 0;                           // 0 along the zone's longest side, 1 along the streets nearby
+float g_parkRot = 0;                            // extra turn of the layout, degrees
+bool  g_parkJoin = true;                        // lead the outer path ends to the nearest streets / footpaths
+bool  g_parkSurface = false; int g_parkSurfKind = 0;   // decorative surface on the square: l2, l3, l4, basic road
+static const char* kSurfTool[4] = { "second_road_l2", "second_road_l3", "second_road_l4", "second_road_basicroad" };
+static const int kSurfType[4] = { 2, 3, 4, 0 };   // line type (start r8 / update type): l2 = 2 seen in game, the others assumed by their order
 bool  g_parkOpen = false, g_parkDirty = false, g_parkClip = true, g_parkFount = true;
 // road round the park (user, 2026-11-29: "parks have no perimeter road button - a choice between a footpath and a road
 // for cars"): 0 none, 1 footpath along the outline, 2 asphalt street with arcs at the corners; the park's own paths
@@ -89,7 +99,7 @@ float SegDist(const PathSeg& s, float u, float v, float* pu = nullptr, float* pv
 void GenPark() {
     Park& p = g_park;
     Area& a = p.a;
-    p.paths.clear(); p.links.clear(); p.items.clear(); p.edge.clear(); p.trees.clear();
+    p.paths.clear(); p.links.clear(); p.items.clear(); p.edge.clear(); p.trees.clear(); p.surf.clear();
     // existing lines in the park frame: roads (kept 7 m away) and footpaths (4 m)
     std::vector<PathSeg> roads, foot;
     {   std::vector<std::vector<V3>> L;
@@ -476,21 +486,35 @@ void GenPark() {
         for (auto& s : spots) if (place(s.at.u, s.at.v, small, s.hint < 0 ? smallNo : s.hint)) ++smallNo;
         for (auto& b : blocks) if (rnd() < deco * 0.8f && place(b.u, b.v, small, smallNo)) ++smallNo;
     }
-    // each decoration joined to the nearest path from its nearest footpath connection
+    // every footpath entrance of every decoration joined to the nearest path (user, 2026-11-30: "buildings in parks
+    // are not joined to the footpath, or not all"); entrances under 6 m apart share one link; a link shorter than the
+    // game's 5.5 m minimum lands further along the path
+    int itemLinks = 0, itemFree = 0;
     for (auto& it : p.items) {
-        float bestL = 1e9f; PathSeg best{};
+        std::vector<V2> done;
         for (auto& c : all[it.type].conns) {
             if (c.kind != 0) continue;
             V2 o = ParkTurn(it.rot, c.x, c.z);
             float su = it.ou + o.u, sv = it.ov + o.v;
+            bool twin = false; for (auto& q : done) if (hypotf(q.u - su, q.v - sv) < 3) twin = true;
+            if (twin) continue;
+            float bestL = 1e9f; PathSeg best{};
             for (auto& s : p.paths) {
                 float qu, qv, d = SegDist(s, su, sv, &qu, &qv);
+                if (d < 5.5f) {          // too short for the game: slide along the path until the link is 5.5 m long
+                    float L = hypotf(s.u2 - s.u1, s.v2 - s.v1); if (L < 0.1f) continue;
+                    float slide = sqrtf(std::max(0.0f, 5.5f * 5.5f - d * d)) + 0.2f, tu = (s.u2 - s.u1) / L, tv = (s.v2 - s.v1) / L;
+                    float t = (qu - s.u1) * tu + (qv - s.v1) * tv;
+                    float t2 = t + slide <= L ? t + slide : t - slide; if (t2 < 0 || t2 > L) continue;
+                    qu = s.u1 + tu * t2; qv = s.v1 + tv * t2; d = hypotf(qu - su, qv - sv);
+                }
                 // landing within 5 m of the path's own corner: on the corner (a cut that close leaves a piece the game drops)
                 if (hypotf(qu - s.u1, qv - s.v1) < 5) { qu = s.u1; qv = s.v1; } else if (hypotf(qu - s.u2, qv - s.v2) < 5) { qu = s.u2; qv = s.v2; }
-                if (d < bestL) { bestL = d; best = { su, sv, qu, qv }; }
+                d = hypotf(qu - su, qv - sv);
+                if (d >= 5.5f && d < bestL) { bestL = d; best = { su, sv, qu, qv }; }
             }
+            if (bestL < 45) { p.links.push_back(best); done.push_back({ su, sv }); ++itemLinks; } else ++itemFree;
         }
-        if (bestL >= 5 && bestL < 40) p.links.push_back(best);
     }
     // outer ends led to the nearest street (crossing it: the game joins a footpath to a finished road only by a
     // crossing) or footpath, up to 35 m away
@@ -512,6 +536,7 @@ void GenPark() {
     }
     int linked = 0;
     std::vector<V2> streetLinks;                // crossings over a street 35 m apart at least (the game refuses them closer)
+    if (!g_parkJoin) ends.clear();
     for (auto& e : ends) {
         if (!ringLay) {          // an end shared by two pieces or lying on another path is a junction, not an outer end
             int deg = 0; bool on = false;
@@ -540,7 +565,7 @@ void GenPark() {
     // the perimeter ring joins the streets and footpaths outside: up to 4 links for a footpath ring, 2 short streets
     // for a road ring (a street piece may end on a node of another but not in its middle, so the ring leg is split
     // where the joining street meets it)
-    if (!p.ringRoads.empty() || !ringFoot.empty()) {
+    if (g_parkJoin && (!p.ringRoads.empty() || !ringFoot.empty())) {
         const bool road = !p.ringRoads.empty();
         std::vector<std::pair<float, std::pair<V2, V2>>> cand;      // length, ring point -> outside point
         auto outside = [&](float u, float v, V2& q) {
@@ -589,6 +614,67 @@ void GenPark() {
         }
         Log("park: perimeter %s, %d joins to the outside", road ? "street" : "footpath", (int)used.size());
     }
+    // dead ends (user, 2026-11-30: "strange dead ends"): a path piece whose end touches nothing - no other piece, no
+    // link, no decoration entrance, no outer link - is removed, again and again until every end leads somewhere
+    {   int removed = 0;
+        auto key = [](float u, float v) { return std::make_pair((int)lroundf(u * 4), (int)lroundf(v * 4)); };
+        for (int pass = 0; pass < 40; ++pass) {
+            std::map<std::pair<int, int>, int> deg;
+            for (auto& s : p.paths) { deg[key(s.u1, s.v1)]++; deg[key(s.u2, s.v2)]++; }
+            for (auto& s : p.links) { deg[key(s.u1, s.v1)] += 2; deg[key(s.u2, s.v2)] += 2; }   // a link end is anchored
+            for (auto& s : ringFoot) { deg[key(s.u1, s.v1)] += 2; deg[key(s.u2, s.v2)] += 2; }
+            bool any = false;
+            for (size_t k = 0; k < p.paths.size();) {
+                const PathSeg& s = p.paths[k]; bool dead = false;
+                bool carries = false;          // a piece a link lands on stays (the decoration / street link needs it)
+                for (auto& l : p.links) if (SegDist(s, l.u1, l.v1) < 0.6f || SegDist(s, l.u2, l.v2) < 0.6f) carries = true;
+                if (carries) { ++k; continue; }
+                for (int e = 0; e < 2 && !dead; ++e) {
+                    float eu = e ? s.u2 : s.u1, ev = e ? s.v2 : s.v1;
+                    if (deg[key(eu, ev)] >= 2) continue;
+                    bool onOther = false;      // ending in the middle of another piece is a junction
+                    for (size_t m = 0; m < p.paths.size() && !onOther; ++m) if (m != k && SegDist(p.paths[m], eu, ev) < 0.6f) onOther = true;
+                    for (auto& l : p.links) if (!onOther && SegDist(l, eu, ev) < 0.6f) onOther = true;
+                    if (!onOther) dead = true;
+                }
+                if (dead) { p.paths.erase(p.paths.begin() + k); ++removed; any = true; } else ++k;
+            }
+            if (!any) break;
+        }
+        // links to removed paths go too
+        int lost = 0;
+        for (size_t k = 0; k < p.links.size();) {
+            const PathSeg& l = p.links[k]; bool ok = false;
+            for (auto& s : p.paths) if (SegDist(s, l.u2, l.v2) < 0.6f || SegDist(s, l.u1, l.v1) < 0.6f) ok = true;
+            for (auto& s : ringFoot) if (SegDist(s, l.u2, l.v2) < 0.6f || SegDist(s, l.u1, l.v1) < 0.6f) ok = true;
+            if (!p.ringRoads.empty()) ok = true;
+            if (ok) ++k; else { p.links.erase(p.links.begin() + k); ++lost; }
+        }
+        Log("park: %d dead-end path pieces removed, %d links lost with them; decoration entrances linked %d, left free %d", removed, lost, itemLinks, itemFree);
+    }
+    // decorative surface on the square (the game's area tool lays strips 2.4 m apart): the round square, or the ground
+    // round the main decoration; the decorations' own footprints are left out
+    if (g_parkSurface && !g_parkTextMode) {
+        float R = plazaR > 0 ? plazaR - 1.5f : (hasCentre ? centreR + 2 : 0);
+        V2 c0 = plazaR > 0 ? V2{ cu, cv } : centreAt;
+        for (float dv = -R + 1.2f; R > 3 && dv <= R - 1.2f; dv += 2.4f) {
+            float h = sqrtf(std::max(0.0f, R * R - dv * dv)); if (h < 1.5f) continue;
+            std::vector<std::pair<float, float>> iv{ { c0.u - h, c0.u + h } };
+            float v = c0.v + dv;
+            for (auto& it : p.items) {
+                if (fabsf(v - it.v) > it.d / 2 + 1.5f) continue;
+                std::vector<std::pair<float, float>> nx;
+                for (auto& x : iv) {
+                    float a0 = it.u - it.w / 2 - 1.5f, a1 = it.u + it.w / 2 + 1.5f;
+                    if (a1 <= x.first || a0 >= x.second) { nx.push_back(x); continue; }
+                    if (a0 > x.first) nx.push_back({ x.first, a0 }); if (a1 < x.second) nx.push_back({ a1, x.second });
+                }
+                iv.swap(nx);
+            }
+            for (auto& x : iv) if (x.second - x.first >= 3) p.surf.push_back({ x.first, v, x.second, v });
+        }
+        Log("park: decorative surface '%s', radius %.0f m, %d strips", kSurfTool[g_parkSurfKind & 3], R, (int)p.surf.size());
+    }
     // trees, 3 m clear of paths, links and decorations; density 0 = none
     if (dens > 0.01f) {
         const float ts = S.treeStep / (0.45f + dens * 1.1f);
@@ -598,6 +684,7 @@ void GenPark() {
             if (!ParkFree(tu, tv) || !ParkFree(tu + 2, tv) || !ParkFree(tu - 2, tv) || !ParkFree(tu, tv + 2) || !ParkFree(tu, tv - 2)) return;
             for (auto& s : p.paths) if (SegDist(s, tu, tv) < 3) return;
             for (auto& s : p.links) if (SegDist(s, tu, tv) < 3) return;
+            for (auto& s : p.surf) if (SegDist(s, tu, tv) < 3) return;
             for (auto& it : p.items) if (fabsf(tu - it.u) < it.w / 2 + 3 && fabsf(tv - it.v) < it.d / 2 + 3) return;
             for (auto& t : p.trees) if (hypotf(t.first.u - tu, t.first.v - tv) < gap) return;
             p.trees.push_back({ { tu, tv }, type });
@@ -702,13 +789,13 @@ void GenPark() {
 
 void SetParkArea(const std::vector<V3>& pts) {
     Park& p = g_park;
-    p = Park(); p.ok = true;
+    p = Park(); p.ok = true; p.outline = pts;
     Area& a = p.a; a.ok = true; a.pts = pts;
     size_t n = pts.size(), best = 0; float bl = -1;
     for (size_t i = 0; i < n; ++i) { const V3 &x = pts[i], &y = pts[(i + 1) % n]; float l = hypotf(y.x - x.x, y.z - x.z); if (l > bl) { bl = l; best = i; } }
     const V3 &x = pts[best], &y = pts[(best + 1) % n];
     a.ux = (y.x - x.x) / bl; a.uz = (y.z - x.z) / bl; a.vx = -a.uz; a.vz = a.ux; a.o = x;
-    {   // the park's axes follow the streets in and round the zone (user, 2026-11-29: the boulevard was not parallel
+    if (g_parkAxis == 1) {   // the park's axes follow the streets in and round the zone (user, 2026-11-29: the boulevard was not parallel
         // to the streets already there): length-weighted mean direction of game road pieces within 40 m of the
         // outline's box, taken modulo 90 deg; the outline's longest side when there are none
         float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
@@ -740,6 +827,10 @@ void SetParkArea(const std::vector<V3>& pts) {
             a.ux = cosf(ang); a.uz = sinf(ang); a.vx = -a.uz; a.vz = a.ux;
             Log("park: axes follow the streets nearby (%.0f m of road, %.1f deg)", tot, ang * 180 / kPi);
         }
+    }
+    if (fabsf(g_parkRot) > 0.01f) {    // the player's turn on top
+        float ang = atan2f(a.uz, a.ux) + g_parkRot * kPi / 180;
+        a.ux = cosf(ang); a.uz = sinf(ang); a.vx = -a.uz; a.vz = a.ux;
     }
     a.minU = a.minV = 1e9f; a.maxU = a.maxV = -1e9f;
     for (auto& q : pts) { V2 l = WorldToLocal(a, q); a.local.push_back(l); a.minU = std::min(a.minU, l.u); a.maxU = std::max(a.maxU, l.u); a.minV = std::min(a.minV, l.v); a.maxV = std::max(a.maxV, l.v); }
@@ -793,6 +884,11 @@ void ParkBuild() {
         j.a = LocalToWorld(p.a, rd.u1, rd.v1, 0); j.b = LocalToWorld(p.a, rd.u2, rd.v2, 0);
         jobs.push_back(j); g_parkKinds.push_back(1);
     }
+    for (auto& s : p.surf) {           // decorative surface strips first: they lie under the paths and decorations
+        eng::InstantJob j; j.kind = 3; j.mgr = 0xf7a8; j.lineType = kSurfType[g_parkSurfKind & 3]; j.sub = 0; j.arg = -20; j.type = kSurfTool[g_parkSurfKind & 3];
+        j.a = LocalToWorld(p.a, s.u1, s.v1, 0); j.b = LocalToWorld(p.a, s.u2, s.v2, 0);
+        jobs.push_back(j); g_parkKinds.push_back(1);
+    }
     for (auto& it : p.items) {
         eng::InstantJob j; j.kind = 0; j.type = all[it.type].id;
         j.a = LocalToWorld(p.a, it.ou, it.ov, 0);
@@ -802,7 +898,7 @@ void ParkBuild() {
     for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] < (int)p.paths.size()) addPiece(pieces[k]);
     for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] >= (int)p.paths.size()) addPiece(pieces[k]);
     g_parkJobsB = (int)p.items.size();
-    g_parkJobsP = (int)pieces.size() + (int)p.ringRoads.size();
+    g_parkJobsP = (int)pieces.size() + (int)p.ringRoads.size() + (int)p.surf.size();
     for (auto& t : p.trees) {           // trees last: the game plants saplings that grow over time
         eng::InstantJob j; j.kind = 6; j.type = ParkTreeType(t.second); j.a = LocalToWorld(p.a, t.first.u, t.first.v, 0);
         jobs.push_back(j); g_parkKinds.push_back(2);
@@ -844,8 +940,9 @@ void ParkTick() {
         char arg[128] = "";
         if (FILE* f = _wfopen(pf.c_str(), L"r")) { if (!fgets(arg, sizeof(arg), f)) arg[0] = 0; fclose(f); }
         if (!eng::InstantBusy() && DeleteFileW(pf.c_str())) {
-            char seed[64] = ""; float dx = 0, dz = 0, w = 160, h = 110; int build = 1;
-            sscanf(arg, "%63s %f %f %d %f %f", seed, &dx, &dz, &build, &w, &h);
+            char seed[64] = ""; float dx = 0, dz = 0, w = 160, h = 110; int build = 1, surf = 0;
+            sscanf(arg, "%63s %f %f %d %f %f %d", seed, &dx, &dz, &build, &w, &h, &surf);   // surf: decorative surface kind + 1
+            if (surf > 0) { g_parkSurface = true; g_parkSurfKind = (surf - 1) & 3; }
             if (seed[0] == 'P') ParkSeedParse(seed);
             {   // test: DistrictPlanner.parktext = "<planting mode 0-4> [text]" - the way of planting and a text of plants
                 std::wstring tf = GameDir() + L"DistrictPlanner.parktext";
@@ -873,7 +970,8 @@ void DrawPark() {
     if (!g_park.ok) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     DrawPolyline(dl, [&] { auto o = g_park.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(120, 220, 120, 200), 2.0f);
-    for (auto& e : g_park.edge) DrawPolyline(dl, e, IM_COL32(40, 160, 60, 230), 2.0f);
+    if (g_park.cutCells > 0) for (auto& e : g_park.edge) DrawPolyline(dl, e, IM_COL32(40, 160, 60, 160), 1.5f);   // only where the zone was cut
+    for (auto& s : g_park.surf) DrawBand(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), 2.4f, IM_COL32(170, 170, 160, 170));
     // the zone map style: roads orange bands with kerbs, footpaths green bands, trees as crowns of ~3 m (user, 2026-11-30:
     // "mark the trees more visibly")
     for (auto& s : g_park.ringRoads) DrawBand(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), g_drawRoadW, IM_COL32(255, 140, 30, 175));
@@ -967,6 +1065,20 @@ void ParkPanel() {
     const char* kinds[] = { T("тропа"), T("гравий"), T("асфальт") };
     ImGui::SetNextItemWidth(FitW(200)); ImGui::Combo(NL(T("покрытие дорожек")), &g_parkPathKind, kinds, 3);
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
+    re |= ImGui::Checkbox(T("присоединять к ближайшим дорогам и дорожкам"), &g_parkJoin);
+    re |= ImGui::Checkbox(T("декоративное покрытие площади"), &g_parkSurface);
+    if (g_parkSurface) {
+        const char* sk[4] = { T("плитка 1"), T("плитка 2"), T("плитка 3"), T("асфальт") };
+        FlowSameLine(); if (void* ic = Icon(kSurfTool[g_parkSurfKind & 3])) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(22, 22)); FlowSameLine(); }
+        ImGui::SetNextItemWidth(FitW(140)); re |= ImGui::Combo("##surf", &g_parkSurfKind, sk, 4);
+    }
+    {   bool turn = false;
+        const char* am[2] = { T("по длинной стороне зоны"), T("по улицам рядом") };
+        ImGui::SetNextItemWidth(FitW(200)); turn |= ImGui::Combo(NL(T("оси парка")), &g_parkAxis, am, 2);
+        ImGui::SetNextItemWidth(FitW(200)); turn |= ImGui::SliderFloat(NL(T("поворот раскладки, °")), &g_parkRot, -90, 90, "%.0f");
+        if (turn && g_park.ok && !ImGui::IsMouseDown(0)) { auto o = g_park.outline; SetParkArea(o); }
+        else if (turn) g_parkDirty = true;
+    }
     {   const char* rk[] = { T("нет"), T("пешеходная дорожка"), T("автомобильная улица") };
         ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::Combo(NL(T("дорога по контуру парка")), &g_parkRing, rk, 3); }
     re |= ParkPlantsUI();
@@ -974,7 +1086,7 @@ void ParkPanel() {
     if (g_park.ok) { FlowSameLine(); ImGui::TextDisabled(g_park.water ? T("водоподстанция рядом есть") : T("нет водоподстанции в 240 м — без фонтанов")); }
     if (re && g_park.ok && !ImGui::IsMouseDown(0)) GenPark();
     else if (re && g_park.ok) g_parkDirty = true;
-    if (g_parkDirty && g_park.ok && !ImGui::IsMouseDown(0)) { g_parkDirty = false; GenPark(); }
+    if (g_parkDirty && g_park.ok && !ImGui::IsMouseDown(0)) { g_parkDirty = false; auto o = g_park.outline; if (o.size() >= 3) SetParkArea(o); else GenPark(); }
     if (!g_parkNote.empty()) ImGui::TextWrapped("%s", g_parkNote.c_str());
     ImGui::BeginDisabled(!g_park.ok || (g_park.paths.empty() && g_park.trees.empty()) || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Построить парк"), ImVec2(220, 0))) ParkBuild();
