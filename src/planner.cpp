@@ -1555,7 +1555,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             auto reach = [&](const Blk& a, const Blk& b) {
                 V2 ma = mid(a), mb = mid(b);
                 float span = 0.5f * ((a.u1 - a.u0 + a.v1 - a.v0) / 2 + (b.u1 - b.u0 + b.v1 - b.v0) / 2);
-                return fabsf(ma.u - mb.u) + fabsf(ma.v - mb.v) + span <= R;
+                return fabsf(ma.u - mb.u) + fabsf(ma.v - mb.v) + span <= 0.9f * R;   // the walk goes round the blocks: a tenth spare
             };
             std::vector<char> cov(blks.size(), 0);
             // blocks no building of the kind reaches after n: one more of the kind each (at most n more) - 3 shops for
@@ -1568,7 +1568,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 if (all[t].id == "shop_grocerystore" && all[t].category == "SHOP" && all[t].workers * all[t].serve > 0) { proto = MakeItem((int)t); break; }
             for (int e = 0; ; ++e) {
                 if (e >= nAll) {
-                    if (nAll < 2 * n && std::count(cov.begin(), cov.end(), 0) > 0) { svcAll.push_back(proto); ++nAll; } else break;
+                    if (nAll < 3 * n && std::count(cov.begin(), cov.end(), 0) > 0) { svcAll.push_back(proto); ++nAll; } else break;
                 }
                 int best = -1, bestN = -1, bestSc = 0;
                 for (size_t a2 = 0; a2 < blks.size(); ++a2) {
@@ -3251,9 +3251,18 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
         };
         // the whole plan with its rounds takes at most ~1 min (user, 2026-11-29: "no more than 1 minute"): rounds stop at 50 s (in-game a 118 ha plan takes ~8 s)
         auto inTime = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_planStart).count() + planSec < 55; };   // from the start of the whole MakePlan   // the next round must also end in time
-        for (int pass = 0; pass < 2; ++pass)
-        for (int k = 0; k < 3; ++k)
-            for (int round = 0; round < kMax[k] * std::max(1, (int)(area / 500000)) && r.normFar[k] > 0 && (area < 600000 || (planSec < 25 && area < 4000000)) && inTime(); ++round) {
+        // Steady results (user, 2026-11-30): the kinds took their rounds in turn - shops first - and when the time ran
+        // out the schools got none (in-game 61 or 134 houses past the school norm from run to run). Each round now goes
+        // to the kind with the most houses past its norm; a kind leaves when a round no longer helps it.
+        int roundsLeft[3]; bool kindDone[3] = { false, false, false };
+        for (int k = 0; k < 3; ++k) roundsLeft[k] = 2 * kMax[k] * std::max(1, (int)(area / 500000));
+        const bool roundsOk = !getenv("NOROUNDS") && (area < 600000 || (planSec < 25 && area < 4000000));
+        while (roundsOk && inTime()) {
+            int k = -1;
+            for (int q = 0; q < 3; ++q) if (!kindDone[q] && roundsLeft[q] > 0 && r.normFar[q] > 0 && (k < 0 || r.normFar[q] > r.normFar[k])) k = q;
+            if (k < 0) break;
+            --roundsLeft[k];
+            {
                 // the house past the norm with most others past it around: a small one of that kind in a street-row
                 // house slot near it (the rest of the plan stays where it was); else one more in the pool
                 const float R = NormRadius(kNorm3[k]);
@@ -3297,7 +3306,7 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
                         kWhat[k], r.normFar[k], r.normWalk[k], catalog::All()[small].id.c_str(), at.u, at.v, bestN, t.normFar[k], t.normWalk[k], farSum(r), farSum(t), unc(r), unc(t), r.capacity, t.capacity);
                     if (!(better(t, r, k))) { in.forceSvc.pop_back(); tried = false; if (t.normFar[k] == r.normFar[k] && farSum(t) == farSum(r)) dead[k].push_back(at); }
                 }
-                if (!tried && !inTime()) break;
+                if (!tried && !inTime()) break;      // the while: out of time
                 if (!tried) {
                 add = std::clamp(r.normFar[k] / 40, 1, k == 0 ? 6 : 2);
                 {   float res = 0;
@@ -3307,9 +3316,10 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
                 in.extraNorm[k] += add;
                 t = MakePlanOnce(in);
                 Log("[%.0f s] %s: %d houses past the norm (max %.0f m) -> %d more: %d past, max %.0f m", std::chrono::duration<double>(std::chrono::steady_clock::now() - g_planStart).count(), kWhat[k], r.normFar[k], r.normWalk[k], in.extraNorm[k], t.normFar[k], t.normWalk[k]);
-                if (better(t, r, k)) r = t; else { in.extraNorm[k] -= add; break; }
+                if (better(t, r, k)) r = t; else { in.extraNorm[k] -= add; kindDone[k] = true; }
                 } else r = t;
             }
+        }
     }
     if (!in.autoStops || in.stopType < 0) return r;
     // only when many houses are out of reach: 9 far houses of 106 gave 3 stops for 600 residents (user: "very strange")
