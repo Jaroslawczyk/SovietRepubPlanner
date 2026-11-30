@@ -216,6 +216,7 @@ struct PlanInput {
     std::vector<V2> noMirror;                       // house centres that stay unmirrored (no footpath found when mirrored)
     float houseTilt = 0;                            // housing variety: turn houses by up to this many degrees (lot permitting)
     float stopCover = 0.8f;                         // village auto stops: straight cover radius = walkRadius * this
+    bool  perimeter = false;                        // microdistricts as perimeter blocks: houses only along the block edges, end to end; the courtyard keeps the services and green
     bool  noServiceRows = false;                    // village: no deeper rows for shops / kindergartens / schools (they cost house lots)
     bool  stopsAllStreets = false;                  // microdistricts: stops also on the streets parallel to the main one, in the main street's stop columns
     float walkRadius = 400;                         // how tooFar residents walk to a stop
