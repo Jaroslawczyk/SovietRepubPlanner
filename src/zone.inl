@@ -10,6 +10,9 @@ static ZoneArea g_zone;
 static int g_zoneLoad = 95;             // load of the workplaces, %
 static float g_zoneShift = 3.1f;        // people per workplace for round-the-clock work (user: "shift 3.1")
 static std::vector<eng::ZoneBld> g_zoneB; static DWORD g_zoneT = 0;
+static std::vector<std::vector<V3>> g_zoneRoads, g_zonePaths;   // game roads / footpaths with a point in the zone (drawn on the map)
+struct ZoneFoot { V3 c[4]; ImU32 fill, line; };
+static std::vector<ZoneFoot> g_zoneFoot;      // footprints of the buildings in the zone, corners on the ground
 static std::vector<std::pair<std::string, std::array<float, 4>>> g_zonePrices; static bool g_zoneLogDue = false;
 
 void SetZoneArea(const std::vector<V3>& pts) { g_zone.ok = true; g_zone.pts = pts; g_zoneT = 0; }
@@ -125,6 +128,33 @@ void ZonePanel() {
         g_zoneT = GetTickCount();
         std::vector<eng::ZoneBld> all; eng::ZoneScan(all);
         g_zoneB.clear(); for (auto& b : all) if (ZoneInside(b.pos)) g_zoneB.push_back(b);
+        {   // what stands there, drawn on the map like a plan in reverse (user, 2026-11-30)
+            std::vector<std::vector<V3>> L;
+            eng::ListNetLines(0xf7a0, L); g_zoneRoads.clear();
+            for (auto& l : L) for (auto& p : l) if (ZoneInside(p)) { g_zoneRoads.push_back(l); break; }
+            g_zonePaths.clear();
+            for (int mo : { 0xf968, 0xf7a8, 0xf908, 0xf8b0 }) { eng::ListNetLines(mo, L); for (auto& l : L) for (auto& p : l) if (ZoneInside(p)) { g_zonePaths.push_back(l); break; } }
+            for (auto* set : { &g_zoneRoads, &g_zonePaths }) for (auto& l : *set) for (auto& p : l) p.y += 0.5f;
+            g_zoneFoot.clear();
+            const auto& cat = catalog::All();
+            static std::map<std::string, int> byId;
+            if (byId.empty()) for (size_t i = 0; i < cat.size(); ++i) byId[cat[i].id] = (int)i;
+            for (auto& b : g_zoneB) {
+                auto it = byId.find(b.id); if (it == byId.end()) continue;
+                const BuildingType& t = cat[it->second];
+                if (!(t.sx > 0 && t.sx < 500 && t.sz > 0 && t.sz < 500) || !(b.yaw == b.yaw)) continue;
+                ZoneFoot f; float c = cosf(b.yaw), sn = sinf(b.yaw);
+                const float cx[4] = { -0.5f, 0.5f, 0.5f, -0.5f }, cz[4] = { -0.5f, -0.5f, 0.5f, 0.5f };
+                for (int k = 0; k < 4; ++k) {
+                    float mx = cx[k] * t.sx, mz = cz[k] * t.sz;
+                    f.c[k] = { b.pos.x + mx * c + mz * sn, 0, b.pos.z - mx * sn + mz * c };
+                    f.c[k].y = eng::TerrainHeight(f.c[k].x, f.c[k].z) + 0.5f;
+                }
+                f.fill = b.site ? IM_COL32(240, 120, 30, 90) : CategoryColor(t.category, 90);
+                f.line = b.site ? IM_COL32(240, 120, 30, 230) : IM_COL32(30, 30, 30, 200);
+                g_zoneFoot.push_back(f);
+            }
+        }
         eng::ResourcePrices(g_zonePrices);
         g_zoneLogDue = true;
     }
@@ -152,6 +182,8 @@ void ZonePanel() {
     }
     ImGui::Separator();
     ImGui::Text(T("Зданий в зоне: %d, из них стройплощадок: %d"), (int)g_zoneB.size(), sites);
+    // jobs of the zone as they are now, apart from the shift calculation below (user, 2026-11-30)
+    ImGui::TextColored(ImVec4(0.1f, 0.35f, 0.6f, 1), T("Рабочих мест в зоне: %d  ·  занято сейчас: %d  ·  свободно: %d"), wNeed, wNow, std::max(0, wNeed - wNow));
     // ---- to finish
     ImGui::SeparatorText(T("Чтобы достроить"));
     if (left.empty()) ImGui::TextDisabled("%s", T("Недостроенного в зоне нет."));
@@ -221,7 +253,34 @@ void DrawZone() {
     auto o = g_zone.pts; if (!o.empty()) o.push_back(o[0]);
     for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.5f;
     DrawPolyline(dl, o, IM_COL32(230, 180, 40, 220), 2.5f);
-    for (auto& b : g_zoneB) { ImVec2 sp; V3 p = b.pos; p.y += 2; if (Proj(p, sp)) dl->AddCircleFilled(sp, 4, b.site ? IM_COL32(240, 120, 30, 230) : IM_COL32(80, 160, 230, 200)); }
+    // drawn cheaply and safely (a whole-map zone crashed in the video driver): heights and corners come from the
+    // refresh, only what is on screen is drawn, at most ~6000 lines and 2000 footprints a frame
+    ImVec2 ds = ImGui::GetIO().DisplaySize;
+    auto onScreen = [&](const ImVec2& a) { return a.x == a.x && a.y == a.y && a.x > -ds.x && a.x < 2 * ds.x && a.y > -ds.y && a.y < 2 * ds.y; };
+    int budget = 6000;
+    auto lines = [&](const std::vector<std::vector<V3>>& set, ImU32 col, float th) {
+        for (auto& l : set) {
+            ImVec2 prev; bool have = false;
+            for (auto& p : l) {
+                ImVec2 sp; bool ok = Proj(p, sp) && onScreen(sp);
+                if (ok && have && budget-- > 0) dl->AddLine(prev, sp, col, th);
+                prev = sp; have = ok;
+            }
+            if (budget <= 0) return;
+        }
+    };
+    lines(g_zoneRoads, IM_COL32(70, 70, 78, 220), 5.0f);
+    lines(g_zonePaths, IM_COL32(235, 235, 235, 220), 2.0f);
+    int nb = 0;
+    for (auto& f : g_zoneFoot) {
+        if (nb >= 2000) break;
+        ImVec2 g[4]; bool ok = true;
+        for (int k = 0; k < 4 && ok; ++k) ok = Proj(f.c[k], g[k]) && onScreen(g[k]);
+        if (!ok) continue;
+        ++nb;
+        dl->AddQuadFilled(g[0], g[1], g[2], g[3], f.fill);
+        dl->AddQuad(g[0], g[1], g[2], g[3], f.line, 1.5f);
+    }
 }
 
 void ZoneWindow() {

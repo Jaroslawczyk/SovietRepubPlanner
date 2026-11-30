@@ -1,6 +1,7 @@
 ﻿// Access to the game engine (C3DDLL64.dll) through IAT hooks in SOVIET64.exe.
 #include <deque>
 #include "common.h"
+#include <psapi.h>
 #include <cmath>
 #include <algorithm>
 #include <queue>
@@ -341,11 +342,16 @@ static BldVoid_t f_HmOpen, f_HmClose;
 typedef float (*TerrScale_t)(void*);
 static TerrScale_t f_TerrScale;
 
+static double GameMemGB() {
+    PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof(pm);
+    GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm));
+    return pm.PrivateUsage / 1073741824.0;
+}
 void QueueLevel(const std::vector<V3>& pts) {
     std::lock_guard<std::mutex> l(g_lvlMx);
     g_lvlPts = pts; g_lvlStage = 0;
     g_lvlLeft = (int)pts.size();
-    Log("level: queued %d points", (int)pts.size());
+    Log("level: queued %d points, game %.2f GB", (int)pts.size(), GameMemGB());
 }
 int LevelPending() { return g_lvlLeft; }
 
@@ -372,7 +378,7 @@ void LevelTick() {
             if (d > 0.3f) ++off;
         }
         { V3 p0{ g_lvlPts[0].x, 0, g_lvlPts[0].z }; Log("level: first point target %.2f, now %.2f", g_lvlPts[0].y, o_TerrHeight(g_terrain, &p0)); }
-        Log("level: done, worst deviation %.2f m, points off by more than 0.3 m: %d of %d", worst, off, (int)g_lvlPts.size());
+        Log("level: done, worst deviation %.2f m, points off by more than 0.3 m: %d of %d, game %.2f GB", worst, off, (int)g_lvlPts.size(), GameMemGB());
         g_lvlLeft = 0; return;
     }
     float worst = 0;
@@ -405,7 +411,9 @@ void LevelTick() {
             c.first += t.y; ++c.second;
         }
     }
+    Log("level: before open %.2f GB", GameMemGB());
     f_HmOpen(g_terrain);
+    Log("level: after open %.2f GB", GameMemGB());
     for (auto& kv : cells) {
         int cx = (int)(kv.first >> 32), cz = (int)(kv.first & 0xffffffffu);
         float target = (float)(kv.second.first / kv.second.second);
@@ -416,7 +424,9 @@ void LevelTick() {
         o_EdRL(g_terrain, &q, 0.2f, 0.3f, -1.0f, lim, false);
     }
     Log("level: %d heightmap texels set", (int)cells.size());
+    Log("level: before close %.2f GB", GameMemGB());
     f_HmClose(g_terrain);
+    Log("level: after close %.2f GB", GameMemGB());
     Log("level: edited %d points, height scale %.2f, worst gap before %.2f m", (int)g_lvlPts.size(), scale, worst);
     g_lvlStage = 1;
 }
@@ -933,7 +943,15 @@ typedef float (*LineCap_t)(void*, int, int, int, unsigned char, unsigned char, u
 static float LineCapacity(int type, int sub) {
     __try { return ((LineCap_t)(Base() + R(0x3bce90)))(Game(), type, sub, 9, 1, 0, 0); } __except (1) { return -1; }
 }
+static int g_probeCount = 0;    // probes asked of the game (each keeps a preview in memory)
+// Each probe leaves the game's preview of the piece in memory (in-game 2026-11-30: one big build made ~115 000 wire
+// probes - up to 10 000 for one wire - and ~2.7 GB more, the PC froze swapping). A whole build gets a budget; past it
+// a probe answers "refused" without asking the game.
+static int g_probeBudget = 1 << 30; static DWORD g_probeBudgetAt = 0;   // lifted 15 min after the build started
 static bool LineProbe(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
+    if (g_probeBudgetAt && GetTickCount() - g_probeBudgetAt > 15 * 60 * 1000) { g_probeBudget = 1 << 30; g_probeBudgetAt = 0; }
+    if (g_probeBudget <= 0) { static DWORD lastLog = 0; if (GetTickCount() - lastLog > 5000) { lastLog = GetTickCount(); Log("probe budget of the build used up: further probes refused (memory)"); } return false; }
+    --g_probeBudget; ++g_probeCount;
     g_probe = true; int r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b); g_probe = false;
     return r == 1;
 }
@@ -1140,8 +1158,10 @@ int ToolOrder(const std::string& id) {
     auto it = order.find(k);
     return it == order.end() ? -1 : it->second;
 }
+static int g_repairBudget = 1500;      // probes left for the driveway repairs of the current build
 void QueueInstant(const std::vector<InstantJob>& jobs) {
     std::lock_guard<std::mutex> l(g_instMx);
+    if (jobs.size() > 300) { g_repairBudget = 1500; gx::g_probeBudget = 6000; gx::g_probeBudgetAt = GetTickCount(); }   // a new whole build (retry batches keep what is left)
     g_inst = jobs; g_instRes.assign(jobs.size(), -999); g_instAt = 0; g_instN = jobs.size(); g_instOrig.clear(); g_instRetried = false; g_instBusy = !jobs.empty();
     Log("instant build: %d jobs queued", (int)jobs.size());
 }
@@ -1530,7 +1550,13 @@ static void GameThreadTick() {
                 }
                 Log("instant build: retrying %zu refused street / footpath pieces from the far end", g_instOrig.size());
             }
-            if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done"); return; } at = g_instAt++; j = g_inst[at]; }
+            if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done (%d probes so far, game %.2f GB)", gx::g_probeCount, GameMemGB()); return; } at = g_instAt++; j = g_inst[at]; }
+        if (at % 200 == 0 || (j.kind >= 3 && at % 10 == 0)) {   // memory of the game while the build goes on (user, 2026-11-30: a big district froze the PC)
+            PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof(pm);
+            GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm));
+            MEMORYSTATUSEX ms{}; ms.dwLength = sizeof(ms); GlobalMemoryStatusEx(&ms);
+            Log("instant build: job %zu of %zu (kind %d), game %.2f GB, free RAM %.2f GB", at, g_inst.size(), j.kind, pm.PrivateUsage / 1073741824.0, ms.ullAvailPhys / 1073741824.0);
+        }
         int code;
         if (j.kind == 14) {     // network report of the square j.a +- j.ha into DistrictPlanner.report.txt (and a summary in the log)
             NetReport(j.a, j.ha > 0 ? j.ha : 300);
@@ -1735,7 +1761,7 @@ static void GameThreadTick() {
                     }
                     if (j.mgr == 0xfa20) { j.sub = pickSub; tn = pickName; }
                 }
-                auto P = [&](V3 p, V3 q) { ++probes; return gx::LineProbe(j.mgr, j.lineType, j.sub, j.arg, tn, p, q); };
+                auto P = [&](V3 p, V3 q) { if (probes >= 600) return false; ++probes; return gx::LineProbe(j.mgr, j.lineType, j.sub, j.arg, tn, p, q); };   // at most 600 per wire / pipe (was up to 10 000)
                 auto Build = [&](V3 p, V3 q) { return gx::LineRaw(j.mgr, j.lineType, j.sub, j.arg, tn, p, q) == 1; };
                 // best-first search over pole spots with probes (nothing is built while searching); then the first span
                 // of the found way is built and the search runs again from that pole (now a real one, so the game also
@@ -2226,7 +2252,12 @@ static bool RoadRepair(V3 at, int roadType) {
     const char* tn = roadType < 0 ? "road_mud" : roadType == 0 ? "road_gravel" : roadType == 2 ? "road_asphaltside" : "road_asphalt";
     std::vector<std::vector<V3>> L; ListNetLines(0xf7a0, L);
     int probes = 0;
-    auto P = [&](V3 p, V3 q) { ++probes; return gx::LineProbe(0xf7a0, roadType, 0, -20, tn, p, q); };
+    // every probe leaves the game's preview of the piece in memory (in-game 2026-11-30: ~48 000 probes in one big
+    // build took ~2.7 GB and the PC froze swapping): at most 24 per building and ~1500 per build (g_repairBudget)
+    auto P = [&](V3 p, V3 q) {
+        if (probes >= 24 || g_repairBudget <= 0) return false;
+        ++probes; --g_repairBudget; return gx::LineProbe(0xf7a0, roadType, 0, -20, tn, p, q);
+    };
     auto Bd = [&](V3 p, V3 q) { return gx::LineRaw(0xf7a0, roadType, 0, -20, tn, p, q) == 1; };
     for (auto& ex : exits) {
         std::vector<V3> T;
@@ -2289,6 +2320,7 @@ void ZoneScan(std::vector<ZoneBld>& out) {
         BYTE* b = *it; char nm[64]; ZoneBld z; float yaw;
         if (!b || !ReadWorldBld(b, gp, gr, nm, z.pos, yaw)) continue;
         z.id = strncmp(nm, "MIRRORZ_", 8) == 0 ? std::string(nm + 8) : std::string(nm);
+        z.yaw = yaw;
         BYTE act = 0; ReadMem(b + 0xe58, &act, 1); z.site = act == 1;
         ReadMem(b + 0xc40, &z.wNow, 4); ReadMem(b + 0xdec, &z.wNeed, 4);
         if (z.wNow < 0 || z.wNow > 100000) z.wNow = 0;

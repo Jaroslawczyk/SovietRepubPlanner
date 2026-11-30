@@ -1556,7 +1556,12 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             std::vector<char> cov(blks.size(), 0);
             // blocks no building of the kind reaches after n: one more of the kind each (at most n more) - 3 shops for
             // 4 blocks of 350 m left the 4th block 880 m from a shop
+            // the extra ones only reach far blocks: the smallest of the kind (user, 2026-11-30: "not a big department
+            // store where a shop does not reach - an ordinary grocery, not big and expensive buildings")
             int nAll = n; Item proto{}; for (auto& x : svcAll) if (all[x.type].category == kc[k]) { proto = x; break; }
+            if (int small = PickNormType(in, kc[k], 0.0f); small >= 0) proto = MakeItem(small);
+            if (k == 0) for (size_t t = 0; t < all.size(); ++t)     // daily goods within 400 m: a grocery store will do
+                if (all[t].id == "shop_grocerystore" && all[t].category == "SHOP" && all[t].workers * all[t].serve > 0) { proto = MakeItem((int)t); break; }
             for (int e = 0; ; ++e) {
                 if (e >= nAll) {
                     if (nAll < 2 * n && std::count(cov.begin(), cov.end(), 0) > 0) { svcAll.push_back(proto); ++nAll; } else break;
@@ -1585,14 +1590,6 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 int add = 2 - x.q[k];
                 for (int e = 0; e < add; ++e) svcAll.push_back(proto);
                 x.q[k] = 2; nAll += add;
-            }
-            // more of them than counted at first: each sized to its share of the same places (8 big schools meant for
-            // 5 did not fit the blocks, in-game 382 houses past the school norm)
-            if (nAll > n) {
-                float places = 0; for (auto& x : svcAll) if (all[x.type].category == kc[k]) places += (float)all[x.type].workers * all[x.type].serve;
-                const float per = places * n / nAll / nAll;   // the n buildings' places (the copies added the rest), over all nAll
-                if (int t = PickNormType(in, kc[k], per); t >= 0)
-                    for (auto& x : svcAll) if (all[x.type].category == kc[k]) x = MakeItem(t);
             }
             dealt[k] = true;
             {   std::string at; char buf[48];
