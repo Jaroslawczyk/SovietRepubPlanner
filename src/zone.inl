@@ -15,7 +15,7 @@ enum { ZL_BLD, ZL_NAMES, ZL_CONN, ZL_ROAD, ZL_PATH, ZL_RAIL, ZL_CONV, ZL_PIPE, Z
 int g_zoneLayers = (1 << ZL_N) - 1;
 struct ZoneNet { int mgr; int layer; ImU32 col; float th; };   // th: band width on the ground, m
 static const ZoneNet kZoneNets[] = {      // network managers in G (docs/internals.md), drawn in their own colours
-    { 0xf7a0, ZL_ROAD, IM_COL32(255, 140, 30, 150), 8.0f }, { 0xf968, ZL_PATH, IM_COL32(110, 235, 110, 170), 2.5f },
+    { 0xf7a0, ZL_ROAD, IM_COL32(255, 140, 30, 175), 12.0f }, { 0xf968, ZL_PATH, IM_COL32(110, 235, 110, 170), 2.5f },
     { 0xf908, ZL_RAIL, IM_COL32(70, 45, 30, 190), 4.0f },   { 0xf800, ZL_CONV, IM_COL32(170, 90, 220, 190), 2.0f },
     { 0xfaf0, ZL_PIPE, IM_COL32(60, 130, 255, 200), 1.2f }, { 0xfa98, ZL_HEAT, IM_COL32(230, 50, 40, 200), 1.2f },
     { 0xfa20, ZL_WIRE, IM_COL32(250, 220, 40, 210), 0.8f }, { 0xfa18, ZL_WIRE, IM_COL32(250, 240, 120, 210), 1.0f },
@@ -205,6 +205,8 @@ void ZonePanel() {
             ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + h, p.y + h), bc[i].second);
             ImGui::Dummy(ImVec2(h + 2, h)); ImGui::SameLine(0, 2); ImGui::TextUnformatted(T(bc[i].first));
         }
+        ImGui::SetNextItemWidth(FitW(140));
+        if (ImGui::SliderFloat(NL(T("ширина дорог с тротуарами, м")), &g_drawRoadW, 6, 20, "%.1f")) SettingsSave();
         ImGui::TextDisabled("%s", T("Стройплощадка — оранжевая штриховая обводка. Подключение: залитое — присоединено, полое с красной точкой — свободно. Въезд — серый шестиугольник, вход — синий круг, конвейер — фиолетовые треугольники, вода/канализация/отопление/провод — квадраты своего цвета."));
         ImGui::TreePop();
     }
@@ -428,28 +430,12 @@ void DrawZone() {
     int budget = 20000;
     // a network piece as a band of its width on the ground (user, 2026-11-30: "a thin thread, not as wide as the road"),
     // a disc at every point so bends, junctions and the ends at the nodes have no gaps
-    auto line1 = [&](const std::vector<V3>& l, ImU32 col, float w) {
-        for (size_t q = 0; q + 1 < l.size(); ++q) {
-            const V3 &a = l[q], &b = l[q + 1]; float dx = b.x - a.x, dz = b.z - a.z, len = hypotf(dx, dz);
-            if (len < 0.01f) continue;
-            float nx = -dz / len * w / 2, nz = dx / len * w / 2;
-            V3 c[4] = { { a.x + nx, a.y, a.z + nz }, { b.x + nx, b.y, b.z + nz }, { b.x - nx, b.y, b.z - nz }, { a.x - nx, a.y, a.z - nz } };
-            ImVec2 s4[4]; bool ok = true;
-            for (int k = 0; k < 4 && ok; ++k) ok = Proj(c[k], s4[k]) && onScreen(s4[k]);
-            if (!ok || budget-- <= 0) continue;
-            dl->AddQuadFilled(s4[0], s4[1], s4[2], s4[3], col);
-        }
-        for (auto& p : l) {          // joints: a disc of the band's width
-            ImVec2 sp, se; V3 e{ p.x + w / 2, p.y, p.z };
-            if (!Proj(p, sp) || !onScreen(sp) || !Proj(e, se) || budget-- <= 0) continue;
-            float r = hypotf(se.x - sp.x, se.y - sp.y); if (r > 0.6f) dl->AddCircleFilled(sp, r, col, 12);
-        }
-    };
+    auto line1 = [&](const std::vector<V3>& l, ImU32 col, float w) { DrawBand(dl, l, w, col, &budget); };
     auto lines = [&](const std::vector<std::vector<V3>>& set, ImU32 col, float th) { for (auto& l : set) { if (budget <= 0) return; line1(l, col, th); } };
     for (int k = 0; k < kZoneNetN; ++k) if (g_zoneLayers >> kZoneNets[k].layer & 1) {
         if (kZoneNets[k].mgr == 0xfaf0 && g_zonePipeCol.size() == g_zoneNet[k].size()) {
             for (size_t i = 0; i < g_zoneNet[k].size(); ++i) line1(g_zoneNet[k][i], g_zonePipeCol[i], kZoneNets[k].th);
-        } else lines(g_zoneNet[k], kZoneNets[k].col, kZoneNets[k].th);
+        } else lines(g_zoneNet[k], kZoneNets[k].col, kZoneNets[k].mgr == 0xf7a0 ? g_drawRoadW : kZoneNets[k].th);
         // roads and footpaths: junctions (3 pieces or more) ringed white, dead ends (1 piece, nothing attached) red
         if (k <= 1) for (auto& n : g_zoneNode[k]) {
             if (n.deg == 2) continue;
