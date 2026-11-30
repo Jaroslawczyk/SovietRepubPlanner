@@ -1145,6 +1145,19 @@ void DumpToolRecords(const std::vector<std::string>& want) {
         }
     }
 }
+bool ReplacedTypes(std::vector<std::string>& out) {
+    out.clear();
+    if (!gx::Supported()) return false;
+    BYTE* G = gx::Game(); BYTE* b = nullptr; BYTE* e = nullptr;
+    if (!ReadMem(G + gx::F(0xd280), &b, 8) || !ReadMem(G + gx::F(0xd288), &e, 8) || !b || e <= b || (e - b) / 0x2d0 > 20000) return false;
+    for (; b < e; b += 0x2d0) {
+        char nm[64] = {}; void* repl = nullptr;
+        if (!ReadMem(b, nm, 63) || !ReadMem(b + 0x60, &repl, 8) || !repl || !nm[0] || strncmp(nm, "MIRRORZ_", 8) == 0) continue;
+        std::string k = nm; for (auto& c : k) c = (char)tolower((unsigned char)c);
+        out.push_back(k);
+    }
+    return true;
+}
 int ToolOrder(const std::string& id) {
     static std::map<std::string, int> order; static bool ok = false;
     if (!ok) {
@@ -1451,6 +1464,28 @@ bool GameGuiHiddenNow() {
 // workers / construction fields by comparing finished buildings with fresh construction sites.
 typedef V3* (*NodeVec_t)(void*, V3*);
 static bool ReadWorldBld(BYTE* b, NodeVec_t gp, NodeVec_t gr, char* nm, V3& pos, float& yaw);
+// Debug: DistrictPlanner.piecedump "mgrOffset n" - raw first 0x100 bytes of the first n pieces of a line network
+// (looking for the field that tells water pipes from sewage pipes in the pipe manager G+0xfaf0)
+static void PieceDumpTick() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.piecedump";
+    FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
+    int mo = 0xfaf0, n = 8; if (fscanf(f, "%x %d", &mo, &n) < 1) mo = 0xfaf0; fclose(f); DeleteFileW(fn.c_str());
+    BYTE* m = *(BYTE**)(gx::Game() + gx::F(mo)); BYTE* v[2] = {};
+    if (!m || !ReadMem(m + 0x2b0, v, 16) || !v[0] || v[1] <= v[0]) { Log("piecedump 0x%x: no pieces", mo); return; }
+    int total = (int)((v[1] - v[0]) / 8); Log("piecedump 0x%x: %d pieces", mo, total);
+    for (int i = 0; i < total && i < n; ++i) {
+        BYTE* e = nullptr; BYTE buf[0x100]; if (!ReadMem(v[0] + i * 8, &e, 8) || !e || !ReadMem(e, buf, sizeof(buf))) continue;
+        std::vector<V3> pts; ReadPiece(e, pts);
+        Log("PD %d at %.0f %.0f", i, pts.empty() ? 0.f : pts[0].x, pts.empty() ? 0.f : pts[0].z);
+        for (int o = 0; o < 0x100; o += 32) { const unsigned* q = (const unsigned*)(buf + o);
+            Log("PD %d +%02x: %08x %08x %08x %08x %08x %08x %08x %08x", i, o, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]); }
+        {   BYTE* c0 = *(BYTE**)(buf + 8); BYTE* c1 = *(BYTE**)(buf + 0x10); float cp[6];
+            for (int k = 0; c0 && c0 + k * 0x18 < c1 && k < 3; ++k) if (ReadMem(c0 + k * 0x18, cp, 24)) Log("PD %d curve %d: %.2f %.2f %.2f | %.3f %.3f %.3f", i, k, cp[0], cp[1], cp[2], cp[3], cp[4], cp[5]);
+            for (int e = 0; e < 2; ++e) { BYTE* nd = *(BYTE**)(buf + 0x20 + e * 8); unsigned nb[24];
+                if (nd && ReadMem(nd, nb, sizeof(nb))) { float* f = (float*)nb;
+                    Log("PD %d node%d: %08x | %.1f %.1f %.1f | %08x %08x %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x", i, e, nb[0], f[1], f[2], f[3], nb[4], nb[5], nb[6], nb[7], nb[8], nb[9], nb[10], nb[11], nb[12], nb[13], nb[14], nb[15]); } } }
+    }
+}
 static void BldDumpTick() {
     if (!DeleteFileW((GameDir() + L"DistrictPlanner.blddump").c_str())) return;
     static NodeVec_t gp = nullptr, gr = nullptr;
@@ -1524,7 +1559,7 @@ static void StageDumpTick() {
 static void GameThreadTick() {
     if (!gx::Supported()) return;
     GuiDiffTick();
-    BldDumpTick();
+    BldDumpTick(); PieceDumpTick();
     StageDumpTick();
     ResDumpTick();
     if (g_dumpTools.exchange(false)) gx::DumpTools();
@@ -1701,6 +1736,30 @@ static void GameThreadTick() {
                 V3 p{ j.a.x, TerrainHeight(j.a.x, j.a.z), j.a.z };
                 int step = (o_RotStep && g_bld) ? o_RotStep(g_bld, j.rot + 6.2831853f / 256.0f) : 0;
                 code = gx::PlaceRaw(nm, tool, p, j.rot, step, j.mirror);
+                // streets go first now (user, 2026-11-30: "stops, roads, buildings, driveways, footpaths"): a building
+                // the game refuses because a road is in the way (code 1) is moved away from the nearest built road
+                // a moved building may then stand in its neighbour's way (code 4, in-game A/B 2026-11-30): the
+                // neighbour within 40 m of a moved one is moved the same way
+                static std::vector<V3> s_moved;
+                bool nearMoved = false; for (auto& q : s_moved) if (hypotf(q.x - p.x, q.z - p.z) < 40) nearMoved = true;
+                if (j.shift && (code == 1 || (code == 4 && nearMoved))) {
+                    std::vector<std::vector<V3>> L; ListNetLines(0xf7a0, L);
+                    float bd = 1e9f; V3 nr{};
+                    for (auto& l : L) for (size_t q = 0; q + 1 < l.size(); ++q) {
+                        float dx = l[q + 1].x - l[q].x, dz = l[q + 1].z - l[q].z, l2 = dx * dx + dz * dz;
+                        float t = l2 > 1e-4f ? std::clamp(((p.x - l[q].x) * dx + (p.z - l[q].z) * dz) / l2, 0.0f, 1.0f) : 0;
+                        V3 c{ l[q].x + dx * t, 0, l[q].z + dz * t }; float d = hypotf(c.x - p.x, c.z - p.z);
+                        if (d < bd) { bd = d; nr = c; }
+                    }
+                    if (bd < 80 && bd > 0.01f) for (float sh : { 2.0f, 4.0f, 6.0f }) {
+                        V3 q{ p.x + (p.x - nr.x) / bd * sh, 0, p.z + (p.z - nr.z) / bd * sh }; q.y = TerrainHeight(q.x, q.z);
+                        code = gx::PlaceRaw(nm, tool, q, j.rot, step, j.mirror);
+                        Log("instant build: '%s' refused (road or moved neighbour) at %.0f %.0f, moved %.0f m from the road: %s (code %d)", j.type.c_str(), p.x, p.z, sh, code == -1 ? "placed" : "refused", code);
+                        diag::Count("build.building.shift", code == -1);
+                        if (code == -1) { s_moved.push_back(p); if (s_moved.size() > 64) s_moved.erase(s_moved.begin()); }
+                        if (code != 1 && code != 4) break;
+                    }
+                }
             }
             diag::Count("build.building", code == -1);
             if (code == -300) diag::Fail("build.building.fault", "'%s' at %.0f %.0f", j.type.c_str(), j.a.x, j.a.z);
@@ -2226,6 +2285,30 @@ void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out) {
     }
 }
 
+void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<NetNode>& nodes) {
+    pieces.clear(); nodes.clear();
+    if (!gx::Supported()) return;
+    BYTE* m = *(BYTE**)(gx::Game() + gx::F(mgrOffset));
+    if (!m) return;
+    BYTE* v[2]; if (!ReadMem(m + 0x2b0, v, 16) || !v[0] || v[1] <= v[0] || (v[1] - v[0]) / 8 > 400000) return;
+    std::map<UINT64, int> idx;
+    for (BYTE* it = v[0]; it < v[1]; it += 8) {
+        BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
+        NetPiece P; if (!ReadPiece(e, P.pts) || P.pts.size() < 2) continue;
+        BYTE* nd[2] = {}; ReadMem(e + 0x20, nd, 16);
+        for (int k = 0; k < 2; ++k) {
+            V3 np; if (!nd[k] || !ReadMem(nd[k] + 4, &np, 12)) continue;
+            UINT64 key = (UINT64)nd[k]; (k ? P.n2 : P.n1) = key;
+            auto f = idx.find(key);
+            if (f == idx.end()) { idx[key] = (int)nodes.size(); nodes.push_back({ np, 1 }); } else nodes[f->second].deg++;
+            // the node at the nearer curve end becomes that end
+            V3& a = P.pts.front(); V3& b = P.pts.back();
+            float da = hypotf(a.x - np.x, a.z - np.z), db = hypotf(b.x - np.x, b.z - np.z);
+            if (std::min(da, db) > 0.2f && std::min(da, db) < 30) { if (da < db) P.pts.insert(P.pts.begin(), np); else P.pts.push_back(np); }
+        }
+        pieces.push_back(std::move(P));
+    }
+}
 // A building's road exit not joined to a road (connection kind 0, +0x28 null): the game itself is asked (probe) for a
 // driveway - one straight piece to any point of a road within 70 m, else two pieces through a spot round the exit
 // (bend <= 60 deg). Only what the game accepts is built.
@@ -2319,8 +2402,17 @@ void ZoneScan(std::vector<ZoneBld>& out) {
     for (BYTE** it = v; it && it < e; ++it) {
         BYTE* b = *it; char nm[64]; ZoneBld z; float yaw;
         if (!b || !ReadWorldBld(b, gp, gr, nm, z.pos, yaw)) continue;
-        z.id = strncmp(nm, "MIRRORZ_", 8) == 0 ? std::string(nm + 8) : std::string(nm);
+        z.mirror = strncmp(nm, "MIRRORZ_", 8) == 0;
+        z.id = z.mirror ? std::string(nm + 8) : std::string(nm);
         z.yaw = yaw;
+        {   BYTE* cv[2] = {}; ReadMem(b + 0xa10, cv, 16);
+            if (cv[0] && cv[1] > cv[0] && (size_t)(cv[1] - cv[0]) / gx::CS() < 200)
+                for (BYTE* c = cv[0]; c < cv[1]; c += gx::CS()) {
+                    ZoneConn zc; void* att = nullptr;
+                    if (!ReadMem(c, &zc.kind, 4) || !ReadMem(c + 8, &zc.p, 12) || !ReadMem(c + 0x28, &att, 8)) continue;
+                    if (!(fabsf(zc.p.x) < 20000 && fabsf(zc.p.z) < 20000)) continue;
+                    zc.att = att != nullptr; z.conns.push_back(zc);
+                } }
         BYTE act = 0; ReadMem(b + 0xe58, &act, 1); z.site = act == 1;
         ReadMem(b + 0xc40, &z.wNow, 4); ReadMem(b + 0xdec, &z.wNeed, 4);
         if (z.wNow < 0 || z.wNow > 100000) z.wNow = 0;

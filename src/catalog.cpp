@@ -289,6 +289,10 @@ void Load() {
         (int)g_types.size(), living, dlcLiving, dlcFiles, (int)names.size(), ped, road);
 }
 
+void SetReplaced(const std::vector<std::string>& ids) {
+    for (auto& t : g_types) { std::string k = t.id; for (auto& c : k) c = (char)tolower((unsigned char)c);
+        for (auto& r : ids) if (r == k) t.inMenu = false; }
+}
 void SetEnglish(bool en) { g_en = en; for (auto& t : g_types) t.name = en ? t.nameEn : t.nameRu; }
 std::string GameText(int id) {
     auto& m = g_en ? g_namesEn : g_namesRu;

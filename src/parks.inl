@@ -69,7 +69,7 @@ V2 ParkTurn(int rot, float x, float z) {     // the same quarter turns as the pl
 
 int ParkType(const char* id) {
     const auto& all = catalog::All();
-    for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) return (int)i;
+    for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) return all[i].inMenu ? (int)i : -1;
     return -1;
 }
 bool ParkFree(float u, float v) {
@@ -202,7 +202,7 @@ void GenPark() {
     if (fount && S.decor != 2) add(small, { "fountain3" });
     if (statues) add(small, { "monument_statue_small", "monument_molotok1", "monument_molotok2", "monument_emblem", "monument_star" });
     int wheel = S.sport == 2 ? ParkType("co_ferris_wheel") : -1;
-    if (S.sport >= 1) add(sport, { "playground_football", "playground_tenis", "playground_tenis2" });
+    if (S.sport >= 1) add(sport, { "playground_football", "playground_tenis2" });   // the big old court is not in the game's menu
     if (centre.size() > 1 && rnd() < 0.5f) std::swap(centre[0], centre[1]);        // variant: the other main decoration
     if (wheel >= 0) centre.insert(centre.begin(), wheel);                            // leisure park: the wheel in the middle
     if (small.size() > 1) std::rotate(small.begin(), small.begin() + (size_t)(rnd() * small.size()) % small.size(), small.end());
