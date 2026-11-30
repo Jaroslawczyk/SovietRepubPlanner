@@ -1546,7 +1546,13 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             const float R = NormRadius(kc[k]) * 0.85f;
             auto mid = [&](const Blk& x) { return V2{ (x.u0 + x.u1) / 2, (x.v0 + x.v1) / 2 }; };
             std::vector<char> cov(blks.size(), 0);
-            for (int e = 0; e < n; ++e) {
+            // blocks no building of the kind reaches after n: one more of the kind each (at most n more) - 3 shops for
+            // 4 blocks of 350 m left the 4th block 880 m from a shop
+            int nAll = n; Item proto{}; for (auto& x : svcAll) if (all[x.type].category == kc[k]) { proto = x; break; }
+            for (int e = 0; ; ++e) {
+                if (e >= nAll) {
+                    if (nAll < 2 * n && std::count(cov.begin(), cov.end(), 0) > 0) { svcAll.push_back(proto); ++nAll; } else break;
+                }
                 int best = -1, bestN = -1, bestSc = 0;
                 for (size_t a2 = 0; a2 < blks.size(); ++a2) {
                     V2 m = mid(blks[a2]); int c = 0;
@@ -1565,10 +1571,25 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 V2 m = mid(blks[best]);
                 for (size_t b2 = 0; b2 < blks.size(); ++b2) { V2 o = mid(blks[b2]); if (fabsf(o.u - m.u) + fabsf(o.v - m.v) < R) cov[b2] = 1; }
             }
+            // a big block takes two (one at each end): the building stands at a block edge, 350 x 350 m blocks with
+            // one shop each had the far corner 700 m away
+            for (auto& x : blks) if ((x.u1 - x.u0) + (x.v1 - x.v0) > 1.6f * NormRadius(kc[k]) && x.q[k] < 2) {
+                int add = 2 - x.q[k];
+                for (int e = 0; e < add; ++e) svcAll.push_back(proto);
+                x.q[k] = 2; nAll += add;
+            }
+            // more of them than counted at first: each sized to its share of the same places (8 big schools meant for
+            // 5 did not fit the blocks, in-game 382 houses past the school norm)
+            if (nAll > n) {
+                float places = 0; for (auto& x : svcAll) if (all[x.type].category == kc[k]) places += (float)all[x.type].workers * all[x.type].serve;
+                const float per = places * n / nAll / nAll;   // the n buildings' places (the copies added the rest), over all nAll
+                if (int t = PickNormType(in, kc[k], per); t >= 0)
+                    for (auto& x : svcAll) if (all[x.type].category == kc[k]) x = MakeItem(t);
+            }
             dealt[k] = true;
             {   std::string at; char buf[48];
                 for (auto& x : blks) for (int c = 0; c < x.q[k]; ++c) { snprintf(buf, sizeof buf, " %.0f,%.0f", (x.u0 + x.u1) / 2, (x.v0 + x.v1) / 2); at += buf; }
-                Log("plan: %d %s dealt to blocks at%s", n, kc[k], at.c_str()); }
+                Log("plan: %d %s dealt to blocks at%s", nAll, kc[k], at.c_str()); }
         }
         size_t hi = 0;
         int unplacedSvc = 0;
