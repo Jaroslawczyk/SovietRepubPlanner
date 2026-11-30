@@ -559,6 +559,19 @@ static const char* const kPairs[][2] = {
     { "Считаю план… осталось ~%.0f с (прошло %.0f с, игра не замирает)", "Computing the plan... ~%.0f s left (%.0f s so far, the game keeps running)" },
     { "Считаю план… заканчиваю (прошло %.0f с)", "Computing the plan... finishing (%.0f s so far)" },
     { " — до %d пассажиров", " - up to %d passengers" },
+    { "всего жителей", "all residents" },
+    { "свободных (без работающих в службах района × 3,1)", "free (without those working in the district's services × 3.1)" },
+    { "число выше — это", "the number above is" },
+    { "План на ~%d жителей: %d свободных + работающие в службах района", "Plan for ~%d residents: %d free + those working in the district's services" },
+    { "Свободных жителей ≈ %d (без работающих в службах района: %d мест × 3,1)", "Free residents ≈ %d (without those working in the district's services: %d jobs × 3.1)" },
+    { "Набросок", "Sketch" },
+    { "Набросок: строятся только улицы и остановки / автостанции плана — кварталы остаются пустыми, дома, службы, дорожки и сети вы ставите сами.", "Sketch: only the plan's streets and stops / bus stations are built - the blocks stay empty, you place the houses, services, footpaths and networks yourself." },
+    { "строить только улицы и остановки", "build only the streets and stops" },
+    { "Вид остановки (обычная или автостанция) — во вкладке «Дороги».", "The stop kind (bus stop or bus station) is on the Roads tab." },
+    { "В наброске: улиц %.0f м, остановок %d", "In the sketch: streets %.0f m, stops %d" },
+    { "Кнопка внизу панели строит набросок, пока галочка стоит.", "The button at the bottom of the panel builds the sketch while this is ticked." },
+    { "Построить набросок — только улицы и %d остановок", "Build the sketch - streets and %d stops only" },
+    { "Рабочих мест в зоне: %d  ·  занято сейчас: %d  ·  свободно: %d", "Jobs in the zone: %d  ·  taken now: %d  ·  free: %d" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

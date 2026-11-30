@@ -78,7 +78,7 @@ namespace eng {
     // a standing building for the zone statistics: construction site flag (+0xe58), workers now (+0xc40) and needed
     // (+0xdec), construction stages (+0x610: per resource delivered / needed, "workers" = man-days of work)
     struct ZoneRes { std::string res; float have = 0, need = 0; };
-    struct ZoneBld { std::string id; V3 pos; bool site = false; int wNow = 0, wNeed = 0; std::vector<ZoneRes> cost; };
+    struct ZoneBld { std::string id; V3 pos; float yaw = 0; bool site = false; int wNow = 0, wNeed = 0; std::vector<ZoneRes> cost; };
     void ZoneScan(std::vector<ZoneBld>& out);
     // purchase / sale prices of every resource (resource object +0x58 +0x5c +0x60 +0x64), build 26898154 only
     bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& out);

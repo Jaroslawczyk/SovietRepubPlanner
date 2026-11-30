@@ -95,6 +95,15 @@ std::vector<ServiceRule> g_services = {     // labels are translated with T() wh
     { "CHURCH",        "Церковь",                false, 8000, -1 },
 };
 int   g_population = 1000;
+int   g_popMode = 0;                // 0 the number is all residents, 1 the free ones (district service workers x 3.1 added)
+extern PlanResult g_plan;
+// residents the plan is made for: with "free" the district's own service jobs x 3.1 (round the clock) come on top -
+// their share of the residents taken from the last plan (8 % before the first)
+int EffPopulation() {
+    if (g_popMode == 0) return g_population;
+    float share = g_plan.capacity > 0 ? std::min(0.25f, g_plan.jobs * 3.1f / g_plan.capacity) : 0.08f * 3.1f;
+    return (int)(g_population / std::max(0.5f, 1.0f - share));
+}
 float g_gap = 8.0f;
 int   g_density = 90;               // 0..100: gaps between buildings and rows
 std::vector<std::vector<V2>> g_extPaths, g_extRoadsL;
@@ -365,6 +374,7 @@ void SettingsSave() {
     fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
     fprintf(f, "english %d\n", (int)i18n::en);
+    fprintf(f, "popmode %d\n", g_popMode);
     fclose(f);
 }
 void SettingsLoad() {
@@ -379,6 +389,7 @@ void SettingsLoad() {
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
+        else if (key == "popmode") g_popMode = std::clamp((int)v, 0, 1);
         else if (key == "infStations") g_infStationsCfg = (int)v;   // test only: 0 / 1 overrides the panel switch
         else if (key.size() == 9 && key.rfind("zoneNorm", 0) == 0 && key[8] >= '0' && key[8] <= '5') g_zoneNorm[key[8] - '0'] = std::clamp(v, 0.0f, 10.0f);
     }
@@ -433,15 +444,15 @@ void AutoHouses(const Area& a, PlanInput& in) {
     // (user, later the same day: "with that much room use smaller houses, not only towers"): ~200 residents per ha -
     // mid-rise blocks of flats, at least 30 per house so the plan stays microdistricts (a village of cottages on
     // ~300 ha takes many minutes)
-    if (g_population >= 10000) {
-        usable = std::min(usable, g_population / 200.0f * 10000 * 0.30f);
+    if (EffPopulation() >= 10000) {
+        usable = std::min(usable, EffPopulation() / 200.0f * 10000 * 0.30f);
         c.erase(std::remove_if(c.begin(), c.end(), [&](int t) { return all[t].capacity < 30; }), c.end());
     }
     int pick = -1;
     for (int t : c) {
         const BuildingType& b = all[t];
         float per = (b.sx + 4) * (b.sz + 12);
-        if (usable / per * b.capacity >= g_population * 1.05f) { pick = t; break; }
+        if (usable / per * b.capacity >= EffPopulation() * 1.05f) { pick = t; break; }
     }
     if (pick < 0 && !c.empty()) pick = c.back();
     g_autoNote.clear();
@@ -538,7 +549,7 @@ void Regenerate() {
     }
     const Area& a = g_area;
     PlanInput in;
-    in.poly = a.local; in.population = g_population;
+    in.poly = a.local; in.population = EffPopulation();
     in.gap = 10.0f - g_density * 0.095f;             // density 0 -> 10 m, 100 -> 0.5 m between building zones
     in.band = 8.0f - g_density * 0.035f;             // and 8 -> 4.5 m for the footpath strip between rows
     in.fillAll = g_fillAll;
@@ -1514,6 +1525,13 @@ void TabArea() {
     ImGui::SeparatorText(T("Население"));
     ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::InputInt(NL(T("жителей")), &g_population, 100, 1000)) { g_population = std::clamp(g_population, 10, 200000); g_dirty = true; }
+    {   // all residents, or the free ones (user, 2026-11-30): those working in the district's own shops and services
+        // (3.1 people per workplace round the clock) are added on top, from the last plan's share of jobs
+        const char* pm[] = { T("всего жителей"), T("свободных (без работающих в службах района × 3,1)") };
+        ImGui::SetNextItemWidth(FitW(320));
+        if (ImGui::Combo(NL(T("число выше — это")), &g_popMode, pm, 2)) g_dirty = true;
+        if (g_popMode == 1) ImGui::TextDisabled(T("План на ~%d жителей: %d свободных + работающие в службах района"), EffPopulation(), g_population);
+    }
     ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::SliderInt(NL(T("плотность застройки, %")), &g_density, 0, 100)) g_dirty = true;
     ImGui::SetItemTooltip(T("Сжимает промежутки между зданиями (14 → 3 м) и полосы дорожек между рядами (9 → 5 м).\nНа большой плотности игре может не хватить места под площадки у входов."));
@@ -1840,6 +1858,7 @@ void JoinTest(int part) {     // part 1: only the road, 2: only the footpaths, 0
     eng::QueueInstant(g_inst.jobs);
 }
 
+bool g_sketch = false;    // the Sketch tab: build only the streets and the stops
 void InstantStart() {
     g_inst = InstantRun();
     g_gapPts.clear(); g_gapTried.clear();
@@ -1849,7 +1868,7 @@ void InstantStart() {
     // a driveway shorter than 10 m is refused by the game, and the street cut where it would join then lost its piece
     // too (in-game selftest 3). Such driveways are left out; the road check after the build (RoadRepair) asks the game
     // for a driveway to those buildings instead.
-    for (auto& d : g_plan.drives) if (hypotf(d.u2 - d.u1, d.v2 - d.v1) >= 10.0f) rd.push_back(d);
+    if (!g_sketch) for (auto& d : g_plan.drives) if (hypotf(d.u2 - d.u1, d.v2 - d.v1) >= 10.0f) rd.push_back(d);
     else Log("driveway %.0f %.0f - %.0f %.0f (%.1f m) left to the road check", d.u1, d.v1, d.u2, d.v2, hypotf(d.u2 - d.u1, d.v2 - d.v1));
     const auto roadPieces = Noded(rd);
     // Order (user, 2026-11-28): the arteries first (the main street, the ring and the cross street, with the stops that
@@ -2160,7 +2179,7 @@ void InstantStart() {
                 if (pass == 1) { V3 a = LocalToWorld(g_area, pc.first.u1, pc.first.v1, 0), b = LocalToWorld(g_area, pc.first.u2, pc.first.v2, 0); Log("entrance footpath queued now %.1f %.1f -> %.1f %.1f", a.x, a.z, b.x, b.z); }
                 InstantLine(2, g_pathKind - 1, pc.first.u1, pc.first.v1, pc.first.u2, pc.first.v2);
             }
-        g_crossPending.insert(g_crossPending.end(), kerbJobs.begin(), kerbJobs.end());
+        if (!g_sketch) g_crossPending.insert(g_crossPending.end(), kerbJobs.begin(), kerbJobs.end());
     }
     // every building that needs a road: check its road exit in the game and find a driveway the game accepts if the
     // planned one did not join (after streets, driveways and footpaths, before the power lines and their poles)
@@ -2186,6 +2205,17 @@ void InstantStart() {
         for (size_t k = from; k < g_inst.jobs.size(); ++k) { g_inst.jobs[k].mgr = net[s.net][0]; g_inst.jobs[k].sub = net[s.net][2]; g_inst.jobs[k].arg = net[s.net][3]; }
     }
     if (g_inst.jobs.empty()) { g_inst.note = T("Нечего строить."); return; }
+    if (g_sketch) {     // sketch: only the streets and the stops / bus stations (user, 2026-11-30: "empty blocks, only a
+                        // draft - the player places the rest himself"); no buildings, driveways, footpaths or networks
+        std::vector<eng::InstantJob> keep; std::vector<int> keepPlan;
+        for (size_t i = 0; i < g_inst.jobs.size(); ++i) {
+            const eng::InstantJob& j = g_inst.jobs[i]; int pi = i < g_inst.plan.size() ? g_inst.plan[i] : -1;
+            bool stop = j.kind == 0 && pi >= 0 && pi < (int)g_plan.buildings.size() && g_plan.buildings[pi].stop;
+            if (stop || j.kind == 1) { keep.push_back(j); keepPlan.push_back(pi); }
+        }
+        Log("sketch build: %d of %d jobs (streets and stops only)", (int)keep.size(), (int)g_inst.jobs.size());
+        g_inst.jobs.swap(keep); g_inst.plan.swap(keepPlan);
+    }
     eng::QueueInstant(g_inst.jobs);
     g_inst.phase = 1;
 }
@@ -2508,7 +2538,7 @@ void InstantTick() {
         r.phase = 2;
         return;
     }
-    CheckGaps(r);
+    if (!g_sketch) CheckGaps(r); else g_gapFix.clear();     // a sketch has no entrances to join
     if (r.repaired < 3 && !g_gapFix.empty()) {
         // repair: every entrance left out gets one straight footpath to the nearest point of the net that stands,
         // then the check runs again
@@ -2556,6 +2586,7 @@ void InstantUi() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(T("Узлы: водораспределитель, канализационная станция, тепловой пункт, подстанция;\nпо отдельности и с радиусами — во вкладке «Сети». Уже стоящие узлы рядом учитываются."));
     }
     char t[160]; snprintf(t, sizeof(t), T("Построить всё сразу — %d зданий, улицы, подъезды, дорожки"), (int)g_plan.buildings.size());
+    if (g_sketch) snprintf(t, sizeof(t), T("Построить набросок — только улицы и %d остановок"), (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return b.stop; }));
     if (g_planBusy) {       // countdown (user, 2026-11-29: "add a countdown - not clear whether it is doing anything"); the planner stops its rounds by ~1 min
         float el = (GetTickCount() - g_planT0) / 1000.0f, left = 60.0f - el;
         if (left > 0) ImGui::TextColored(ImVec4(0.65f, 0.35f, 0.05f, 1), T("Считаю план… осталось ~%.0f с (прошло %.0f с, игра не замирает)"), left, el);
@@ -2570,6 +2601,18 @@ void InstantUi() {
     if (!r.note.empty()) ImGui::TextWrapped("%s", r.note.c_str());
 }
 
+// Sketch (user, 2026-11-30: "a tab to build only roads and bus stations - empty blocks, a draft for the player to
+// place everything himself"): the same plan, but the build puts up only its streets and its stops / bus stations.
+void TabSketch() {
+    ImGui::TextWrapped("%s", T("Набросок: строятся только улицы и остановки / автостанции плана — кварталы остаются пустыми, дома, службы, дорожки и сети вы ставите сами."));
+    ImGui::Checkbox(T("строить только улицы и остановки"), &g_sketch);
+    ImGui::TextDisabled(T("Вид остановки (обычная или автостанция) — во вкладке «Дороги»."));
+    if (g_area.ok && !g_plan.roads.empty()) {
+        int stops = (int)std::count_if(g_plan.buildings.begin(), g_plan.buildings.end(), [](const Placed& b) { return b.stop; });
+        ImGui::Text(T("В наброске: улиц %.0f м, остановок %d"), g_plan.roadLength, stops);
+    }
+    ImGui::TextDisabled(T("Кнопка внизу панели строит набросок, пока галочка стоит."));
+}
 void TabRoads() {
     if (eng::InstantSupported()) {
         ImGui::SeparatorText(T("Покрытие"));
@@ -2720,7 +2763,8 @@ void Footer() {
     if (!g_area.ok) ImGui::TextDisabled(T("Нарисуйте участок на карте."));
     else if (g_plan.buildings.empty()) ImGui::TextColored(red, T("Ничего не поместилось: отметьте дома, увеличьте участок или допустимый перепад."));
     else {
-        ImGui::Text(T("Домов %d  ·  мест %d из %d  ·  служб %d"), g_plan.houses, g_plan.capacity, g_population, g_plan.services);
+        ImGui::Text(T("Домов %d  ·  мест %d из %d  ·  служб %d"), g_plan.houses, g_plan.capacity, EffPopulation(), g_plan.services);
+        ImGui::Text(T("Свободных жителей ≈ %d (без работающих в службах района: %d мест × 3,1)"), std::max(0, g_plan.capacity - (int)(g_plan.jobs * 3.1f)), g_plan.jobs);
         ImGui::Text(T("Дорог %.0f м  ·  дорожек %.0f м  ·  срезать %.0f м³  ·  насыпать %.0f м³"), g_plan.roadLength, g_plan.pathLength, g_plan.cut, g_plan.fill);
         ImGui::Text(T("Рабочих мест в службах %d  ·  работников ≈ %d (60 %% жителей)"), g_plan.jobs, g_plan.capacity * 6 / 10);
         {   // people left for industry: 95 % occupancy, 60 % of residents work, minus the district's own services
@@ -2877,7 +2921,7 @@ void Panel() {
     // scrolling area, about 40 % of the window
     float footer = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.42f);
     if (ImGui::BeginTabBar("##tabs")) {
-        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks } , { T("Готовые"), ReadyDistrictsUi } };   // settings and industry: their own buttons (industry left the housing panel, user 2026-11-29)
+        struct { const char* name; void (*fn)(); } tabs[] = { { T("Участок"), TabArea }, { T("Дома"), TabHouses }, { T("Службы"), TabServices }, { T("Дороги"), TabRoads }, { T("Сети"), TabUtils }, { T("Парки"), TabParks } , { T("Готовые"), ReadyDistrictsUi }, { T("Набросок"), TabSketch } };   // settings and industry: their own buttons (industry left the housing panel, user 2026-11-29)
         for (auto& t : tabs) {
             if (!ImGui::BeginTabItem(t.name)) continue;
             ImGui::BeginChild("##body", ImVec2(0, std::max(120.0f, ImGui::GetContentRegionAvail().y - footer))); WrapText();
@@ -3021,6 +3065,8 @@ void SelfTest() {
     if (DeleteFileW((GameDir() + L"DistrictPlanner.jointest2").c_str()) && g_area.ok && eng::InstantSupported()) JoinTest(2);
     std::wstring inFlag = GameDir() + L"DistrictPlanner.instant";      // debug: place the first N plan buildings by direct game calls
     if (!g_planBusy && !g_dirty && GetFileAttributesW(inFlag.c_str()) != INVALID_FILE_ATTRIBUTES) {   // waits for the plan
+        {   char w[16] = {}; if (FILE* f = _wfopen(inFlag.c_str(), L"r")) { fgets(w, sizeof w, f); fclose(f); }
+            if (!strncmp(w, "sketch", 6)) g_sketch = true; }   // test: "sketch" in the file builds the sketch only
         DeleteFileW(inFlag.c_str());
         eng::DebugDumpTools();
         Log("instant test: supported %d, plan %d buildings %d roads %d drives %d paths", (int)eng::InstantSupported(), (int)g_plan.buildings.size(),

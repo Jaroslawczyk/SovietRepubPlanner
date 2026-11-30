@@ -11,11 +11,13 @@ $root = "F:\steam\steamapps\common\SovietRepublic"
 $ms = "$root\media_soviet"
 $p = Get-Process SOVIET64 -ErrorAction SilentlyContinue
 if ($p -and -not $Restart) { "already running"; exit }
-if ($p) { $p | Stop-Process -Force; Start-Sleep 3 }
+if ($p) { $p | Stop-Process -Force; $p | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue; Start-Sleep 2 }   # a 7 GB game takes a while to exit: the dll stays locked till then
 # the fresh build into the game folder (build.bat does not copy it: the running game locks the file)
 $dll = "$root\DistrictPlanner\build\dinput8.dll"
 if ((Test-Path $dll) -and (-not (Test-Path "$root\dinput8.dll") -or (Get-Item $dll).LastWriteTime -gt (Get-Item "$root\dinput8.dll").LastWriteTime)) {
-    Copy-Item $dll "$root\dinput8.dll" -Force; "dinput8.dll updated from build"
+    for ($k = 0; $k -lt 30; $k++) {   # the old game may still hold the file for a while after it was killed
+        try { Copy-Item $dll "$root\dinput8.dll" -Force -ErrorAction Stop; "dinput8.dll updated from build"; break } catch { Start-Sleep 2 }
+    }
 }
 if ($Save -and (Test-Path "$ms\save\$Save\header.bin")) {
   Remove-Item "$ms\saved_last" -Recurse -Force -EA 0
