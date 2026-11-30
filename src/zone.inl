@@ -53,7 +53,7 @@ static void ZoneMarker(ImDrawList* dl, ImVec2 s, int kind, bool att, float r) {
     default: col = IM_COL32(150, 150, 150, 255); break;
     }
     auto poly = [&](bool fill) {
-        ImU32 c = fill ? col : col; float th = 2.0f;
+        ImU32 c = fill ? col : col; float th = 3.0f;
         if (shape == 0) { if (fill) dl->AddCircleFilled(s, r, c, 16); else dl->AddCircle(s, r, c, 16, th); }
         else if (shape == 1) { if (fill) dl->AddNgonFilled(s, r * 1.15f, c, 6); else dl->AddNgon(s, r * 1.15f, c, 6, th); }
         else if (shape == 4) { ImVec2 a(s.x - r * 0.85f, s.y - r * 0.85f), b(s.x + r * 0.85f, s.y + r * 0.85f); if (fill) dl->AddRectFilled(a, b, c); else dl->AddRect(a, b, c, 0, 0, th); }
@@ -444,8 +444,13 @@ void DrawZone() {
             if (dead) for (auto& c : g_zoneConn) if (fabsf(c.p.x - n.p.x) < 4.0f && fabsf(c.p.z - n.p.z) < 4.0f) { dead = false; break; }
             // a footpath end on a road (the game joins it there) is not a dead end either
             if (dead && k == 1) for (auto& l : g_zoneNet[0]) { for (auto& q : l) if (fabsf(q.x - n.p.x) < 6 && fabsf(q.z - n.p.z) < 6) { dead = false; break; } if (!dead) break; }
-            if (n.deg >= 3) dl->AddCircle(sp, 5, IM_COL32(255, 255, 255, 230), 12, 2.0f);
-            else if (dead) { dl->AddLine(ImVec2(sp.x - 5, sp.y - 5), ImVec2(sp.x + 5, sp.y + 5), IM_COL32(230, 30, 30, 255), 2.5f); dl->AddLine(ImVec2(sp.x - 5, sp.y + 5), ImVec2(sp.x + 5, sp.y - 5), IM_COL32(230, 30, 30, 255), 2.5f); }
+            // bigger marks, readable from afar (user, 2026-11-30)
+            if (n.deg >= 3) dl->AddCircle(sp, 8, IM_COL32(255, 255, 255, 240), 16, 2.5f);
+            else if (dead) {
+                dl->AddCircleFilled(sp, 12, IM_COL32(255, 255, 255, 170), 16);
+                dl->AddLine(ImVec2(sp.x - 9, sp.y - 9), ImVec2(sp.x + 9, sp.y + 9), IM_COL32(220, 20, 20, 255), 3.5f);
+                dl->AddLine(ImVec2(sp.x - 9, sp.y + 9), ImVec2(sp.x + 9, sp.y - 9), IM_COL32(220, 20, 20, 255), 3.5f);
+            }
         }
     }
     int nb = 0;
@@ -481,7 +486,7 @@ void DrawZone() {
             ImVec2 sp; V3 p = c.p; p.y += 0.3f;
             if (!Proj(p, sp) || !onScreen(sp)) continue;
             ++nc;
-            ZoneMarker(dl, sp, c.kind, c.att, 6.0f);
+            ZoneMarker(dl, sp, c.kind, c.att, 10.0f);
         }
     }
 }

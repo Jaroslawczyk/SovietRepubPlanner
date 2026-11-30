@@ -7,6 +7,7 @@
 #include <vector>
 #include <cmath>
 #include <functional>
+#include <atomic>
 #include "diag.h"
 
 struct V3 { float x, y, z; };
@@ -109,6 +110,8 @@ namespace eng {
     extern bool g_hideMouse;                        // game sees the cursor tooFar off-screen
     const unsigned char* KeyStates();               // DirectInput key states of the game (256 DIK bytes) or null
     extern bool g_blockKeys;                        // game sees no keyboard
+    extern bool g_modWantsEsc;
+    extern std::atomic<bool> g_escHit;              // Esc was pressed (set by the input refresh, taken by the UI)                      // a mod window is in front or a pick is on: Esc is the mod's (game sees none)
 }
 
 // ---- building catalog ----
