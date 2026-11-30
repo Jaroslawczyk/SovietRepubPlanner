@@ -68,7 +68,7 @@ float g_infParallelDist = 22.0f;    // axis to axis, m
 bool  g_infSmooth = true;           // corners of the route rounded
 int   g_infStationsCfg = -1;        // test override of "stations in intermediate points" (-1 = panel)
 bool  g_infOpposite = false;        // the parallel line drawn from the far end (one-way: traffic the other way)
-void SettingsSave(); void SettingsLoad(); extern float g_zoneNorm[6]; extern int g_zoneLayers;
+void SettingsSave(); void SettingsLoad(); extern float g_zoneNorm[6]; extern int g_zoneLayers; extern float g_drawRoadW;
 std::vector<ServiceRule> g_services = {     // labels are translated with T() where shown
     { "SHOP",          "Магазин",                true,  2000, -1, nullptr, 0.25f, "shop_prior,shop_beta,shop_lipa,shop_mier" },   // full assortment only
     { "PUB",           "Пивная",                 true,  3000, -1, "pub", 0.10f, "pub" },
@@ -374,7 +374,7 @@ void SettingsSave() {
     if (!f) return;
     fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
-    fprintf(f, "zoneLayers %d\n", g_zoneLayers);
+    fprintf(f, "zoneLayers %d\nroadDrawW %.1f\n", g_zoneLayers, g_drawRoadW);
     fprintf(f, "english %d\n", (int)i18n::en);
     fprintf(f, "popmode %d\n", g_popMode);
     fclose(f);
@@ -392,6 +392,7 @@ void SettingsLoad() {
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
         else if (key == "zoneLayers") g_zoneLayers = (int)v;
+        else if (key == "roadDrawW") g_drawRoadW = std::clamp(v, 6.0f, 20.0f);
         else if (key == "popmode") g_popMode = std::clamp((int)v, 0, 1);
         else if (key == "infStations") g_infStationsCfg = (int)v;   // test only: 0 / 1 overrides the panel switch
         else if (key.size() == 9 && key.rfind("zoneNorm", 0) == 0 && key[8] >= '0' && key[8] <= '5') g_zoneNorm[key[8] - '0'] = std::clamp(v, 0.0f, 10.0f);
@@ -813,6 +814,37 @@ void DrawPolyline(ImDrawList* dl, const std::vector<V3>& pts, ImU32 col, float t
         prev = s; have = true;
     }
 }
+// A line as a solid band of its real width on the ground (user, 2026-11-30: "the road goes in circles - make it one
+// solid line with a sharp cut at the ends, and count the road with its kerbs"): the two edges are offset along the
+// mitred normal at every point, so neighbouring quads share their edges (no overlaps, no discs), the ends are cut
+// square. Roads are drawn with their kerbs and pavements (g_drawRoadW, default 12 m - the game keeps no road kind in
+// a piece, see docs/internals.md).
+float g_drawRoadW = 12.0f;
+void DrawBand(ImDrawList* dl, const std::vector<V3>& l, float w, ImU32 col, int* budget = nullptr) {
+    const size_t n = l.size(); if (n < 2 || w <= 0) return;
+    ImVec2 ds = ImGui::GetIO().DisplaySize;
+    auto onScr = [&](const ImVec2& a) { return a.x == a.x && a.y == a.y && a.x > -ds.x && a.x < 2 * ds.x && a.y > -ds.y && a.y < 2 * ds.y; };
+    std::vector<ImVec2> L(n), R(n); std::vector<char> ok(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        float ax = 0, az = 0;      // direction in, out
+        float d1x = 0, d1z = 0, d2x = 0, d2z = 0;
+        if (i > 0) { float dx = l[i].x - l[i - 1].x, dz = l[i].z - l[i - 1].z, dl2 = hypotf(dx, dz); if (dl2 > 1e-3f) { d1x = dx / dl2; d1z = dz / dl2; } }
+        if (i + 1 < n) { float dx = l[i + 1].x - l[i].x, dz = l[i + 1].z - l[i].z, dl2 = hypotf(dx, dz); if (dl2 > 1e-3f) { d2x = dx / dl2; d2z = dz / dl2; } }
+        if (i == 0) { d1x = d2x; d1z = d2z; } if (i + 1 == n) { d2x = d1x; d2z = d1z; }
+        ax = d1x + d2x; az = d1z + d2z; float al = hypotf(ax, az);
+        if (al < 1e-3f) { ax = d2x; az = d2z; al = 1; }
+        ax /= al; az /= al;
+        float nx = -az, nz = ax;                                   // mitred normal
+        float cosh = nx * -d2z + nz * d2x; float m = w / 2 / std::max(0.5f, fabsf(cosh));   // longer at a bend, at most 2x
+        V3 a{ l[i].x + nx * m, l[i].y, l[i].z + nz * m }, b{ l[i].x - nx * m, l[i].y, l[i].z - nz * m };
+        ok[i] = Proj(a, L[i]) && Proj(b, R[i]) && onScr(L[i]) && onScr(R[i]);
+    }
+    for (size_t i = 0; i + 1 < n; ++i) {
+        if (!ok[i] || !ok[i + 1]) continue;
+        if (budget && (*budget)-- <= 0) return;
+        dl->AddQuadFilled(L[i], L[i + 1], R[i + 1], R[i], col);
+    }
+}
 void DrawCells(ImDrawList* dl, const std::vector<Cell>& cells) {
     for (auto& c : cells) {
         ImVec2 s[4]; bool ok = true;
@@ -864,11 +896,17 @@ void DrawWorld() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     if (g_showSlope) DrawCells(dl, g_slope);
     for (auto& l : g_outline) DrawPolyline(dl, l, IM_COL32(255, 235, 80, 230), 2.5f);
-    DrawCells(dl, g_roadQuads);
-    for (auto& l : g_lines) DrawPolyline(dl, l, IM_COL32(235, 235, 235, 220), 2.0f);
+    // the same style as the zone map: streets and driveways orange bands with their kerbs, footpaths green bands
+    for (auto& rd : g_plan.roads) DrawBand(dl, Sample(g_area, rd.u1, rd.v1, rd.u2, rd.v2), g_drawRoadW, IM_COL32(255, 140, 30, 175));
+    for (auto& l : g_driveLines) DrawBand(dl, l, g_drawRoadW, IM_COL32(255, 140, 30, 175));
+    for (size_t k = 0; k < g_plan.paths.size(); ++k) {
+        const auto& p = g_plan.paths[k];
+        if (k < g_plan.pathBuild.size() && !g_plan.pathBuild[k]) continue;      // the street's own pavement
+        DrawBand(dl, Sample(g_area, p.u1, p.v1, p.u2, p.v2), 2.5f, IM_COL32(110, 235, 110, 200));
+    }
     for (int k = 0; k < 4; ++k) {
         if (!g_utilShow[k]) continue;
-        for (auto& l : g_utilLines[k]) DrawPolyline(dl, l, kUtilCol[k], 2.0f);
+        for (auto& l : g_utilLines[k]) DrawBand(dl, l, 1.2f, kUtilCol[k]);
         for (auto& p : g_utilPts[k]) {
             ImVec2 sp;
             if (!Proj(p, sp)) continue;
@@ -876,7 +914,6 @@ void DrawWorld() {
             dl->AddRect(ImVec2(sp.x - 7, sp.y - 7), ImVec2(sp.x + 7, sp.y + 7), IM_COL32(30, 30, 30, 255), 2.0f, 0, 1.5f);
         }
     }
-    for (auto& l : g_driveLines) DrawPolyline(dl, l, IM_COL32(70, 70, 78, 235), 5.0f);
     for (auto& q : g_quads) DrawBuilding(dl, q);
     ImVec2 s;
     for (auto& c : g_allPed) if (Proj(c, s)) dl->AddCircle(s, 3.5f, IM_COL32(60, 200, 90, 255), 0, 1.5f);          // every pedestrian point (free ones hollow)

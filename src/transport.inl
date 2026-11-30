@@ -606,6 +606,23 @@ static void InfMakeRoute() {
         }
         if (merged) Log("infrastructure: %d bends over a short piece merged into one corner", merged);
     }
+    // straight-through joints (under 1.7 deg) are dropped so the legs are long straights: the route search leaves a
+    // point every 50-90 m and a hairpin found no room for its arc (in game 2026-11-30: a 162 deg turn needed a 210 m
+    // tangent, legs were 89 / 57 m - it stayed a spike). Never at a portal / station / join / water, pieces <= 500 m.
+    if (g_infSmooth && !railNet && pts.size() >= 3) {
+        int dropped = 0;
+        for (size_t i = 1; i + 1 < pts.size();) {
+            const V3 &A = pts[i - 1], &B = pts[i], &C = pts[i + 1];
+            bool fixedHere = tunTo[i] || tunTo[i + 1] || skipTo[i] || skipTo[i + 1] || (i == 1 && joinStart) || (i + 2 == pts.size() && joinEnd)
+                          || A.y < kInfWater || B.y < kInfWater || C.y < kInfWater;
+            float t = fabsf(remainderf(atan2f(C.z - B.z, C.x - B.x) - atan2f(B.z - A.z, B.x - A.x), 6.2831853f));
+            if (!fixedHere && t < 0.03f && hypotf(C.x - A.x, C.z - A.z) <= 500) {
+                pts.erase(pts.begin() + i); tunTo.erase(tunTo.begin() + i); skipTo.erase(skipTo.begin() + i); ++dropped; continue;
+            }
+            ++i;
+        }
+        if (dropped) Log("infrastructure: %d straight-through points dropped (longer straights for the arcs)", dropped);
+    }
     std::vector<char> curveTo(pts.size(), 0);                // curveTo[i]: the piece ending at point i is an arc
     if (g_infSmooth && !railNet && pts.size() >= 3) {
         std::vector<V3> np{ pts[0] }; std::vector<char> nt{ tunTo[0] }, ns{ skipTo[0] }, nc{ 0 };
@@ -616,18 +633,27 @@ static void InfMakeRoute() {
         // and the next arc, starting on nothing, bent the wrong way - the rest of the run was refused (in game
         // 2026-11-29, 63 of 258 commits); arcs under 14 m were refused the same way
         const float kMinStraight = 18.0f;
+        // a hairpin (user, 2026-11-30: the highway turned back at a point as a sharp spike and the parallel line made a
+        // loop there - "make a proper turn"): corners up to 169 deg are rounded too; such an arc is long, its tangent
+        // may reach far up the legs, and it is built as several arc pieces of at most 40 deg each
+        const float kMaxTurn = 2.95f;
         for (size_t i = 1; i + 1 < pts.size(); ++i) {
             V3 P0 = np.back(); const V3 P1 = pts[i], P2 = pts[i + 1];
             float l1 = hypotf(P1.x - P0.x, P1.z - P0.z), l2 = hypotf(P2.x - P1.x, P2.z - P1.z);
             float th = (l1 > 1 && l2 > 1) ? fabsf(remainderf(atan2f(P2.z - P1.z, P2.x - P1.x) - atan2f(P1.z - P0.z, P1.x - P0.x), 6.2831853f)) : 0;
             // a corner short of room on its incoming leg takes the straight before it too when the point between is a
             // straight-through joint (under 2 deg, not rounded, not at a portal / station / water): one longer piece
-            while (np.size() >= 2 && !nc.back() && !nt.back() && !ns.back() && th > 0.05f && th < 2.2f) {
-                float need = std::max(minR * tanf(th / 2), 7.0f);
+            while (np.size() >= 2 && !nc.back() && !nt.back() && !ns.back() && th > 0.05f && th < kMaxTurn) {
+                const float minRh = th > 1.6f ? std::max(minR, 25.0f + (g_infParallel ? g_infParallelDist : 0.0f)) : minR;
+                float need = std::max(minRh * tanf(th / 2), 7.0f);
                 if (l1 - kMinStraight >= need) break;
                 const V3& Q = np[np.size() - 2];
                 float a1 = atan2f(P0.z - Q.z, P0.x - Q.x), a2 = atan2f(P1.z - P0.z, P1.x - P0.x);
-                if (fabsf(remainderf(a2 - a1, 6.2831853f)) > 0.035f || hypotf(P1.x - Q.x, P1.z - Q.z) > 120 || P0.y < kInfWater) break;
+                // a hairpin also takes in a small kink (up to 20 deg) before it when the new straight runs on free ground
+                const float kinkMax = th > 1.6f ? 0.35f : 0.035f;
+                bool freeLine = true;
+                if (th > 1.6f) for (int s2 = 1; s2 < 16 && freeLine; ++s2) { float x = Q.x + (P1.x - Q.x) * s2 / 16, z = Q.z + (P1.z - Q.z) * s2 / 16; freeLine = eng::Occupied(x, z) != 1 && eng::TerrainHeight(x, z) >= kInfWater; }
+                if (!freeLine || fabsf(remainderf(a2 - a1, 6.2831853f)) > kinkMax || hypotf(P1.x - Q.x, P1.z - Q.z) > (th > 1.6f ? 600.0f : 120.0f) || P0.y < kInfWater) break;
                 np.pop_back(); nt.pop_back(); ns.pop_back(); nc.pop_back();
                 P0 = np.back(); l1 = hypotf(P1.x - P0.x, P1.z - P0.z);
                 th = fabsf(remainderf(atan2f(P2.z - P1.z, P2.x - P1.x) - atan2f(P1.z - P0.z, P1.x - P0.x), 6.2831853f));
@@ -643,28 +669,40 @@ static void InfMakeRoute() {
             const float room1 = l1 - kMinStraight;
             float thN = 0;
             if (i + 2 < pts.size()) { const V3& P3 = pts[i + 2]; thN = fabsf(remainderf(atan2f(P3.z - P2.z, P3.x - P2.x) - atan2f(P2.z - P1.z, P2.x - P1.x), 6.2831853f)); }
-            const float room2 = std::max(0.45f * l2, l2 - kMinStraight - (thN > 0.012f && thN < 2.2f ? std::max(minR * tanf(thN / 2), 7.0f) : 0.0f));
-            float tl = std::min({ room1, room2, maxT });
+            const float room2 = std::max(0.45f * l2, l2 - kMinStraight - (thN > 0.012f && thN < kMaxTurn ? std::max(minR * tanf(thN / 2), 7.0f) : 0.0f));
+            // a hairpin: the inner parallel arc of 14 m radius was refused (in game 2026-11-30), it keeps 25 m or more
+            const float minRc = th > 1.6f ? std::max(minR, 25.0f + (g_infParallel ? g_infParallelDist : 0.0f)) : minR;
+            const float maxTc = th > 1.6f ? std::max(maxT, minRc * tanf(th / 2) * 1.05f) : maxT;   // a hairpin needs a longer tangent
+            float tl = std::min({ room1, room2, maxTc });
             float R = th > 0.01f ? tl / tanf(th / 2) : 0;
-            if (R < minR && th > 0.01f) { R = minR; tl = R * tanf(th / 2); }       // tighter is not allowed
-            bool fits = tl <= room1 + 0.01f && tl <= room2 + 0.01f && tl <= maxT + 0.01f;
+            if (R < minRc && th > 0.01f) { R = minRc; tl = R * tanf(th / 2); }     // tighter is not allowed
+            bool fits = tl <= room1 + 0.01f && tl <= room2 + 0.01f && tl <= maxTc + 0.01f;
             // even a slight bend (from ~0.7 deg) is an arc: a 2-4 deg kink between two straights shows on a wide road
-            if ((fixed || th > 2.2f || !fits || R * th < 14 || tl < 7) && th > 0.017f)
+            if ((fixed || th > kMaxTurn || !fits || R * th < 14 || tl < 7) && th > 0.017f)
                 Log("infrastructure: corner %d of %.0f deg kept sharp: legs %.1f / %.1f m, tangent %.1f m, radius %.0f m%s%s", (int)i, th * 57.3f, l1, l2, tl, R, fixed ? ", fixed" : "", fits ? "" : ", no room");
-            if (fixed || th < 0.012f || th > 2.2f || !fits || R * th < 14 || tl < 7) { np.push_back(P1); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); nc.push_back(0); continue; }
+            if (fixed || th < 0.012f || th > kMaxTurn || !fits || R * th < 14 || tl < 7) { np.push_back(P1); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); nc.push_back(0); continue; }
             float ux = (P1.x - P0.x) / l1, uz = (P1.z - P0.z) / l1, vx = (P2.x - P1.x) / l2, vz = (P2.z - P1.z) / l2;
             V3 T1{ P1.x - ux * tl, 0, P1.z - uz * tl }, T2{ P1.x + vx * tl, 0, P1.z + vz * tl };
             T1.y = eng::TerrainHeight(T1.x, T1.z); T2.y = eng::TerrainHeight(T2.x, T2.z);
             float side = ux * vz - uz * vx >= 0 ? 1.0f : -1.0f;
             float cx = T1.x - uz * side * R, cz = T1.z + ux * side * R, a0 = atan2f(T1.z - cz, T1.x - cx);
             bool ok = true;
-            for (int m = 1; m < 8 && ok; ++m) {
-                float a = a0 + side * th * m / 8, x = cx + R * cosf(a), z = cz + R * sinf(a);
+            const int chk = std::max(8, (int)(th / 0.1f));
+            for (int m = 1; m < chk && ok; ++m) {
+                float a = a0 + side * th * m / chk, x = cx + R * cosf(a), z = cz + R * sinf(a);
                 ok = eng::Occupied(x, z) != 1 && eng::TerrainHeight(x, z) >= kInfWater;
             }
             if (!ok) { np.push_back(P1); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); nc.push_back(0); continue; }
             np.push_back(T1); nt.push_back(0); ns.push_back(0); nc.push_back(0);
+            // each arc piece at most 40 deg, but the inner parallel arc keeps pieces of 10 m or more (shorter ones are refused)
+            const float rIn = g_infParallel ? R - g_infParallelDist : R;
+            const int parts = std::max(1, std::min((int)ceilf(th / 0.7f), (int)floorf(th * rIn / 10.0f)));
+            for (int m = 1; m < parts; ++m) {
+                float a = a0 + side * th * m / parts; V3 q{ cx + R * cosf(a), 0, cz + R * sinf(a) }; q.y = eng::TerrainHeight(q.x, q.z);
+                np.push_back(q); nt.push_back(0); ns.push_back(0); nc.push_back(1);
+            }
             np.push_back(T2); nt.push_back(0); ns.push_back(0); nc.push_back(1);
+            if (parts > 1) Log("infrastructure: corner %d of %.0f deg - arc of radius %.0f m in %d pieces", (int)i, th * 57.3f, R, parts);
             ++rounded;
         }
         np.push_back(pts.back()); nt.push_back(tunTo.back()); ns.push_back(skipTo.back()); nc.push_back(0);
@@ -934,7 +972,7 @@ void InfDraw() {
         ImU32 col = pc.tunnel ? IM_COL32(150, 80, 200, 240) : pc.bridge ? IM_COL32(70, 140, 230, 240) : pc.ha < -1 || pc.hb < -1 ? IM_COL32(150, 110, 70, 240) : pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
         std::vector<V3> seg;
         for (int k = 0; k <= 6; ++k) { V3 w{ pc.a.x + (pc.b.x - pc.a.x) * k / 6, 0, pc.a.z + (pc.b.z - pc.a.z) * k / 6 }; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 6) + 1; seg.push_back(w); }
-        DrawPolyline(dl, seg, col, 5.0f);
+        DrawBand(dl, seg, g_infNet == 1 ? 4.5f : g_drawRoadW, (col & 0x00ffffff) | 0xc8000000);
         ImVec2 sp; V3 e = pc.b; e.y += pc.hb + 1; if (Proj(e, sp)) dl->AddCircleFilled(sp, 2.5f, IM_COL32(40, 40, 40, 255));
     }
     for (auto& st : g_infStationList) {                  // station footprints

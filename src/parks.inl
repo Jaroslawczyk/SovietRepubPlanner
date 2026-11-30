@@ -874,11 +874,18 @@ void DrawPark() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     DrawPolyline(dl, [&] { auto o = g_park.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(120, 220, 120, 200), 2.0f);
     for (auto& e : g_park.edge) DrawPolyline(dl, e, IM_COL32(40, 160, 60, 230), 2.0f);
-    for (auto& s : g_park.ringRoads) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(70, 70, 80, 230), 7.0f);
-    for (auto& s : g_park.paths) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(225, 200, 150, 240), 3.0f);
-    for (auto& s : g_park.links) DrawPolyline(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), IM_COL32(255, 170, 60, 240), 3.0f);
+    // the zone map style: roads orange bands with kerbs, footpaths green bands, trees as crowns of ~3 m (user, 2026-11-30:
+    // "mark the trees more visibly")
+    for (auto& s : g_park.ringRoads) DrawBand(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), g_drawRoadW, IM_COL32(255, 140, 30, 175));
+    for (auto& s : g_park.paths) DrawBand(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), 2.5f, IM_COL32(110, 235, 110, 210));
+    for (auto& s : g_park.links) DrawBand(dl, Sample(g_park.a, s.u1, s.v1, s.u2, s.v2), 2.5f, IM_COL32(60, 200, 90, 230));
     const auto& all = catalog::All();
-    for (auto& t : g_park.trees) { ImVec2 sp; if (Proj(LocalToWorld(g_park.a, t.first.u, t.first.v), sp)) dl->AddCircleFilled(sp, 3.5f, IM_COL32(30, 120, 40, 230)); }
+    for (auto& t : g_park.trees) {
+        V3 c = LocalToWorld(g_park.a, t.first.u, t.first.v), e{ c.x + 3.0f, c.y, c.z }; ImVec2 sp, se;
+        if (!Proj(c, sp) || !Proj(e, se)) continue;
+        float r = std::max(4.0f, hypotf(se.x - sp.x, se.y - sp.y));
+        dl->AddCircleFilled(sp, r, IM_COL32(20, 110, 35, 235), 12); dl->AddCircle(sp, r, IM_COL32(230, 255, 210, 230), 12, 1.5f);
+    }
     for (auto& it : g_park.items) {
         V3 c[4] = { LocalToWorld(g_park.a, it.u - it.w / 2, it.v - it.d / 2), LocalToWorld(g_park.a, it.u + it.w / 2, it.v - it.d / 2),
                     LocalToWorld(g_park.a, it.u + it.w / 2, it.v + it.d / 2), LocalToWorld(g_park.a, it.u - it.w / 2, it.v + it.d / 2) };

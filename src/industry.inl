@@ -1518,14 +1518,15 @@ void DrawIndustry() {
     if (!z.ok) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     DrawPolyline(dl, [&] { auto o = z.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(230, 150, 60, 210), 2.0f);
-    for (auto& r : z.roads) DrawPolyline(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), IM_COL32(90, 90, 90, 230), 6.0f);
-    for (auto& r : z.spurs) DrawPolyline(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), IM_COL32(110, 110, 110, 230), 5.0f);
-    for (auto& l : z.links) DrawPolyline(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), IM_COL32(225, 200, 150, 240), 3.0f);
+    // the zone map style: roads orange bands with kerbs, footpaths green, conveyors purple
+    for (auto& r : z.roads) DrawBand(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), g_drawRoadW, IM_COL32(255, 140, 30, 175));
+    for (auto& r : z.spurs) DrawBand(dl, Sample(z.a, r.u1, r.v1, r.u2, r.v2), g_drawRoadW, IM_COL32(255, 140, 30, 175));
+    for (auto& l : z.links) DrawBand(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), 2.5f, IM_COL32(110, 235, 110, 210));
     for (auto& e : z.engines) { ImVec2 q; if (Proj(LocalToWorld(z.a, e.o.u, e.o.v), q)) dl->AddCircleFilled(q, 6, IM_COL32(230, 120, 30, 240)); }
-    for (auto& c : z.convs) DrawPolyline(dl, Sample(z.a, c.a.u, c.a.v, c.b.u, c.b.v), IM_COL32(230, 210, 40, 240), 4.0f);
+    for (auto& c : z.convs) DrawBand(dl, Sample(z.a, c.a.u, c.a.v, c.b.u, c.b.v), 2.0f, IM_COL32(170, 90, 220, 230));
     for (auto& l : z.crosses) DrawPolyline(dl, Sample(z.a, l.u1, l.v1, l.u2, l.v2), IM_COL32(255, 255, 255, 220), 3.0f);
     for (auto& sp : z.stops) { ImVec2 q; if (Proj(LocalToWorld(z.a, sp.ou, sp.ov), q)) { dl->AddRectFilled(ImVec2(q.x - 7, q.y - 7), ImVec2(q.x + 7, q.y + 7), IM_COL32(40, 110, 220, 230)); dl->AddText(ImVec2(q.x - 4, q.y - 8), IM_COL32(255, 255, 255, 255), "A"); } }
-    if (z.access) DrawPolyline(dl, Sample(z.a, z.accessSeg.u1, z.accessSeg.v1, z.accessSeg.u2, z.accessSeg.v2), IM_COL32(60, 60, 160, 230), 6.0f);
+    if (z.access) DrawBand(dl, Sample(z.a, z.accessSeg.u1, z.accessSeg.v1, z.accessSeg.u2, z.accessSeg.v2), g_drawRoadW, IM_COL32(255, 140, 30, 175));
     for (auto& it : z.items) {
         V3 c[4] = { LocalToWorld(z.a, it.u - it.w / 2, it.v - it.d / 2), LocalToWorld(z.a, it.u + it.w / 2, it.v - it.d / 2),
                     LocalToWorld(z.a, it.u + it.w / 2, it.v + it.d / 2), LocalToWorld(z.a, it.u - it.w / 2, it.v + it.d / 2) };
