@@ -54,6 +54,8 @@ int main(int argc, char** argv) {
     if (in.stopType < 0) in.stopType = Find("bus_stop");
     if (in.stopType < 0) in.stopType = Find("busstop");
     in.streetSpacing = getenv("STREET") ? (float)atof(getenv("STREET")) : 220;
+    if (getenv("PERIM")) in.perimeter = true;
+    in.stopsAllStreets = in.layout == 1;   // as the panel does
     if (getenv("COURT")) in.courtyards = true;
     if (getenv("MIRROR")) in.houseMirror = true;
     if (getenv("TILT")) in.houseTilt = (float)atof(getenv("TILT"));

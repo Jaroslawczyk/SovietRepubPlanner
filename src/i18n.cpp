@@ -572,6 +572,7 @@ static const char* const kPairs[][2] = {
     { "Кнопка внизу панели строит набросок, пока галочка стоит.", "The button at the bottom of the panel builds the sketch while this is ticked." },
     { "Построить набросок — только улицы и %d остановок", "Build the sketch - streets and %d stops only" },
     { "Рабочих мест в зоне: %d  ·  занято сейчас: %d  ·  свободно: %d", "Jobs in the zone: %d  ·  taken now: %d  ·  free: %d" },
+    { "кварталы по периметру: дома по краю, двор под школу, сад и сквер", "perimeter blocks: houses along the edges, the courtyard for school, kindergarten and a square" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

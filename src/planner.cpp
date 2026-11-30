@@ -529,7 +529,19 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
     if (roadHalf > 0) {
         float L, R;
         if (PolyScan(in.poly, roadV, L, R) && R - L > 30) {
-            for (float su : in.stopsU) r.stops.push_back({ std::clamp(su, L + 20, R - 20), roadV });
+            std::vector<float> su0 = in.stopsU;
+            if (in.stopsAllStreets && in.layout == 1 && in.stopType >= 0) {
+                // microdistricts: stop columns every walking radius along the whole main street (the player's stops
+                // stay; a column within 60 m of one is left to it) - the streets along it take the same columns
+                const float w = R - L - 40; const int nc = std::max(1, (int)ceilf(w / std::max(150.0f, in.walkRadius)));
+                for (int c = 0; c < nc; ++c) {
+                    float u = L + 20 + w * (c + 0.5f) / nc; bool have = false;
+                    for (float s0 : in.stopsU) if (fabsf(s0 - u) < 60) have = true;
+                    if (!have) su0.push_back(u);
+                }
+                std::sort(su0.begin(), su0.end());
+            }
+            for (float su : su0) r.stops.push_back({ std::clamp(su, L + 20, R - 20), roadV });
             roadBand = roadHalf + 6;
             // Stops are pass-through buildings: the road runs through them (two ROAD_ALLOWPASS connections on the
             // model's X axis), the shelters stand beside it. The stop sits on the street axis, the street and the
@@ -1392,7 +1404,8 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         // from the ring to every street, and the inside of the courtyard filled with strips (services first: school,
         // kindergarten...), each strip's footpath joining the ring. Services are dealt out over the blocks so that
         // the same kind never stands twice side by side.
-        const float S = in.streetSpacing >= 80 ? in.streetSpacing : 1e6f;
+        // perimeter blocks are small (the reference plans: ~150-200 m) - a 350 m block held few houses round a huge yard
+        const float S = in.perimeter ? std::min(in.streetSpacing >= 80 ? in.streetSpacing : 180.0f, 180.0f) : in.streetSpacing >= 80 ? in.streetSpacing : 1e6f;
         const float hw = roadHalf;
         const float inset = 3.0f;                       // from the street's edge to the backs of the houses
         std::vector<float> hvs, vus;                    // horizontal streets (v), vertical streets (u)
@@ -1426,7 +1439,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     const bool odd = (int)lroundf(fabsf(v - roadV) / S) % 2 == 1;
                     // the streets off the main one take both the columns and the half steps between them (a stop every
                     // ~190 m): the rows beyond them were still 400+ m on foot from a stop (in-game 146 of 667 houses)
-                    std::vector<float> both = cols; both.insert(both.end(), half.begin(), half.end());
+                    std::vector<float> both = cols; if (S >= 220) both.insert(both.end(), half.begin(), half.end());   // small blocks (perimeter, 180 m): the stops would take their edge rows
                     (void)odd;
                     for (auto& sp : PolyScanAll(lanePoly, v)) for (float u : both) {
                         if (u < sp.first + hl + 25 || u > sp.second - hl - 25) continue;
@@ -1749,7 +1762,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                 else if (isSvc) { if (getenv("SVCLOG")) Log("svc edge %s side %d at %.0f %.0f", all[pb.type].id.c_str(), side, pb.u, pb.v); svcHere.erase(svcHere.begin()); }
                 else if (forcedIdx >= 0) forced.erase(forced.begin() + forcedIdx);
                 else { ++hi; wantNodes(pb.u, pb.v); }
-                t += used + gap;
+                t += used + (in.perimeter && !isSvc && !isNode ? 1.0f : gap);   // perimeter block: houses end to end (user's reference plans)
             }
             return maxD;
         };
@@ -1931,7 +1944,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (ru1 - ru0 > 30 && rv1 - rv0 > 30) {
                 size_t nb0 = r.buildings.size(), np0 = r.paths.size();
                 lastStripTop = 0;
-                courtyard(ru0 + 3, ru1 - 3, rv0 + 3, rv1 - 3, svc, fill);
+                courtyard(ru0 + 3, ru1 - 3, rv0 + 3, rv1 - 3, svc, fill && !in.perimeter);   // perimeter block: no houses in the courtyard, only its services
                 // the strips sit at the bottom of the courtyard: centre them, the spare height becomes two narrow lawns
                 // along the ring instead of one wide empty band
                 float spare = lastStripTop > 0 ? (rv1 - 3) - (lastStripTop - gap) : 0;

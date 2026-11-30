@@ -563,7 +563,9 @@ void Regenerate() {
             for (int t : in.houseTypes) { cap += catalog::All()[t].capacity; ++n; }
             lay = n && cap / n <= 20 ? 1 : 2;
         }
-        in.layout = lay == 1 ? 2 : lay == 2 ? 1 : 0;
+        in.perimeter = lay == 4;           // perimeter blocks: the microdistrict layout with houses only on the block edges
+        in.layout = lay == 1 ? 2 : (lay == 2 || lay == 4) ? 1 : 0;
+        in.stopsAllStreets = in.layout == 1;   // microdistricts: stops on the streets along the main one too (perimeter test: 198 houses far from the 2 main-street stops)
         in.blocks = lay != 3;
         in.ringRoad = g_ringRoad; in.ringCorners = g_ringCorners;
         in.courtyards = g_courtyards || GetFileAttributesW((GameDir() + L"DistrictPlanner.court").c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -1535,7 +1537,7 @@ void TabArea() {
     ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::SliderInt(NL(T("плотность застройки, %")), &g_density, 0, 100)) g_dirty = true;
     ImGui::SetItemTooltip(T("Сжимает промежутки между зданиями (14 → 3 м) и полосы дорожек между рядами (9 → 5 м).\nНа большой плотности игре может не хватить места под площадки у входов."));
-    {   const char* lays[] = { T("авто (по размеру домов)"), T("деревня / пригород: дома вдоль улиц"), T("микрорайоны: кварталы с дворами"), T("параллельные полосы") };
+    {   const char* lays[] = { T("авто (по размеру домов)"), T("деревня / пригород: дома вдоль улиц"), T("микрорайоны: кварталы с дворами"), T("параллельные полосы"), T("кварталы по периметру: дома по краю, двор под школу, сад и сквер") };
         ImGui::SetNextItemWidth(FitW(320));
         if (ImGui::Combo(NL(T("тип застройки")), &g_layout, lays, IM_ARRAYSIZE(lays))) g_dirty = true;
         ImGui::SetItemTooltip(T("Деревня — улицы через две глубины участка, дома с обеих сторон фасадом к улице, службы раскиданы равномерно.\nМикрорайоны — для многоэтажек: кварталы, дома по краю, во дворах школы и сады."));
@@ -3088,7 +3090,7 @@ void SelfTest() {
     std::wstring flag = GameDir() + L"DistrictPlanner.selftest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     int stMode = 1; { FILE* f = _wfopen(flag.c_str(), L"r"); if (f) { fscanf(f, "%d", &stMode); fclose(f); } }   // 2 = keep the services, 3 = also bigger (450 m, 2000 people)
-    const float side = stMode == 7 ? 2000.0f : stMode == 6 ? 700.0f : stMode == 3 ? 450.0f : 300.0f;   // 6 = big (700 m, 6000 people): kindergarten / school walking norms   // 7 = 2 km for 20 000 (a huge selection plans only the part needed)
+    const float side = stMode == 7 ? 2000.0f : (stMode == 6 || stMode == 8) ? 700.0f : stMode == 3 ? 450.0f : 300.0f;   // 6 = big (700 m, 6000 people): kindergarten / school walking norms   // 7 = 2 km for 20 000 (a huge selection plans only the part needed)
     DeleteFileW(flag.c_str());
     g_selfTest = 2;
     ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -3132,7 +3134,7 @@ void SelfTest() {
                 found = true;
             }
     }
-    g_population = stMode == 7 ? 20000 : stMode == 6 ? 6000 : stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
+    g_population = stMode == 7 ? 20000 : (stMode == 6 || stMode == 8) ? 6000 : stMode == 3 ? 2000 : 600; g_open = true; g_showLevel = false;
     { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.walk").c_str(), L"r"); if (f) { fscanf(f, "%f", &g_walk); fclose(f); Log("selftest: walk radius %.0f m", g_walk); } }
     { FILE* f = _wfopen((GameDir() + L"DistrictPlanner.houseseed").c_str(), L"r"); char sb[32] = {};
       if (f) { fscanf(f, "%31s", sb); fclose(f); if (HouseSeedParse(sb)) { HouseSeedCompose(); Log("selftest: house seed %s", g_houseSeedText); } } }
@@ -3140,7 +3142,7 @@ void SelfTest() {
     {   // test district: only a building that is unlocked from the start, no services
         const auto& all = catalog::All();
         for (size_t i = 0; i < all.size(); ++i) g_houseSel[i] = stMode == 4 ? (all[i].id == "civ_dedina1a" || all[i].id == "civ_dedina1b") : all[i].id == "residental_brick_2";
-        g_layout = stMode == 4 ? 1 : 0;   // 4 = village test
+        g_layout = stMode == 4 ? 1 : stMode == 8 ? 4 : 0;   // 4 = village test, 8 = perimeter blocks (700 m, 6000)
         g_ringRoad = stMode == 4 || stMode == 5;
         for (auto& sv : g_services) sv.enabled = stMode >= 2 && sv.typeIndex >= 0;
         for (int k = 0; k < 4; ++k) { g_utilBuild[k] = g_utilShow[k] = true; }
