@@ -6,6 +6,8 @@
 #include <queue>
 #include <deque>
 #include <chrono>
+// when the current MakePlan started: all its passes together stay within about a minute
+static thread_local std::chrono::steady_clock::time_point g_planStart;
 
 bool PolyScan(const std::vector<V2>& poly, float v, float& left, float& right) {
     std::vector<float> xs;
@@ -624,9 +626,17 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         std::vector<V2> lanePoly = in.poly;
         std::vector<RoadSeg> ringLegs;          // the ring road's pieces (for the junction angle check below)
         if (in.ringRoad && roadHalf > 0 && in.poly.size() >= 3) lanePoly = RingRoad(in, hw, roadV, r, ringLegs);
+        // Service rows (user, 2026-11-29: "village service row"): rows sized for cottages (8 m deep) held no shop,
+        // kindergarten or school - 3 of 5 shops found no lot. The gaps by the main street and then about every 380 m
+        // are made deeper by what the deepest of those needs (its driveway yard included); the other rows stay shallow.
+        float svcD = 0;
+        for (auto& sv : svcs) if (NormRadius(all[sv.type].category) > 0) svcD = std::max(svcD, sv.d - kApron + 5.0f);
+        const float Pdeep = in.noServiceRows ? P : std::min(2 * P, P + std::max(0.0f, svcD - maxD0));
+        const int every = std::max(1, (int)(380.0f / P));
         std::vector<float> hvs{ roadV };
-        for (float v = roadV + P; v < maxV - front - 4; v += P) hvs.push_back(v);
-        for (float v = roadV - P; v > minV + front + 4; v -= P) hvs.push_back(v);
+        {   float v = roadV; for (int k = 0; ; ++k) { v += (k % every == 0) ? Pdeep : P; if (v >= maxV - front - 4) break; hvs.push_back(v); } }
+        {   float v = roadV; for (int k = 0; ; ++k) { v -= (k % every == 0) ? Pdeep : P; if (v <= minV + front + 4) break; hvs.push_back(v); } }
+        if (Pdeep > P + 1) Log("plan: village service rows %.0f m deep every %d rows (others %.0f m)", Pdeep, every, P);
         std::vector<float> vus;
         for (float u = crossU; u < maxU - 30; u += crossSp) vus.push_back(u);
         for (float u = crossU - crossSp; u > minU + 30; u -= crossSp) vus.push_back(u);
@@ -1027,10 +1037,13 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             const size_t nSvcQ = queue.size();
             if (!svcOnly) for (size_t j = hi; j < houses.size(); ++j) queue.push_back(houses[j]);
             int svcAdded = 0;
+            std::vector<int> noRoomType;     // a house type that found no gap: the same type will not either (each try
+                                             // scans every 3 m spot - 157 cottages left over took minutes)
             for (size_t qi = 0; qi < queue.size(); ++qi) {
                 const bool isSvc = qi < nSvcQ;
                 if (!isSvc && !(in.fillAll || cap < in.population)) break;
                 const Item& it = queue[qi];
+                if (!isSvc && std::find(noRoomType.begin(), noRoomType.end(), it.type * 4 + (it.rot & 3)) != noRoomType.end()) continue;
                 const BuildingType& bt = all[it.type];
                 bool placed = false;
                 // the spots in turn: bottom-up for houses; a shop / kindergarten / school (user, 2026-11-29: village of
@@ -1105,6 +1118,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                     r.buildings.push_back(pb); if (!isSvc) { cap += bt.capacity; ++added; } placed = true; if (usedCourt) ++courtHouses;
                 }
                 if (placed && isSvc) { ++svcAdded; --unplacedSvc; }
+                if (!placed && !isSvc) noRoomType.push_back(it.type * 4 + (it.rot & 3));
                 else if (!placed && isSvc) failedSvc.push_back(it);   // tried again after the houses
                 else if (placed) {                 // the house queue keeps its order: move this one to houses[hi]
                     for (size_t j = hi; j < houses.size(); ++j) if (houses[j].type == it.type) { std::swap(houses[hi], houses[j]); break; }
@@ -3184,7 +3198,7 @@ static PlanResult MakePlanWhole(const PlanInput& inRaw) {
             return t.normFar[k] < b.normFar[k] && gain > 0 && unc(t) <= unc(b) + gain / 3 && t.capacity * 100 >= b.capacity * 95;
         };
         // the whole plan with its rounds takes at most ~1 min (user, 2026-11-29: "no more than 1 minute"): rounds stop at 50 s (in-game a 118 ha plan takes ~8 s)
-        auto inTime = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() + planSec < 55; };   // the next round must also end in time
+        auto inTime = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_planStart).count() + planSec < 55; };   // from the start of the whole MakePlan   // the next round must also end in time
         for (int pass = 0; pass < 2; ++pass)
         for (int k = 0; k < 3; ++k)
             for (int round = 0; round < kMax[k] * std::max(1, (int)(area / 500000)) && r.normFar[k] > 0 && (area < 600000 || (planSec < 12 && area < 4000000)) && inTime(); ++round) {
@@ -3282,7 +3296,20 @@ static std::vector<V2> ClipToRect(const std::vector<V2>& poly, float u0, float v
 // and nothing is planned"): the footpath search grid stops at ~1.1 x 1.1 km, so every house lost its entrance path
 // and was dropped, and each whole-area pass took minutes. The plan takes only the part the residents need - a
 // rectangle round the street and its stops, cut to the outline - and widens it while they do not fit.
+static PlanResult MakePlanSized(const PlanInput& inRaw);
+// Village service rows cost house lots: when the residents then do not fit, the plan without them is made too and the
+// one with more places wins (equal places: the one with fewer houses past the shop / kindergarten / school norms)
 PlanResult MakePlan(const PlanInput& inRaw) {
+    g_planStart = std::chrono::steady_clock::now();
+    PlanResult r = MakePlanSized(inRaw);
+    if (inRaw.layout != 2 || inRaw.noServiceRows || inRaw.fillAll || r.capacity >= inRaw.population * 0.95f) return r;
+    PlanInput in = inRaw; in.noServiceRows = true;
+    PlanResult t = MakePlanSized(in);
+    auto far3 = [](const PlanResult& x) { return x.normFar[0] + x.normFar[1] + x.normFar[2]; };
+    Log("plan: village with service rows %d places, %d past the norms; without %d places, %d past", r.capacity, far3(r), t.capacity, far3(t));
+    return t.capacity > r.capacity || (t.capacity == r.capacity && far3(t) < far3(r)) ? t : r;
+}
+static PlanResult MakePlanSized(const PlanInput& inRaw) {
     if (inRaw.fillAll || inRaw.poly.size() < 3 || inRaw.population <= 0) return MakePlanWhole(inRaw);
     const float full = PolyAreaOf(inRaw.poly);
     const float dens = inRaw.layout == 2 ? 110.0f : 220.0f;          // residents per ha with streets and services (village 6000 on 49 ha)
