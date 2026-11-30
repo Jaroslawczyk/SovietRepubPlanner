@@ -1944,7 +1944,14 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
             if (ru1 - ru0 > 30 && rv1 - rv0 > 30) {
                 size_t nb0 = r.buildings.size(), np0 = r.paths.size();
                 lastStripTop = 0;
-                courtyard(ru0 + 3, ru1 - 3, rv0 + 3, rv1 - 3, svc, fill && !in.perimeter);   // perimeter block: no houses in the courtyard, only its services
+                // perimeter block (user, 2026-11-30: "the well is empty - put houses there, or schools and other services
+                // that need no road"): the courtyard first takes the services that need no vehicles (from those still
+                // waiting, norm kinds stay with the blocks they were dealt to), then houses like any courtyard
+                if (in.perimeter) for (size_t k = 0; k < svcAll.size();) {
+                    const BuildingType& bt = all[svcAll[k].type];
+                    if (!bt.needsRoad && NormRadius(bt.category) <= 0) { svc.push_back(svcAll[k]); svcAll.erase(svcAll.begin() + k); } else ++k;
+                }
+                courtyard(ru0 + 3, ru1 - 3, rv0 + 3, rv1 - 3, svc, fill);
                 // the strips sit at the bottom of the courtyard: centre them, the spare height becomes two narrow lawns
                 // along the ring instead of one wide empty band
                 float spare = lastStripTop > 0 ? (rv1 - 3) - (lastStripTop - gap) : 0;
