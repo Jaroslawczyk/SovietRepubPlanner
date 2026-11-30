@@ -614,11 +614,11 @@ static void InfMakeRoute() {
             float d1x = B.x - A.x, d1z = B.z - A.z, d2x = D.x - C.x, d2z = D.z - C.z;
             float cr1 = d1x * (C.z - B.z) - d1z * (C.x - B.x), cr2 = (C.x - B.x) * d2z - (C.z - B.z) * d2x;
             float den = d1x * d2z - d1z * d2x;
-            if (lbc < 25 && !fixedHere && cr1 * cr2 > 0 && fabsf(den) > 1e-4f) {
+            if (lbc < 80 && !fixedHere && cr1 * cr2 > 0 && fabsf(den) > 1e-4f) {
                 float t = ((C.x - A.x) * d2z - (C.z - A.z) * d2x) / den;          // A + t (B - A) = crossing
                 V3 X{ A.x + d1x * t, 0, A.z + d1z * t };
                 float xb = hypotf(X.x - B.x, X.z - B.z), xc = hypotf(X.x - C.x, X.z - C.z);
-                if (t > 1 && xb < 25 && xc < 25 && eng::Occupied(X.x, X.z) != 1 && eng::TerrainHeight(X.x, X.z) >= kInfWater) {
+                if (t > 1 && xb < 80 && xc < 80 && eng::Occupied(X.x, X.z) != 1 && eng::TerrainHeight(X.x, X.z) >= kInfWater) {
                     X.y = eng::TerrainHeight(X.x, X.z);
                     pts[i] = X; pts.erase(pts.begin() + i + 1); tunTo.erase(tunTo.begin() + i + 1); skipTo.erase(skipTo.begin() + i + 1);
                     ++merged; continue;
@@ -627,6 +627,36 @@ static void InfMakeRoute() {
             ++i;
         }
         if (merged) Log("infrastructure: %d bends over a short piece merged into one corner", merged);
+    }
+    // the route search leaves a zigzag of small turns every 50-90 m; with legs that short no arc fits and every turn
+    // stayed a kink (user, 2026-11-30: "the highway goes in straight pieces, not turning by degrees - some of it is not
+    // even built and joined"). Douglas-Peucker first: a point is dropped when the line without it stays within 6 m and
+    // runs on free, dry ground (portals, stations, joins and water points stay).
+    if (g_infSmooth && !railNet && pts.size() >= 3) {
+        std::vector<char> keepP(pts.size(), 0); keepP.front() = keepP.back() = 1;
+        for (size_t i = 1; i + 1 < pts.size(); ++i)
+            if (tunTo[i] || tunTo[i + 1] || skipTo[i] || skipTo[i + 1] || (i == 1 && joinStart) || (i + 2 == pts.size() && joinEnd) || pts[i].y < kInfWater) keepP[i] = 1;
+        auto freeChord = [&](const V3& A, const V3& B) {
+            float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 8));
+            for (int k = 1; k < n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n; if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) return false; }
+            return true;
+        };
+        std::function<void(size_t, size_t)> dp = [&](size_t a, size_t b) {
+            if (b <= a + 1) return;
+            float dx = pts[b].x - pts[a].x, dz = pts[b].z - pts[a].z, L = std::max(0.01f, hypotf(dx, dz)), worst = -1; size_t wi = a;
+            for (size_t i = a + 1; i < b; ++i) {
+                float d = keepP[i] ? 1e9f : fabsf((pts[i].x - pts[a].x) * dz - (pts[i].z - pts[a].z) * dx) / L;
+                if (d > worst) { worst = d; wi = i; }
+            }
+            if (worst <= 15.0f && L <= 450 && freeChord(pts[a], pts[b])) return;     // a straight from a to b will do (pieces <= 450 m)
+            keepP[wi] = 1; dp(a, wi); dp(wi, b);
+        };
+        // fixed points split the line first
+        size_t a = 0; for (size_t i = 1; i < pts.size(); ++i) if (keepP[i]) { dp(a, i); a = i; }
+        std::vector<V3> np; std::vector<char> nt, ns; int dropped = 0;
+        for (size_t i = 0; i < pts.size(); ++i) { if (!keepP[i]) { ++dropped; continue; } np.push_back(pts[i]); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); }
+        if (dropped) Log("infrastructure: route simplified (15 m), %zu -> %zu points", pts.size(), np.size());
+        pts.swap(np); tunTo.swap(nt); skipTo.swap(ns);
     }
     // straight-through joints (under 1.7 deg) are dropped so the legs are long straights: the route search leaves a
     // point every 50-90 m and a hairpin found no room for its arc (in game 2026-11-30: a 162 deg turn needed a 210 m
