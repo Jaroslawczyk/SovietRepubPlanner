@@ -109,6 +109,8 @@ struct BuildingType {
     std::string id;         // ini file name without extension
     std::wstring icon;      // own picture (DLC: imagegui.png in its folder); empty = media_soviet/editor/tool_<id>.png
     bool dlc = false;       // from media_soviet/dlc*/buildings/<id>/
+    bool lshape = false;    // an L-shaped (corner) section: its box has two parts and one corner of it is empty
+    float lex = 0, lez = 0; // that empty corner's side in the model (+-1 x, +-1 z): it goes into the courtyard
     std::string name;       // localized, UTF-8 (current interface language)
     std::string nameRu, nameEn;
     std::string category;   // LIVING, SHOP, ...
@@ -216,6 +218,7 @@ struct PlanInput {
     std::vector<V2> noMirror;                       // house centres that stay unmirrored (no footpath found when mirrored)
     float houseTilt = 0;                            // housing variety: turn houses by up to this many degrees (lot permitting)
     float stopCover = 0.8f;                         // village auto stops: straight cover radius = walkRadius * this
+    int   cornerType = -1;                          // perimeter blocks: the L-shaped section for the block corners (-1 none)
     bool  perimeter = false;                        // microdistricts as perimeter blocks: houses only along the block edges, end to end; the courtyard keeps the services and green
     bool  noServiceRows = false;                    // village: no deeper rows for shops / kindergartens / schools (they cost house lots)
     bool  stopsAllStreets = false;                  // microdistricts: stops also on the streets parallel to the main one, in the main street's stop columns

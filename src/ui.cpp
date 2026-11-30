@@ -95,6 +95,7 @@ std::vector<ServiceRule> g_services = {     // labels are translated with T() wh
     { "CHURCH",        "Церковь",                false, 8000, -1 },
 };
 int   g_population = 1000;
+bool  g_cornerSections = true;     // perimeter blocks: L-shaped sections in the block corners
 int   g_popMode = 0;                // 0 the number is all residents, 1 the free ones (district service workers x 3.1 added)
 extern PlanResult g_plan;
 // residents the plan is made for: with "free" the district's own service jobs x 3.1 (round the clock) come on top -
@@ -478,6 +479,7 @@ void AutoHouses(const Area& a, PlanInput& in) {
         if (fitsRows && cp >= all[pick].capacity * 1.8f && cp <= all[pick].capacity * 4 && cp <= 240) bigger = *it2;   // the largest in range
     }
     if (bigger >= 0) { in.houseTypes.push_back(bigger); in.houseWeights.push_back(1); g_autoNote += " + " + all[bigger].name; }
+
 }
 
 void BuildRaster(const Area& a, const std::vector<std::vector<V2>>& roads) {
@@ -564,6 +566,9 @@ void Regenerate() {
             lay = n && cap / n <= 20 ? 1 : 2;
         }
         in.perimeter = lay == 4;           // perimeter blocks: the microdistrict layout with houses only on the block edges
+        if (in.perimeter && g_cornerSections)   // the L-shaped corner section for the block corners when the game has one (DLC3)
+            for (size_t i = 0; i < catalog::All().size(); ++i) { const auto& t = catalog::All()[i];
+                if (t.lshape && t.category == "LIVING" && t.capacity > 0) { in.cornerType = (int)i; break; } }
         in.layout = lay == 1 ? 2 : (lay == 2 || lay == 4) ? 1 : 0;
         in.stopsAllStreets = in.layout == 1;   // microdistricts: stops on the streets along the main one too (perimeter test: 198 houses far from the 2 main-street stops)
         in.blocks = lay != 3;
@@ -1540,6 +1545,13 @@ void TabArea() {
     {   const char* lays[] = { T("авто (по размеру домов)"), T("деревня / пригород: дома вдоль улиц"), T("микрорайоны: кварталы с дворами"), T("параллельные полосы"), T("кварталы по периметру: дома по краю, двор под школу, сад и сквер") };
         ImGui::SetNextItemWidth(FitW(320));
         if (ImGui::Combo(NL(T("тип застройки")), &g_layout, lays, IM_ARRAYSIZE(lays))) g_dirty = true;
+        if (g_layout == 4) {
+            bool have = false; for (auto& t : catalog::All()) if (t.lshape && t.category == "LIVING") have = true;
+            ImGui::BeginDisabled(!have);
+            if (ImGui::Checkbox(T("угловые секции (Г-образные дома на углах кварталов)"), &g_cornerSections)) g_dirty = true;
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("%s", have ? T("На тесном участке угловые секции забирают место у рядов — снимите галочку, если жители не помещаются.") : T("В игре нет Г-образных домов (нужно DLC с угловыми секциями)."));
+        }
         ImGui::SetItemTooltip(T("Деревня — улицы через две глубины участка, дома с обеих сторон фасадом к улице, службы раскиданы равномерно.\nМикрорайоны — для многоэтажек: кварталы, дома по краю, во дворах школы и сады."));
     }
     if (ImGui::Checkbox(T("своя котельная (а не только тепловые пункты)"), &g_boiler)) g_dirty = true;

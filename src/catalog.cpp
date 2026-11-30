@@ -1,4 +1,5 @@
 // Reads building definitions from media_soviet/buildings_types and names from the language file.
+#include <array>
 #include "common.h"
 #include <fstream>
 #include <sstream>
@@ -226,10 +227,23 @@ void Load() {
         int parts = 0;
         if (bb.size() >= 4) memcpy(&parts, bb.data(), 4);
         if (parts < 1 || bb.size() != 4 + (size_t)parts * 540) parts = 1;
+        std::vector<std::array<float, 6>> boxes;
         for (int p = 0; p < parts; ++p) {
             float g[6];
             memcpy(g, bb.data() + bb.size() - 24 - (size_t)(parts - 1 - p) * 540, 24);
             for (int k = 0; k < 3; ++k) { f[k] = std::min(f[k], g[k]); f[k + 3] = std::max(f[k + 3], g[k + 3]); }
+            boxes.push_back({ g[0], g[1], g[2], g[3], g[4], g[5] });
+        }
+        // a corner section (user, 2026-11-30: "corner sections"; DLC3 residential7): two parts, and one corner of the
+        // whole box that neither part covers - that corner's quadrant is the courtyard side
+        if (parts == 2) {
+            int emptyN = 0; float ex = 0, ez = 0;
+            for (int cx = 0; cx < 2; ++cx) for (int cz = 0; cz < 2; ++cz) {
+                float px = cx ? f[3] - 3.0f : f[0] + 3.0f, pz = cz ? f[5] - 3.0f : f[2] + 3.0f; bool in = false;   // 3 m in: the parts may stop short of the box edge
+                for (auto& q : boxes) if (px >= q[0] && px <= q[3] && pz >= q[2] && pz <= q[5]) in = true;
+                if (!in) { ++emptyN; ex = cx ? 1.0f : -1.0f; ez = cz ? 1.0f : -1.0f; }
+            }
+            if (emptyN == 1 && f[3] - f[0] > 20 && f[5] - f[2] > 20) { b.lshape = true; b.lex = ex; b.lez = ez; }
         }
         b.sx = f[3] - f[0]; b.sz = f[5] - f[2]; b.height = f[4];
         b.cx = (f[0] + f[3]) / 2; b.cz = (f[2] + f[5]) / 2;

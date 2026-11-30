@@ -22,6 +22,14 @@ static int Find(const char* id) {
 }
 int main(int argc, char** argv) {
     catalog::Load();
+    if (getenv("RESLIST")) {        // debug: residential types - id, name, size, capacity, footpath entrances
+        catalog::SetEnglish(true);
+        for (auto& t : catalog::All()) if (t.category == "LIVING") {
+            int ped = 0; for (auto& c : t.conns) if (c.kind == 0) ++ped;
+            printf("%s | %s | %.0f x %.0f | %d | ped %d\n", t.id.c_str(), t.name.c_str(), t.sx, t.sz, t.capacity, ped);
+        }
+        return 0;
+    }
     if (const char* q = getenv("TEXTSEARCH")) {      // debug: game text ids whose English text contains q
         catalog::SetEnglish(true);
         for (int id = 0; id < 40000; ++id) { std::string t = catalog::GameText(id); if (!t.empty() && t.find(q) != std::string::npos) printf("text %d: %s\n", id, t.c_str()); }
@@ -54,7 +62,7 @@ int main(int argc, char** argv) {
     if (in.stopType < 0) in.stopType = Find("bus_stop");
     if (in.stopType < 0) in.stopType = Find("busstop");
     in.streetSpacing = getenv("STREET") ? (float)atof(getenv("STREET")) : 220;
-    if (getenv("PERIM")) in.perimeter = true;
+    if (getenv("PERIM")) { in.perimeter = true; for (size_t i = 0; i < catalog::All().size(); ++i) if (catalog::All()[i].lshape && catalog::All()[i].category == "LIVING") { in.cornerType = (int)i; break; } }
     in.stopsAllStreets = in.layout == 1;   // as the panel does
     if (getenv("COURT")) in.courtyards = true;
     if (getenv("MIRROR")) in.houseMirror = true;

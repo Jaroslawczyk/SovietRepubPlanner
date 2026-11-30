@@ -573,6 +573,10 @@ static const char* const kPairs[][2] = {
     { "Построить набросок — только улицы и %d остановок", "Build the sketch - streets and %d stops only" },
     { "Рабочих мест в зоне: %d  ·  занято сейчас: %d  ·  свободно: %d", "Jobs in the zone: %d  ·  taken now: %d  ·  free: %d" },
     { "кварталы по периметру: дома по краю, двор под школу, сад и сквер", "perimeter blocks: houses along the edges, the courtyard for school, kindergarten and a square" },
+    { " (углы)", " (corners)" },
+    { "угловые секции (Г-образные дома на углах кварталов)", "corner sections (L-shaped houses in the block corners)" },
+    { "На тесном участке угловые секции забирают место у рядов — снимите галочку, если жители не помещаются.", "On a tight area the corner sections take room from the rows - untick if the residents do not fit." },
+    { "В игре нет Г-образных домов (нужно DLC с угловыми секциями).", "The game has no L-shaped houses (a DLC with corner sections is needed)." },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
