@@ -77,6 +77,7 @@ int main(int argc, char** argv) {
     printf("straight links %d, missed %d, stops %d, far houses %d, walk to stop %.0f m, unjoined %d, norms %.0f %.0f %.0f far %d %d %d\n", r.straightLinks, r.straightMiss, (int)r.stops.size(), r.farHouses,
            r.maxWalkToStop, r.walkUnjoined, r.normWalk[0], r.normWalk[1], r.normWalk[2], r.normFar[0], r.normFar[1], r.normFar[2]);
     for (auto& s : r.stops) printf("stop %.0f %.0f\n", s.u, s.v);
+    if (getenv("FARDUMP")) for (auto& b : r.buildings) if (b.tooFar) printf("far %.0f %.0f\n", b.u, b.v);
     printf("norm walk shop %.0f (%d far) kg %.0f (%d far) school %.0f (%d far)\n", r.normWalk[0], r.normFar[0], r.normWalk[1], r.normFar[1], r.normWalk[2], r.normFar[2]);
     return 0;
 }
