@@ -21,7 +21,7 @@ static const char* kIcTip[IC_N] = {
     "Круговое движение в одном уровне: кольцо и четыре въезда (две дороги под заданным углом).",
     "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом." };
 static bool g_icOpen = false, g_icPick = false, g_icPlaced = false, g_icExisting = true, g_icDual = false;
-static float g_icDualD = 22;                   // axis distance of the two lines of a dual second road
+static float g_icDualD = 30;                   // axis distance of the two lines of a dual second road
 static int g_icType = IC_CLOVER;
 static float g_icAngle = 90, g_icStretch = 1.0f, g_icRadius = 40, g_icDir = 0, g_icHeight = 10;
 static V3 g_icC{};
@@ -218,7 +218,15 @@ static void IcGenerate() {
         IcV P1 = icAdd(icAdd(F, s, -Rl), m, iL * Rl), P2 = icAdd(F, m, iL * 2 * Rl);
         IcV AL = icAdd(C, m, icDot({ P2.x - C.x, P2.z - C.z }, m) - iL * 30);
         cutMAt(AL);
-        IcRamp({ { F, { -s.x, -s.z } }, { P1, { m.x * iL, m.z * iL } }, { P2, s }, { AL, { -m.x * iL, -m.z * iL } } }, 0, 0, ramps, false, false); ++nRamps;
+        {   // the half loop along its circle every 45 deg (three points left a corner at its bottom, one piece refused)
+            std::vector<IcWay> w{ { F, { -s.x, -s.z } } };
+            IcV O = icAdd(F, m, iL * Rl), u{ -m.x * iL, -m.z * iL }, v{ -s.x, -s.z };
+            for (int k = 1; k <= 4; ++k) { float ph = kPi * k / 4;
+                IcV P{ O.x + (u.x * cosf(ph) + v.x * sinf(ph)) * Rl, O.z + (u.z * cosf(ph) + v.z * sinf(ph)) * Rl };
+                IcV tg{ -u.x * sinf(ph) + v.x * cosf(ph), -u.z * sinf(ph) + v.z * cosf(ph) };
+                w.push_back({ P, tg }); }
+            w.push_back({ AL, { -m.x * iL, -m.z * iL } });
+            IcRamp(w, 0, 0, ramps, false, false); ++nRamps; (void)P1; }
         // the near ramp: from the second road (its node, or the end of the other line) to the main road on the iR side
         IcV B = icAdd(CR, s, qR), A = icAdd(C, m, iR * (Rl + 60 + D));
         cutMAt(A); if (!dual) cutSAt(sdR, B);
