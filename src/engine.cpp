@@ -14,7 +14,11 @@
 namespace eng {
 
 bool g_hideMouse = false;
-bool g_blockMouseButtons = false, g_blockMouseMove = false, g_blockKeys = false;
+bool g_blockMouseButtons = false, g_blockMouseMove = false, g_blockKeys = false, g_modWantsEsc = false;
+std::atomic<bool> g_escHit{ false };
+// debug: a click the game would have seen while the mod blocks the mouse (finding how a building window opens)
+static void LogEsc(const char* w, void* s) { static int n = 0; if (n < 30) { ++n; Log("esc seen by the game: %s obj %p", w, s); } }
+static void LogBlockedClick(const char* what) { static DWORD last = 0; static int n = 0; if (n < 40 && GetTickCount() - last > 300) { ++n; last = GetTickCount(); Log("game click blocked: %s", what); } }
 // The game reads the wheel only as its ZOOM axis (-120 a notch) - no wheel message reaches our window, so the vehicle
 // cards could not be scrolled (user, 2026-11-28). Over the panel the axis value is handed to ImGui instead.
 int g_frame = 0; static std::atomic<float> g_wheelPending{ 0 }; static int g_wheelFrame = -1;
@@ -117,9 +121,9 @@ static int g_abPressAge = 0;      // frames the scripted button has been down; t
 static bool g_abRClick = false; static int g_abMode = 0;   // 0 = buildings, 1 = scripted clicks (roads, paths)
 static bool Spoof();
 #define MB_HOOK(name, orig) static bool name(void* s) { if (Spoof()) return false; return g_blockMouseButtons ? false : orig(s); }
-static bool h_LPress(void* s) { if (Spoof()) ++g_dbgCalls[0]; if (Spoof()) return g_abClick && (true); return g_blockMouseButtons ? false : o_LPress(s); }
+static bool h_LPress(void* s) { if (Spoof()) ++g_dbgCalls[0]; if (Spoof()) return g_abClick && (true); if (g_blockMouseButtons) { if (o_LPress(s)) LogBlockedClick("LPress"); return false; } return o_LPress(s); }
 static bool h_LDown(void* s) { static DWORD t = 0; if (t != GetCurrentThreadId()) { t = GetCurrentThreadId(); Log("input polled on thread %lu", t); } if (Spoof()) ++g_dbgCalls[1]; if (Spoof()) return g_abClick; return g_blockMouseButtons ? false : o_LDown(s); }   // polled every frame
-static bool h_LPressA(void* s) { if (Spoof()) ++g_dbgCalls[2]; if (Spoof()) return g_abClick && (true); return g_blockMouseButtons ? false : o_LPressA(s); }
+static bool h_LPressA(void* s) { if (Spoof()) ++g_dbgCalls[2]; if (Spoof()) return g_abClick && (true); if (g_blockMouseButtons) { if (o_LPressA(s)) LogBlockedClick("LPressAOff"); return false; } return o_LPressA(s); }
 static bool h_RPress(void* s)  { if (Spoof()) return g_abRClick; return g_blockMouseButtons ? false : o_RPress(s); }
 static bool h_RDown(void* s)   { if (Spoof()) return g_abRClick; return g_blockMouseButtons ? false : o_RDown(s); }
 static bool h_RPressA(void* s) { if (Spoof()) return g_abRClick; return g_blockMouseButtons ? false : o_RPressA(s); }
@@ -157,6 +161,8 @@ static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
     // keyboard-driven named button reads as released; the mouse ones stay
     if (g_blockKeys && name && strncmp(name, "MOUSE", 5) != 0 && !(kind[0] == 'p' && g_fakeLeft >= 0 && g_fakeBtn[0] && strcmp(name, g_fakeBtn) == 0)) v = false;
     if (v && name && strcmp(name, "MOUSEDRAG") == 0) { if (kind[0] == 'd') t_drag = true; else t_dragPress = true; }
+    if (v && g_modWantsEsc && name && strstr(name, "ESC")) v = false;
+    if (v && g_blockMouseButtons && name && strncmp(name, "MOUSE", 5) == 0 && strcmp(name, "MOUSEDRAG") != 0) { LogBlockedClick(name); v = false; }
 
     static std::vector<std::string> seen; static std::mutex mx; static int trues = 0;
     std::lock_guard<std::mutex> l(mx);
@@ -166,10 +172,48 @@ static bool NamedButton(InName_t orig, const char* kind, void* s, char* name) {
     if (v && trues < 60 && !(name && strcmp(name, "MOUSEDRAG") == 0 && trues > 8)) { ++trues; Log("BUTTON %s '%s' = true", kind, name ? name : "?"); }
     return v;
 }
+// CommonInterfaceGetButtonPressed(a, b, c, d) -> int: the one mouse path the mod did not hook (user, 2026-11-30: a
+// building window opened under a zone pick). Logged; while the mod blocks the mouse it returns the idle value.
+typedef int (*InPressed_t)(void*, bool, bool, bool, bool);
+static InPressed_t o_BtnPressed;
+static int h_BtnPressed(void* s, bool a, bool b, bool c, bool d) {
+    int v = o_BtnPressed(s, a, b, c, d);
+    static int idle = -12345; static int seen[8] = {}; static int nlog = 0;
+    if (idle == -12345) idle = v;
+    if (v != idle && nlog < 40) { ++nlog; Log("ButtonPressed(%d %d %d %d) = %d (idle %d)%s", a, b, c, d, v, idle, g_blockMouseButtons ? " BLOCKED" : ""); }
+    (void)seen;
+    if (g_blockMouseButtons && v != idle) return idle;
+    return v;
+}
+// The game reads the mouse buttons straight from the C3D_INPUT object (+0x300 left down, +0x301 left press, +0x302 /
+// +0x303 right; C3DDLL64 GetMouseLeft*/Right* only return these bytes), so hooking the getters did not stop a click on
+// a building from opening its window under a mod pick (user, 2026-11-30). After the game refreshes its input the bytes
+// are cleared while the mod holds the mouse.
+typedef void (*InRefresh_t)(void*, void*, void*);
+static InRefresh_t o_InRefresh;
+static void h_InRefresh(void* s, void* hwnd, void* timer) {
+    o_InRefresh(s, hwnd, timer);
+    if (g_blockMouseButtons && s) {
+        BYTE* b = (BYTE*)s;
+        if (b[0x301] || b[0x303]) LogBlockedClick(b[0x301] ? "left (input +0x301)" : "right (input +0x303)");
+        b[0x300] = b[0x301] = b[0x302] = b[0x303] = 0;
+    }
+    // Esc: key down [obj+1], key press [obj+0x101] (GetKeyDown / GetKeyPress read these bytes, the game too)
+    // an Esc the mod took is swallowed until the key is released (held over several frames, the game still saw it)
+    // (the press byte comes back for a few frames, also after the release: swallowed for 0.6 s)
+    static DWORD swallowUntil = 0;
+    if (s) { BYTE* b = (BYTE*)s;
+        bool swallow = GetTickCount() < swallowUntil;
+        if (b[0x101] && !swallow) { g_escHit = true; LogEsc("refresh +0x101", s); }
+        if (g_modWantsEsc && b[0x101]) swallowUntil = GetTickCount() + 600;
+        if (g_modWantsEsc || swallow || b[0x101] && GetTickCount() < swallowUntil) b[1] = b[0x101] = 0; }
+}
 static bool h_BtnDown(void* s, char* name) { return NamedButton(o_BtnDown, "down", s, name); }
 static bool h_BtnPress(void* s, char* name) { return NamedButton(o_BtnPress, "press", s, name); }
-static bool h_KeyDown(void* s, int k)  { g_inputObj = s; return g_blockKeys ? false : o_KeyDown(s, k); }
-static bool h_KeyPress(void* s, int k) { return g_blockKeys ? false : o_KeyPress(s, k); }
+// Esc (DIK 1) belongs to the mod while one of its windows is in front or a pick is on (user, 2026-11-30: "close a card
+// with Esc"): the game does not see it, so its own menu does not open
+static bool h_KeyDown(void* s, int k)  { g_inputObj = s; if (k == 1 && o_KeyDown(s, k)) LogEsc(g_modWantsEsc ? "KeyDown (blocked)" : "KeyDown", s); if (k == 1 && g_modWantsEsc) return false; return g_blockKeys ? false : o_KeyDown(s, k); }
+static bool h_KeyPress(void* s, int k) { if (k == 1 && o_KeyPress(s, k)) LogEsc(g_modWantsEsc ? "KeyPress (blocked)" : "KeyPress", s); if (k == 1 && g_modWantsEsc) return false; return g_blockKeys ? false : o_KeyPress(s, k); }
 static V3* h_MouseRel(void* s, V3* out) {
     V3* r = o_MouseRel(s, out);
     if (r && !g_abActive) { t_rel[0] = r->x; t_rel[1] = r->y; t_rel[2] = r->z; }
@@ -2668,6 +2712,8 @@ static IatHook g_hooks[] = {
     { "?GetMouseMiddleDown@C3D_INPUT@@QEAA_NXZ", h_MDown, (void**)&o_MDown },
     { "?CommonInterfaceGetButtonDown@C3D_INPUT@@QEAA_NPEAD@Z", h_BtnDown, (void**)&o_BtnDown },
     { "?CommonInterfaceGetButtonPress@C3D_INPUT@@QEAA_NPEAD@Z", h_BtnPress, (void**)&o_BtnPress },
+    { "?CommonInterfaceGetButtonPressed@C3D_INPUT@@QEAAH_N000@Z", h_BtnPressed, (void**)&o_BtnPressed },
+    { "?RefreshData@C3D_INPUT@@QEAAXPEAUHWND__@@PEAVC3D_TIMER@@@Z", h_InRefresh, (void**)&o_InRefresh },
     { "?GetKeyDown@C3D_INPUT@@QEAA_NH@Z", h_KeyDown, (void**)&o_KeyDown },
     { "?GetKeyPress@C3D_INPUT@@QEAA_NH@Z", h_KeyPress, (void**)&o_KeyPress },
     { "?GetMouseSolid@C3D_INPUT@@QEAA?AVC3DVECTOR3@@XZ", h_MouseSolid, (void**)&o_MouseSolid },

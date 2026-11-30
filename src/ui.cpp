@@ -3321,11 +3321,52 @@ void ApplyStyle() {
 }
 
 bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0 || g_infPick || g_trPick; }
+// Esc: cancels a pick, else closes the mod window in front (user, 2026-11-30); returns whether Esc is the mod's now
+static bool* EscFlag(const std::string& n) {
+    if (n.find("dp_zone") != std::string::npos) return &g_zoneOpen;
+    if (n.find("dp_parks") != std::string::npos) return &g_parkOpen;
+    if (n.find("dp_industry") != std::string::npos) return &g_indOpen;
+    if (n.find("dp_infra") != std::string::npos) return &g_infOpen;
+    if (n.find("dp_transport") != std::string::npos) return &g_trOpen;
+    if (n.find("dp_settings") != std::string::npos) return &g_setOpen;
+    if (n.find("dp_panel") != std::string::npos) return &g_open;
+    return nullptr;
+}
+// the mod window last in front (a click on the map takes the focus away, Esc should still close that card)
+static std::vector<std::string> g_escOrder;
+static bool EscOwner(std::string* front) {
+    if (g_pick || g_infPick || g_trPick) return true;
+    ImGuiContext& g = *GImGui;
+    ImGuiWindow* w = g.NavWindow ? g.NavWindow->RootWindow : nullptr;
+    if (w && EscFlag(w->Name)) {
+        std::string n = w->Name; g_escOrder.erase(std::remove(g_escOrder.begin(), g_escOrder.end(), n), g_escOrder.end()); g_escOrder.push_back(n);
+    }
+    for (const char* n : { "##dp_panel3", "##dp_settings", "##dp_transport", "##dp_infra", "##dp_industry", "##dp_parks", "##dp_zone" })   // open but never in front
+        if (*EscFlag(n) && std::none_of(g_escOrder.begin(), g_escOrder.end(), [&](const std::string& q) { return q.find(n + 2) != std::string::npos; })) g_escOrder.insert(g_escOrder.begin(), n);
+    g_escOrder.erase(std::remove_if(g_escOrder.begin(), g_escOrder.end(), [](const std::string& q) { return !*EscFlag(q); }), g_escOrder.end());
+    if (g_escOrder.empty()) return false;
+    if (front) *front = g_escOrder.back();
+    return true;
+}
+static void EscTick() {
+    bool esc = eng::g_escHit.exchange(false);
+    std::string front; eng::g_modWantsEsc = EscOwner(&front);
+    if (esc && eng::g_modWantsEsc) {
+        if (g_pick || g_infPick || g_trPick) { g_pick = g_pickZone = g_pickPark = g_pickInd = false; g_infPick = g_trPick = false; g_draft.clear(); g_brushCells.clear(); Log("esc: pick cancelled"); }
+        else if (bool* f = EscFlag(front)) { *f = false; g_escOrder.pop_back(); Log("esc: closed %s", front.c_str()); ImGui::SetWindowFocus(nullptr); }
+        eng::g_modWantsEsc = EscOwner(nullptr);
+    }
+}
 
 void Draw() {
     DIAG_SCOPE("ui.Draw.body");
     if (!g_inited && !catalog::All().empty()) InitDefaults();
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) g_open = !g_open;
+    DIAG_GUARD("ui.esc", EscTick());
+    {   // test: DistrictPlanner.picktest - the zone window with the polygon pick on (clicks must not reach the game)
+        std::wstring pf = GameDir() + L"DistrictPlanner.picktest";
+        if (GetFileAttributesW(pf.c_str()) != INVALID_FILE_ATTRIBUTES) { DeleteFileW(pf.c_str()); g_zoneOpen = true; g_pick = g_pickZone = true; g_pickPark = g_pickInd = false; g_drawTool = 1; g_draft.clear(); Log("picktest: zone polygon pick on"); }
+    }
     ToggleButton();
     ParkToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 62));
     IndToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 124));
