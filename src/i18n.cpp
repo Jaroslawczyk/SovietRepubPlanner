@@ -713,6 +713,10 @@ static const char* const kPairs[][2] = {
     { "Снесено зданий: %d из %d.", "Buildings demolished: %d of %d." },
     { " Дороги и деревья: зона не вся на экране (или под панелями игры) — отдалите камеру и нажмите ещё раз.", " Roads and trees: the zone is not all on the screen (or under the game panels) - zoom out and press again." },
     { " Дороги, сети и деревья снесены кистью игры.", " Roads, lines and trees removed with the game's brush." },
+    { "Дороги и сети: пройдено кистью частей %d, пропущено %d.", " Roads and lines: %d parts swept with the brush, %d skipped." },
+    { " Деревьев снесено: %d.", " Trees removed: %d." },
+    { " Остановлено (Esc).", " Stopped (Esc)." },
+    { "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.", "Trees are removed at once. Roads and lines - with the game's Demolish brush: the mod moves the view over the zone in 80 m parts and drags the mouse; do not touch the mouse, Esc stops." },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
