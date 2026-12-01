@@ -692,6 +692,11 @@ static const char* const kPairs[][2] = {
     { "%s: %d кусков, дуг %d, мостов %d", "%s: %d pieces, %d arcs, %d bridges" },
     { "Живёт сейчас: %d (свободно в готовых домах %d)", "Living now: %d (free in finished houses %d)" },
     { "Живёт сейчас: %d взрослых (с детьми %d), свободно мест в готовых домах %d", "Living now: %d adults (%d with children), free places in finished houses %d" },
+    { "толщина букв, растений", "letter thickness, plants" },
+    { "Сколько растений поперёк линии буквы: 1 — тонкая строка, 3–4 — жирные буквы (нужна зона побольше).", "How many plants across a letter stroke: 1 - a thin line, 3-4 - bold letters (needs a bigger zone)." },
+    { "отзеркаливать украшения (симметрично)", "mirror decorations (symmetric)" },
+    { "Украшения поворачиваются входом к дорожке; напротив такого же через дорожку ставится его зеркальная копия (как «Отзеркалить» в игре) — пара симметрична, дорожки к входам одинаковые.", "Decorations turn their entrance to the path; across a path from one of the same kind its mirror copy is placed (like the game's Mirror) - the pair is symmetric, the entrance paths alike." },
+    { "деревья / кусты", "trees / bushes" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

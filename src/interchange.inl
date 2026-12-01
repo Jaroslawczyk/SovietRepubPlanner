@@ -45,7 +45,8 @@ static const char* kIcSizeName[3] = { "малая", "средняя", "боль�
 static void IcSetSize(int k) { g_icSize = k; g_icRadius = kIcSizeR[k]; g_icStretch = kIcSizeSt[k]; g_icRRadius = kIcSizeRail[k]; }
 static std::vector<IcPiece> g_icPieces;
 static float g_icReach = 0;
-static float g_icBh = 0;                         // test: bridge half length override                      // how far from the centre the outer ramps reach the roads
+static float g_icBh = 0;                         // test: bridge half length override
+static float g_icDmOv[2] = { -1, -1 };          // diamond: ramp start on the main road, side -1 / +1 (a node of a built road)                      // how far from the centre the outer ramps reach the roads
 
 struct IcV { float x, z; };
 static IcV icAdd(IcV a, IcV b, float k = 1) { return { a.x + b.x * k, a.z + b.z * k }; }
@@ -273,15 +274,17 @@ static void IcGenerate() {
         }
     } else if (g_icType == IC_DIAMOND) {
         float Dm = 160 * st + D, Ds = Bh + Lr + 60 * st;   // the ramp keeps clear of the second road's embankment
+        float DmMax = Dm;
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
             IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1);
-            IcV A = icAdd(C, m, i * Dm), B = icAdd(Cs(sd), s, j * Ds);
+            const float Dmi = g_icDmOv[i > 0] > 0 ? g_icDmOv[i > 0] : Dm; DmMax = std::max(DmMax, Dmi);
+            IcV A = icAdd(C, m, i * Dmi), B = icAdd(Cs(sd), s, j * Ds);
             cutMAt(A); cutSAt(sd, B);
             // directions along the roads (toward the centre on the main one, outward on the second): the 50 deg turn
             // then sets which side the ramp leaves and meets them (a chord direction crossed the second road)
             IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps); ++nRamps;
         }
-        mainExt = Dm + 60;
+        mainExt = DmMax + 60;
         for (int sd : sides) IcLine(Cs(sd), s, -(Ds + 60), Ds + 60, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
     } else if (g_icType == IC_T) {
         float Dm = 80 * st + D, Ds = 80 * st;   // 55 m: the ramps' arcs touched the corner of the T - refused
@@ -447,8 +450,26 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
                 IcV mm{ cosf(ra), sinf(ra) }, nS{ -dr.z, dr.x }; float mn = icDot(mm, nS);
                 g_icC = X;
                 if (par && fabsf(mn) > 1e-3f) { g_icC.x += mm.x * g_icDualD / (2 * mn); g_icC.z += mm.z * g_icDualD / (2 * mn); }
+                // the ramps start on a node of the road where it has one 120..230 m out (a ramp from the middle of a
+                // road piece still in the construction plan was refused - 4 of 43, in game 2026-12-01; a finished
+                // road is split there by the game)
+                const float D0 = par ? g_icDualD : 0;
+                std::vector<eng::NetPiece> NP; std::vector<eng::NetNode> NN; eng::ListNetPieces(0xf7a0, NP, NN);   // (exact node positions)
+                for (int side = 0; side < 2; ++side) {
+                    float best = -1, bd = 1e9f;
+                    for (auto& nd : NN) { const V3* P = &nd.p;
+                        float al = (P->x - g_icC.x) * mm.x + (P->z - g_icC.z) * mm.z, off = fabsf(-(P->x - g_icC.x) * mm.z + (P->z - g_icC.z) * mm.x);
+                        float d = side ? al : -al;
+                        if (off < 3 && d > 120 + D0 && d < 230 + D0 && fabsf(d - 160 - D0) < bd) { bd = fabsf(d - 160 - D0); best = d; }
+                    }
+                    g_icDmOv[side] = best;
+                }
+                {   std::string nl; for (auto& nd : NN) { float al = (nd.p.x - g_icC.x) * mm.x + (nd.p.z - g_icC.z) * mm.z, off = fabsf(-(nd.p.x - g_icC.x) * mm.z + (nd.p.z - g_icC.z) * mm.x);
+                        if (off < 10 && fabsf(al) < 300) { char q[40]; snprintf(q, sizeof(q), " %.0f(%.1f,deg %d)", al, off, nd.deg); nl += q; } }
+                    Log("interchange auto: road nodes along the main road:%s", nl.c_str()); }
+                if (g_icDmOv[0] > 0 || g_icDmOv[1] > 0) Log("interchange auto: ramps from road nodes at %.0f / %.0f m", g_icDmOv[0], g_icDmOv[1]);
             }
-            IcGenerate();
+            IcGenerate(); g_icDmOv[0] = g_icDmOv[1] = -1;
             float E = 0;
             for (auto& p : g_icPieces) if (p.road == 1) for (V3* e : { &p.a, &p.b }) E = std::max(E, fabsf((e->x - X.x) * dr.x + (e->z - X.z) * dr.z));
             V3 Sm{ X.x - dr.x * E, 0, X.z - dr.z * E }, Sp{ X.x + dr.x * E, 0, X.z + dr.z * E }; Sm.y = eng::TerrainHeight(Sm.x, Sm.z); Sp.y = eng::TerrainHeight(Sp.x, Sp.z);
