@@ -1149,12 +1149,12 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         }
     }
     if (splits || game) Log("infrastructure: crossings made junctions - %d of the route with itself / the parallel line, %d with roads of the game", splits, game);
-    // pieces under 10 m (a zigzag left by the cuts beside a bridge end - refused, replay 2026-12-01) are merged into
+    // pieces under 14 m (a zigzag left by the cuts beside a bridge end - refused, replay 2026-12-01) are merged into
     // a neighbour: the piece before takes its end (or, when that end is a crossing, the piece after takes its start)
     int merged = 0;
     for (auto* L : lists) for (size_t k = 0; k < L->size();) {
         InfPiece& p = (*L)[k];
-        if (p.bridge || p.tunnel || p.join || hypotf(p.b.x - p.a.x, p.b.z - p.a.z) >= 10) { ++k; continue; }
+        if (p.bridge || p.tunnel || p.join || hypotf(p.b.x - p.a.x, p.b.z - p.a.z) >= 14) { ++k; continue; }   // (a 10.1 m one was refused too)
         auto isJoint = [&](const V3& q) { for (auto& j : g_infJoints) if (hypotf(j.x - q.x, j.z - q.z) < 1) return true; return false; };
         bool prevOk = k > 0 && hypotf((*L)[k - 1].b.x - p.a.x, (*L)[k - 1].b.z - p.a.z) < 0.5f && !(*L)[k - 1].bridge && !(*L)[k - 1].tunnel;
         bool nextOk = k + 1 < L->size() && hypotf((*L)[k + 1].a.x - p.b.x, (*L)[k + 1].a.z - p.b.z) < 0.5f && !(*L)[k + 1].bridge && !(*L)[k + 1].tunnel;
@@ -1163,7 +1163,7 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         else { ++k; continue; }
         L->erase(L->begin() + k); ++merged;
     }
-    if (merged) Log("infrastructure: %d pieces under 10 m merged into their neighbours", merged);
+    if (merged) Log("infrastructure: %d pieces under 14 m merged into their neighbours", merged);
     // an arc whose start direction (the piece before it) is far off its chord turns round in a loop (a ring drawn by
     // the parallel line, replay 2026-12-01): an arc turning more than 70 deg in one piece is built straight
     int loops = 0;
