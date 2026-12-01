@@ -922,6 +922,15 @@ static void InfMakeRoute() {
         for (size_t i = 0; i < n; ++i) {
             if (i == 0) tg[i] = dirOf(0, 1);
             else if (i + 1 == n) tg[i] = dirOf(n - 2, n - 1);
+            else if (pts[i].y >= kInfWater && pts[i - 1].y < kInfWater && !tunTo[i] && !skipTo[i]) {   // a bridge's far end
+                // the bridge is built straight from bank to bank (the points in the water are dropped): the road leaves
+                // in the bridge's own direction, not the last water point's (user, 2026-12-01: "a small bend at the ends
+                // of the bridges")
+                size_t k = i - 1; while (k > 0 && pts[k].y < kInfWater) --k; tg[i] = dirOf(k, i);
+            }
+            else if (pts[i].y >= kInfWater && pts[i + 1].y < kInfWater && !tunTo[i + 1] && !skipTo[i + 1]) {   // a bridge's near end
+                size_t k = i + 1; while (k + 1 < n && pts[k].y < kInfWater) ++k; tg[i] = dirOf(i, k);
+            }
             else if (rigid(i)) tg[i] = dirOf(i - 1, i);
             else if (rigid(i + 1)) tg[i] = dirOf(i, i + 1);
             else if (i == 1) tg[i] = dirOf(0, 1);              // the first piece starts on nothing: it stays straight
@@ -959,6 +968,10 @@ static void InfMakeRoute() {
             const float minArcR = 15.0f + (g_infParallel ? g_infParallelDist : 0.0f);
             V3 run = tanAt[0];
             for (size_t i = 0; i + 1 < pts.size(); ++i) {
+                if (i > 0 && pts[i].y >= kInfWater && pts[i - 1].y < kInfWater && !tunTo[i] && !skipTo[i]) {   // past a bridge: its own direction
+                    size_t k = i - 1; while (k > 0 && pts[k].y < kInfWater) --k;
+                    float bx = pts[i].x - pts[k].x, bz = pts[i].z - pts[k].z, bl = hypotf(bx, bz); if (bl > 1) run = { bx / bl, 0, bz / bl };
+                }
                 const V3 A = pts[i], B = pts[i + 1]; const V3 tA = run;
                 const bool rigidB = tunTo[i + 1] || skipTo[i + 1] || A.y < kInfWater || B.y < kInfWater;
                 float cx = B.x - A.x, cz = B.z - A.z, cl = hypotf(cx, cz);
@@ -1291,6 +1304,55 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
     }
     if (loops) Log("infrastructure: %d arcs turning over 70 deg in one piece built straight (they would loop)", loops);
 }
+// Embankments (user, 2026-12-01: "the joins with the bridges are not smooth but abrupt - raise the ground smoothly and
+// then lay the road; the bridge is entered at 90 deg, everywhere"): the game lays a road piece on the ground whatever
+// height it is given - only bridge pieces keep theirs - so an embankment piece planned 0 -> 10 m lay flat and the bridge
+// stood 10 m up at its end, a wall between. Now the ground itself is raised (lowered for a cutting) along every such
+// piece, the full road width, rising evenly, before the pieces are built; every piece then carries absolute heights.
+static std::vector<eng::InstantJob> g_embJobs; static bool g_embWait = false; static DWORD g_embT = 0;
+static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
+    std::vector<V3> lv; int raised = 0;
+    for (auto& j : jobs) {
+        if (j.kind != 1) continue;
+        float ya = eng::TerrainHeight(j.a.x, j.a.z) + j.ha, yb = eng::TerrainHeight(j.b.x, j.b.z) + j.hb;
+        const bool bridge = j.lineType == 10, tunnel = j.type.find("tunnel") != std::string::npos;
+        if (!bridge && !tunnel && (fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f)) {
+            float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z); if (L < 1) continue;
+            float nx = -(j.b.z - j.a.z) / L, nz = (j.b.x - j.a.x) / L; int n = std::max(2, (int)(L / 3));
+            for (int k = 0; k <= n; ++k) { float t = (float)k / n, x = j.a.x + (j.b.x - j.a.x) * t, z = j.a.z + (j.b.z - j.a.z) * t, y = ya + (yb - ya) * t;
+                for (float o : { -5.0f, 0.0f, 5.0f }) lv.push_back({ x + nx * o, y, z + nz * o }); }
+            ++raised;
+            j.ha = ya; j.hb = yb; j.absH = true;
+        } else if (bridge) { j.ha = ya; j.hb = yb; j.absH = true; }
+    }
+    if (lv.empty()) { eng::QueueInstant(jobs); return; }
+    // the ground under the roads beside them held where it is: the levelling sets the game's 10 m ground cells, so a
+    // cutting of the route tilted the ground under the parallel line 22 m away - 2 of its pieces were refused (replay
+    // 2026-12-01); every other road piece within 30 m of a raised / lowered one keeps its own ground as a target too
+    const size_t nRaised = lv.size(); int kept = 0;
+    for (auto& j : jobs) {
+        if (j.kind != 1 || j.absH || j.type.find("tunnel") != std::string::npos) continue;
+        float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z); if (L < 1) continue;
+        float nx = -(j.b.z - j.a.z) / L, nz = (j.b.x - j.a.x) / L; int n = std::max(2, (int)(L / 3)); bool any = false;
+        for (int k = 0; k <= n; ++k) {
+            float t = (float)k / n, x = j.a.x + (j.b.x - j.a.x) * t, z = j.a.z + (j.b.z - j.a.z) * t;
+            bool nearR = false; for (size_t i = 0; i < nRaised && !nearR; i += 3) nearR = fabsf(lv[i].x - x) < 30 && fabsf(lv[i].z - z) < 30;
+            if (!nearR) continue;
+            for (float o : { -5.0f, 0.0f, 5.0f }) { float px = x + nx * o, pz = z + nz * o; lv.push_back({ px, eng::TerrainHeight(px, pz), pz }); }
+            any = true;
+        }
+        kept += any;
+    }
+    if (kept) Log("embankments: ground under %d road pieces beside them held (%d points)", kept, (int)(lv.size() - nRaised));
+    eng::QueueLevel(lv);
+    g_embJobs = jobs; g_embWait = true; g_embT = GetTickCount();
+    Log("embankments: ground raised along %d pieces (%d points) before the build", raised, (int)lv.size());
+}
+static void EmbankmentTick() {
+    if (!g_embWait || eng::LevelPending()) return;
+    g_embWait = false; eng::QueueInstant(g_embJobs);
+    Log("embankments: ground ready after %lu ms, %d pieces queued", GetTickCount() - g_embT, (int)g_embJobs.size()); g_embJobs.clear();
+}
 static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
     std::vector<eng::InstantJob> icJobs;
@@ -1369,7 +1431,7 @@ static void InfBuild() {
         jobs.push_back(j);
     }
     jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
-    eng::QueueInstant(jobs);
+    BuildWithEmbankments(jobs);
     char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
     Log("infrastructure: %d road pieces queued", (int)jobs.size());
 }

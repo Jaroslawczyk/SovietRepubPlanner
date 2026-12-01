@@ -1762,6 +1762,15 @@ static void GameThreadTick() {
                 for (size_t i = 0; i < g_instN; ++i) {
                     const InstantJob& o = g_inst[i];
                     if (!o.retry || g_instRes[i] == 1) continue;
+                    // two refused pieces in a row: one straight piece from the joint before them to the joint after
+                    // them instead (a 17 m arc and the piece after it on the parallel line, replay 2026-12-01)
+                    if (i + 1 < g_instN && g_inst[i + 1].retry && g_instRes[i + 1] != 1 && o.kind == 1 && g_inst[i + 1].kind == 1 && o.type == g_inst[i + 1].type
+                        && hypotf(o.b.x - g_inst[i + 1].a.x, o.b.z - g_inst[i + 1].a.z) < 0.5f && hypotf(g_inst[i + 1].b.x - o.a.x, g_inst[i + 1].b.z - o.a.z) < 90) {
+                        InstantJob m = o; m.b = g_inst[i + 1].b; m.hb = g_inst[i + 1].hb; m.curve = false; m.noSnap = (o.noSnap & 1) | (g_inst[i + 1].noSnap & 2);
+                        g_inst.push_back(m); g_instOrig.push_back(i);
+                        Log("instant build: refused pieces %.0f %.0f -> %.0f %.0f -> %.0f %.0f tried again as one straight piece", o.a.x, o.a.z, o.b.x, o.b.z, m.b.x, m.b.z);
+                        ++i; continue;
+                    }
                     g_inst.push_back(o); g_instOrig.push_back(i);
 
                 }
@@ -1995,7 +2004,7 @@ static void GameThreadTick() {
             k += 3;         // a building is heavier than a line
         } else {
             // ends at a building sit at its connection point's height (wires on poles 5-7 m up, pipes 2-4 m down)
-            V3 a{ j.a.x, TerrainHeight(j.a.x, j.a.z) + j.ha, j.a.z }, b{ j.b.x, TerrainHeight(j.b.x, j.b.z) + j.hb, j.b.z };
+            V3 a{ j.a.x, j.absH ? j.ha : TerrainHeight(j.a.x, j.a.z) + j.ha, j.a.z }, b{ j.b.x, j.absH ? j.hb : TerrainHeight(j.b.x, j.b.z) + j.hb, j.b.z };
             if (j.kind == 2) {
                 // a footpath ending on a road: onto the road's node if one stands within 2 m (in-game 2026-11-28: the
                 // game moved the first link's end 0.9 m to its own node, the second link to the planned point was
@@ -2236,7 +2245,7 @@ static void GameThreadTick() {
                     float dx = b.x - a.x, dz = b.z - a.z, L = hypotf(dx, dz), ux = dx / L, uz = dz / L;
                     const float offs[][2] = { { -8, 0 }, { 8, 0 }, { 0, 6 }, { 0, -6 }, { -16, 0 }, { 16, 0 }, { 0, 12 }, { 0, -12 }, { -8, 8 }, { -8, -8 }, { 8, 8 }, { 8, -8 } };
                     for (auto& o : offs) {
-                        V3 b2{ b.x + ux * o[0] - uz * o[1], 0, b.z + uz * o[0] + ux * o[1] }; b2.y = TerrainHeight(b2.x, b2.z) + j.hb;
+                        V3 b2{ b.x + ux * o[0] - uz * o[1], 0, b.z + uz * o[0] + ux * o[1] }; b2.y = j.absH ? j.hb : TerrainHeight(b2.x, b2.z) + j.hb;
                         if (hypotf(b2.x - a.x, b2.z - a.z) < 6) continue;
                         int c2 = gx::LineRaw(j.mgr, j.lineType, j.sub, j.arg, tn, a, b2);
                         Log("wire: pole moved %.0f / %.0f m to %.0f %.0f: %s", o[0], o[1], b2.x, b2.z, c2 == 1 ? "built" : "refused");
@@ -2892,9 +2901,14 @@ void MoveCameraTo(float x, float z) {
     if (!gx::Supported()) return;
     g_camGoalX = x; g_camGoalZ = z; g_camAbs = true; g_camMove = true;
 }
+static bool g_camEyeOnly = false;
 void MoveCamera(float dx, float dy, float dz) {
     if (!gx::Supported()) return;
-    g_camDelta = { dx, dy, dz }; g_camMove = true;
+    g_camEyeOnly = false; g_camDelta = { dx, dy, dz }; g_camMove = true;
+}
+void MoveEye(float dx, float dy, float dz) {   // test: only the eye moves (the look-at stays) - a tilted view
+    if (!gx::Supported()) return;
+    g_camEyeOnly = true; g_camDelta = { dx, dy, dz }; g_camMove = true;
 }
 static void CamMoveNow() {
     BYTE* G = gx::Game(); V3 d = g_camDelta;
@@ -2903,7 +2917,7 @@ static void CamMoveNow() {
     std::vector<int> hit;
     for (int o = 0; o < 0x30000; o += 4) {
         float f[3]; if (!ReadMem(G + o, f, 12)) continue;
-        bool m = (fabsf(f[0] - L.x) < 0.5f && fabsf(f[2] - L.z) < 0.5f) || (fabsf(f[0] - P.x) < 0.5f && fabsf(f[2] - P.z) < 0.5f);
+        bool m = (fabsf(f[0] - L.x) < 0.5f && fabsf(f[2] - L.z) < 0.5f) || (!g_camEyeOnly && fabsf(f[0] - P.x) < 0.5f && fabsf(f[2] - P.z) < 0.5f);
         if (m && fabsf(f[1]) < 5000) hit.push_back(o);
     }
     for (int o : hit) { V3* p = (V3*)(G + o); p->x += d.x; p->y += d.y; p->z += d.z; }

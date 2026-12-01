@@ -357,7 +357,7 @@ static void IcBuild() {
     if (g_icPieces.empty() || eng::InstantBusy()) return;
     std::vector<eng::InstantJob> jobs;
     IcJobs(g_icPieces, g_icC, jobs);
-    eng::QueueInstant(jobs);
+    BuildWithEmbankments(jobs);
     Log("interchange build: %d pieces queued", (int)jobs.size());
 }
 static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<eng::InstantJob>& jobs) {
@@ -663,6 +663,13 @@ static void CamUpTick() {
     float dy = 300; fscanf(f, "%f", &dy); fclose(f); DeleteFileW(fn.c_str());
     eng::MoveCamera(0, dy, 0); Log("camera raised by %.0f", dy);
 }
+// test: DistrictPlanner.cameye "dx dy dz" - only the eye moved (a tilted view of the heights)
+static void CamEyeTick() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.cameye";
+    FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
+    float x = 0, y = 0, z = 0; fscanf(f, "%f %f %f", &x, &y, &z); fclose(f); DeleteFileW(fn.c_str());
+    eng::MoveEye(x, y, z); Log("camera eye moved by %.0f %.0f %.0f", x, y, z);
+}
 // test: DistrictPlanner.autoictest - a straight road along x through the view centre, then a route across it (points
 // 500 m either side along z) built with "interchanges at crossings" on
 static void AutoIcTest() {
@@ -805,4 +812,19 @@ static void RoadProbeTest() {
     if (!DeleteFileW(fn.c_str())) return;
     eng::QueueInstant(jobs);
 }
-void InterchangeTick() { RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); AutoIcTest(); CamUpTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
+// RE (flag DistrictPlanner.pieceh "x z r"): every road piece within r - its curve points' height over the ground
+static void PieceHeightTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.pieceh";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    float x = 0, z = 0, r = 100; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %f", &x, &z, &r); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(0xf7a0, P, N);
+    for (auto& pc : P) {
+        bool closeP = false; for (auto& q : pc.pts) if (hypotf(q.x - x, q.z - z) < r) closeP = true;
+        if (!closeP) continue;
+        std::string s; char b[48];
+        for (size_t k = 0; k < pc.pts.size(); k += std::max<size_t>(1, pc.pts.size() / 8)) { snprintf(b, sizeof(b), " %.0f,%.0f:%+.1f", pc.pts[k].x, pc.pts[k].z, pc.pts[k].y - eng::TerrainHeight(pc.pts[k].x, pc.pts[k].z)); s += b; }
+        Log("pieceh kind %d:%s", pc.type, s.c_str());
+    }
+}
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
