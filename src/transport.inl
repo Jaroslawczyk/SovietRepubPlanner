@@ -655,6 +655,12 @@ static void InfMakeRoute() {
             for (int k = 1; k < n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n; if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) return false; }
             return true;
         };
+        auto gradeOk = [&](const V3& A, const V3& B) {
+            float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 10)); float prev = eng::TerrainHeight(A.x, A.z);
+            for (int k = 1; k <= n; ++k) { float h2 = eng::TerrainHeight(A.x + (B.x - A.x) * k / n, A.z + (B.z - A.z) * k / n);
+                if (fabsf(h2 - prev) / (L / n) > M.maxGrade * 1.2f) return false; prev = h2; }
+            return true;
+        };
         std::function<void(size_t, size_t)> dp = [&](size_t a, size_t b) {
             if (b <= a + 1) return;
             float dx = pts[b].x - pts[a].x, dz = pts[b].z - pts[a].z, L = std::max(0.01f, hypotf(dx, dz)), worst = -1; size_t wi = a;
@@ -662,7 +668,10 @@ static void InfMakeRoute() {
                 float d = keepP[i] ? 1e9f : fabsf((pts[i].x - pts[a].x) * dz - (pts[i].z - pts[a].z) * dx) / L;
                 if (d > worst) { worst = d; wi = i; }
             }
-            if (worst <= 15.0f && L <= 450 && freeChord(pts[a], pts[b])) return;     // a straight from a to b will do (pieces <= 450 m)
+            // 35 m (was 15): the search's zigzag of small bends left the road winding and sharp (user, 2026-12-01: "why
+            // wriggle so roughly when it could turn slightly and early, straight, at nice angles"); the straight must
+            // stay free, dry and within the mode's grade over the ground
+            if (worst <= 35.0f && L <= 450 && freeChord(pts[a], pts[b]) && gradeOk(pts[a], pts[b])) return;     // a straight from a to b will do (pieces <= 450 m)
             keepP[wi] = 1; dp(a, wi); dp(wi, b);
         };
         // fixed points split the line first
@@ -689,6 +698,107 @@ static void InfMakeRoute() {
         }
         if (dropped) Log("infrastructure: %d straight-through points dropped (longer straights for the arcs)", dropped);
     }
+    // corners with no room for a wide arc (user, 2026-12-01: "sharp, jerky corners - turn slightly and early instead"):
+    // the arc of the smallest radius needs a tangent of R tan(turn / 2) on both legs; where the legs are shorter the
+    // corner's point is dropped - the road runs straight from the point before to the point after - when that straight
+    // is free, dry, within the grade and passes within 40 m of the dropped point. Again and again, the sharpest first.
+    if (g_infSmooth && !railNet && g_infFillets && pts.size() >= 3) {
+        const float Rmin = 30.0f + (g_infParallel ? g_infParallelDist : 0.0f);
+        auto freeDry = [&](const V3& A, const V3& B) { float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 8)); float prev = eng::TerrainHeight(A.x, A.z);
+            for (int k = 1; k < n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n, hh = eng::TerrainHeight(x, z);
+                if (eng::Occupied(x, z) == 1 || hh < kInfWater || fabsf(hh - prev) / (L / n) > M.maxGrade * 1.2f) return false; prev = hh; }
+            return true; };
+        int cut = 0;
+        for (int pass = 0; pass < 60; ++pass) {
+            int worstI = -1; float worstR = 1e9f;
+            for (size_t i = 1; i + 1 < pts.size(); ++i) {
+                bool fixedHere = tunTo[i] || tunTo[i + 1] || skipTo[i] || skipTo[i + 1] || (i == 1 && joinStart) || (i + 2 == pts.size() && joinEnd)
+                              || pts[i - 1].y < kInfWater || pts[i].y < kInfWater || pts[i + 1].y < kInfWater;
+                if (fixedHere) continue;
+                const V3 &A = pts[i - 1], &B = pts[i], &C = pts[i + 1];
+                float l1 = hypotf(B.x - A.x, B.z - A.z), l2 = hypotf(C.x - B.x, C.z - B.z);
+                float th = fabsf(remainderf(atan2f(C.z - B.z, C.x - B.x) - atan2f(B.z - A.z, B.x - A.x), 6.2831853f));
+                if (th < 0.05f) continue;
+                float room = std::min(i == 1 ? l1 - 10 : l1 * 0.5f, i + 2 == pts.size() ? l2 - 10 : l2 * 0.5f);
+                float Rfit = room / tanf(std::min(th, 3.0f) / 2);
+                if (Rfit >= Rmin) continue;
+                // the dropped point's distance from the new straight
+                float L = std::max(0.01f, hypotf(C.x - A.x, C.z - A.z)), dev = fabsf((B.x - A.x) * (C.z - A.z) - (B.z - A.z) * (C.x - A.x)) / L;
+                if (dev > 40 || !freeDry(A, C) || L > 600) continue;
+                if (Rfit < worstR) { worstR = Rfit; worstI = (int)i; }
+            }
+            if (worstI < 0) {
+                // two corners turning the same way round a short piece: one corner where the outer legs meet (if that
+                // point is near, free and dry), so a single wide arc can take both
+                bool mergedPair = false;
+                for (size_t i = 1; i + 2 < pts.size() && !mergedPair; ++i) {
+                    bool fx = false; for (size_t q = i - 1; q <= i + 2; ++q) fx = fx || pts[q].y < kInfWater || tunTo[q] || skipTo[q];
+                    if (fx || (i == 1 && joinStart) || (i + 3 == pts.size() && joinEnd)) continue;
+                    const V3 &A = pts[i - 1], &B = pts[i], &C = pts[i + 1], &D = pts[i + 2];
+                    float lbc = hypotf(C.x - B.x, C.z - B.z); if (lbc > 120) continue;
+                    {   // only where the short piece has no room for the two arcs
+                        float thB = fabsf(remainderf(atan2f(C.z - B.z, C.x - B.x) - atan2f(B.z - A.z, B.x - A.x), 6.2831853f));
+                        float thC = fabsf(remainderf(atan2f(D.z - C.z, D.x - C.x) - atan2f(C.z - B.z, C.x - B.x), 6.2831853f));
+                        if (Rmin * tanf(std::min(thB, 3.0f) / 2) + Rmin * tanf(std::min(thC, 3.0f) / 2) <= lbc) continue; }
+                    float d1x = B.x - A.x, d1z = B.z - A.z, d2x = D.x - C.x, d2z = D.z - C.z, den = d1x * d2z - d1z * d2x;
+                    float cr1 = d1x * (C.z - B.z) - d1z * (C.x - B.x), cr2 = (C.x - B.x) * d2z - (C.z - B.z) * d2x;
+                    if (cr1 * cr2 <= 0 || fabsf(den) < 1e-4f) continue;
+                    float t = ((C.x - A.x) * d2z - (C.z - A.z) * d2x) / den; if (t <= 1) continue;
+                    V3 X{ A.x + d1x * t, 0, A.z + d1z * t };
+                    if (hypotf(X.x - B.x, X.z - B.z) > 120 || hypotf(X.x - C.x, X.z - C.z) > 120 || !freeDry(A, X) || !freeDry(X, D)) continue;
+                    X.y = eng::TerrainHeight(X.x, X.z);
+                    pts[i] = X; pts.erase(pts.begin() + i + 1); tunTo.erase(tunTo.begin() + i + 1); skipTo.erase(skipTo.begin() + i + 1);
+                    mergedPair = true; ++cut;
+                }
+                if (!mergedPair) break;
+                continue;
+            }
+            pts.erase(pts.begin() + worstI); tunTo.erase(tunTo.begin() + worstI); skipTo.erase(skipTo.begin() + worstI); ++cut;
+        }
+        if (cut) Log("infrastructure: %d corners without room for a %.0f m arc cut off or merged in pairs", cut, Rmin);
+    }
+    // the line itself smoothed before the arcs (user, 2026-12-01: "sharp, jerky corners - turn slightly and early, straight,
+    // at nice angles"): the path every 25 m, each point pulled half way to the middle of its neighbours, 40 times, like a
+    // rope pulled tight - zigzags and sharp bends become even, gentle curves, straights stay straight. A point moves only
+    // onto free, dry ground and at most 60 m from the path found; the ends, bridge ends, tunnel portals and stations stay.
+    if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 3) {
+        std::vector<V3> q; std::vector<char> fx, qt, qs;
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            const V3 &A = pts[i], &B = pts[i + 1];
+            bool fixA = i == 0 || tunTo[i] || skipTo[i] || (i + 1 < pts.size() && (tunTo[i + 1] || skipTo[i + 1])) || A.y < kInfWater || (i > 0 && pts[i - 1].y < kInfWater) || B.y < kInfWater || (i == 1 && joinStart);
+            q.push_back(A); fx.push_back(fixA); qt.push_back(tunTo[i]); qs.push_back(skipTo[i]);
+            bool plain = !tunTo[i + 1] && !skipTo[i + 1] && A.y >= kInfWater && B.y >= kInfWater;
+            float L = hypotf(B.x - A.x, B.z - A.z); int n = plain ? (int)(L / 25) : 0;
+            for (int k = 1; k < n; ++k) { V3 P{ A.x + (B.x - A.x) * k / n, 0, A.z + (B.z - A.z) * k / n }; P.y = eng::TerrainHeight(P.x, P.z);
+                q.push_back(P); fx.push_back(0); qt.push_back(0); qs.push_back(0); }
+        }
+        q.push_back(pts.back()); fx.push_back(1); qt.push_back(tunTo.back()); qs.push_back(skipTo.back());
+        if (joinEnd && q.size() >= 2) fx[q.size() - 2] = 1;
+        const std::vector<V3> q0 = q; int moved = 0;
+        for (int it = 0; it < 40; ++it) {
+            for (size_t i = 1; i + 1 < q.size(); ++i) {
+                if (fx[i]) continue;
+                V3 m{ (q[i - 1].x + q[i + 1].x) / 2, 0, (q[i - 1].z + q[i + 1].z) / 2 };
+                V3 nP{ q[i].x + (m.x - q[i].x) * 0.5f, 0, q[i].z + (m.z - q[i].z) * 0.5f };
+                if (hypotf(nP.x - q0[i].x, nP.z - q0[i].z) > 60) continue;
+                if (eng::Occupied(nP.x, nP.z) == 1) continue;
+                nP.y = eng::TerrainHeight(nP.x, nP.z); if (nP.y < kInfWater) continue;
+                if (hypotf(nP.x - q[i].x, nP.z - q[i].z) > 0.05f) ++moved;
+                q[i] = nP;
+            }
+        }
+        // straight-through points dropped again (under 1.5 deg), pieces up to 150 m
+        std::vector<V3> np{ q[0] }; std::vector<char> nt{ qt[0] }, ns{ qs[0] };
+        for (size_t i = 1; i + 1 < q.size(); ++i) {
+            const V3 &A = np.back(), &B = q[i], &C = q[i + 1];
+            float t = fabsf(remainderf(atan2f(C.z - B.z, C.x - B.x) - atan2f(B.z - A.z, B.x - A.x), 6.2831853f));
+            if (!fx[i] && t < 0.026f && hypotf(C.x - A.x, C.z - A.z) < 150) continue;
+            np.push_back(B); nt.push_back(qt[i]); ns.push_back(qs[i]);
+        }
+        np.push_back(q.back()); nt.push_back(qt.back()); ns.push_back(qs.back());
+        Log("infrastructure: line smoothed - %zu -> %zu points (every 25 m, pulled tight 40 times), %zu after the straights", pts.size(), q.size(), np.size());
+        pts.swap(np); tunTo.swap(nt); skipTo.swap(ns);
+    }
     std::vector<char> curveTo(pts.size(), 0);                // curveTo[i]: the piece ending at point i is an arc
     // Roads are smoothed like the rail below since 2026-12-01 (user: "crooked, in little pieces, the softness / angle /
     // azimuth of the game's own road tool not used"): the fillets here left 7 of 12 corners sharp ("no room") and the
@@ -697,8 +807,10 @@ static void InfMakeRoute() {
     if (g_infSmooth && !railNet && g_infFillets && pts.size() >= 3) {
         std::vector<V3> np{ pts[0] }; std::vector<char> nt{ tunTo[0] }, ns{ skipTo[0] }, nc{ 0 };
         int rounded = 0;
-        const float maxT = railNet ? 120.0f : 45.0f;
-        const float minR = (railNet ? 60.0f : 12.0f) + (g_infParallel ? g_infParallelDist : 0.0f);
+        // wide arcs (2026-12-01): a tangent up to 180 m from the corner and a radius of 30 m at least (plus the parallel
+        // line) - the 45 m tangent gave tight, jerky corners
+        const float maxT = railNet ? 120.0f : 180.0f;
+        const float minR = (railNet ? 60.0f : 30.0f) + (g_infParallel ? g_infParallelDist : 0.0f);
         // the straight left between two arcs (or after an unrounded point): 10 m pieces there were refused by the game
         // and the next arc, starting on nothing, bent the wrong way - the rest of the run was refused (in game
         // 2026-11-29, 63 of 258 commits); arcs under 14 m were refused the same way
@@ -851,12 +963,13 @@ static void InfMakeRoute() {
                 const bool rigidB = tunTo[i + 1] || skipTo[i + 1] || A.y < kInfWater || B.y < kInfWater;
                 float cx = B.x - A.x, cz = B.z - A.z, cl = hypotf(cx, cz);
                 float cr = tA.x * cz - tA.z * cx;
-                bool tooTight = false;
-                if (!(i == 0 || rigidB || cl < 1 || fabsf(cr) < 1e-3f * cl)) { float Rt = fabsf((cl * cl) / (2 * cr)); if (Rt < minArcR) { tooTight = true; ++tight; } }
-                if (i == 0 || rigidB || cl < 1 || fabsf(cr) < 1e-3f * cl || tooTight) {          // straight
+                bool tooTight = false, flat = false;
+                if (!(i == 0 || rigidB || cl < 1 || fabsf(cr) < 1e-3f * cl)) { float Rt = fabsf((cl * cl) / (2 * cr)); if (Rt < minArcR) { tooTight = true; ++tight; } if (Rt > 1500) flat = true; }
+                // (an "arc" of over 1.5 km radius is a straight: the route's interchanges look for straight pieces)
+                if (i == 0 || rigidB || cl < 1 || fabsf(cr) < 1e-3f * cl || tooTight || flat) {          // straight
                     int n = std::max(1, (int)ceilf(cl / 150));
                     for (int q = 1; q <= n; ++q) { V3 P = q == n ? B : V3{ A.x + cx * q / n, 0, A.z + cz * q / n }; if (q < n) P.y = eng::TerrainHeight(P.x, P.z);
-                        qp.push_back(P); qt.push_back(V3{ cx / std::max(cl, 0.01f), 0, cz / std::max(cl, 0.01f) }); qn.push_back(q == n ? tunTo[i + 1] : 0); qs.push_back(q == n ? skipTo[i + 1] : 0); qc.push_back(i > 0 && !rigidB && !tooTight && cl >= 1 && fabsf(cr) >= 1e-3f * cl); }
+                        qp.push_back(P); qt.push_back(V3{ cx / std::max(cl, 0.01f), 0, cz / std::max(cl, 0.01f) }); qn.push_back(q == n ? tunTo[i + 1] : 0); qs.push_back(q == n ? skipTo[i + 1] : 0); qc.push_back(i > 0 && !rigidB && !tooTight && !flat && cl >= 1 && fabsf(cr) >= 1e-3f * cl); }
                     if (cl >= 1) run = { cx / cl, 0, cz / cl };
                     continue;
                 }
