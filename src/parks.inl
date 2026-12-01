@@ -1067,14 +1067,18 @@ void ParkPanel() {
     // the content scrolls in its own region under the drawn header (it slid over the header and the close cross)
     ImGui::BeginChild("##pbody", ImVec2(0, 0)); WrapText();
     bool textTab = false, readyTab = false;
+    // the text mode set from outside (test flag) opens its tab instead of being reset by the tab shown last
+    static bool s_lastText = false; const bool forceText = g_parkTextMode && !s_lastText;
     if (ImGui::BeginTabBar("##ptabs")) {
         if (ImGui::BeginTabItem(T("Парк"))) ImGui::EndTabItem();
-        if (ImGui::BeginTabItem(T("Надпись из растений"))) { textTab = true; ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem(T("Надпись из растений"), nullptr, forceText ? ImGuiTabItemFlags_SetSelected : 0)) { textTab = true; ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem(T("Готовые парки"))) { readyTab = true; ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
     if (readyTab) { ReadyParksUi(); ImGui::EndChild(); ImGui::End(); return; }
+    if (forceText) textTab = true;
     if (textTab != g_parkTextMode) { g_parkTextMode = textTab; if (g_park.ok) g_parkDirty = true; }
+    s_lastText = g_parkTextMode;
 
     ImGui::TextWrapped("%s", textTab ? T("Отметьте зону — в ней будет высажен текст из деревьев или кустов, без дорожек и украшений.") : T("Отметьте зону парка. Если она задевает рамку района, здания или дороги — зона обрезается по свободной земле, дорожки выводятся к ближайшим улицам и тротуарам."));
     ImGui::BeginDisabled(!eng::Ready());
