@@ -141,29 +141,48 @@ static int ParkPlantText(Park& p, std::vector<std::pair<V2, int>>& out) {
     float cu = (float)(su / n), cv = (float)(sv / n);
     float width = (hi - lo) * 0.85f, height = (hi2 - lo2) * 0.85f;
     const int N = (int)cps.size();
-    // a letter "pixel" is T x T plants (T = stroke thickness) 3.5 m apart at least; the number of lines is the one that
-    // gives the biggest letters (one line that did not fit lost its ends: "Слава КПСС!!!" came out as "а КПС")
-    const int Tk = std::clamp(g_parkTextThick, 1, 4);
-    float step = 0; int lines = 1, perLine = N; float bestS = -1; int bestL = 1;
-    for (int l = 1; l <= 6; ++l) {
-        int pl = (N + l - 1) / l;
-        float sz = std::min(width / (pl * 6.0f - 1), height / (l * 8.0f - 1));
-        if (sz > bestS) { bestS = sz; bestL = l; }
-        if (sz >= 3.5f * Tk) { bestS = sz; bestL = l; break; }      // the fewest lines with big enough letters
+    // Lines break at spaces (a word is not split; "Слава К / ПСС!!!" read badly); the number of lines is the one that
+    // gives the biggest letters. A letter "pixel" is T x T plants (T = stroke thickness, plants 2 m apart at least):
+    // when the zone is too small for that thickness the stroke gets thinner instead of the text running out of the
+    // zone (one overflowing line lost its ends: "Слава КПСС!!!" came out as "а КПС").
+    int Tk = std::clamp(g_parkTextThick, 1, 4);
+    std::vector<std::vector<unsigned>> words(1);
+    for (unsigned c : cps) { if (c == ' ') { if (!words.back().empty()) words.push_back({}); } else words.back().push_back(c); }
+    if (words.back().empty()) words.pop_back();
+    auto wrap = [&](int maxLen) {       // greedy: words into lines of at most maxLen characters (a longer word alone)
+        std::vector<std::vector<unsigned>> L; std::vector<unsigned> cur;
+        for (auto& w : words) {
+            if (!cur.empty() && (int)(cur.size() + 1 + w.size()) > maxLen) { L.push_back(cur); cur.clear(); }
+            if (!cur.empty()) cur.push_back(' ');
+            cur.insert(cur.end(), w.begin(), w.end());
+        }
+        if (!cur.empty()) L.push_back(cur);
+        return L;
+    };
+    std::vector<std::vector<unsigned>> wl; float bestS = -1;
+    for (int maxLen = N; maxLen >= 1; --maxLen) {
+        auto L = wrap(maxLen); if ((int)L.size() > 6) break;
+        size_t ml = 0; for (auto& l : L) ml = std::max(ml, l.size());
+        float sz = std::min(width / (ml * 6.0f - 1), height / (L.size() * 8.0f - 1));
+        if (sz > bestS + 0.01f) { bestS = sz; wl = L; }
     }
-    lines = bestL; perLine = (N + lines - 1) / lines;
-    step = std::clamp(bestS, 2.0f * Tk, 8.0f * Tk);               // smaller than 2 m a plant: overflows, trimmed by the free ground
+    if (wl.empty()) wl = wrap(N);
+    const int lines = (int)wl.size();
+    size_t maxChars = 0; for (auto& l : wl) maxChars = std::max(maxChars, l.size());
+    float step = std::min(bestS, 8.0f * Tk);
+    if (step < 2.0f * Tk) Tk = std::max(1, (int)(step / 2.0f));    // thinner strokes rather than letters out of the zone
+    step = std::max(step, 2.0f);                                   // under 2 m a plant: overflows, trimmed by the free ground
     const float sub = step / Tk;
-    float tw = (perLine * 6 - 1) * step, th = (lines * 8 - 1) * step;
+    float tw = (maxChars * 6 - 1) * step, th = (lines * 8 - 1) * step;
     int planted = 0, k = 0;
     for (int li = 0; li < lines; ++li)
-        for (int ci = 0; ci < perLine; ++ci) {
-            int idx = li * perLine + ci; if (idx >= N) break;
-            const Glyph* g = FindGlyph(cps[idx]); if (!g) continue;
+        for (int ci = 0; ci < (int)wl[li].size(); ++ci) {
+            const Glyph* g = FindGlyph(wl[li][ci]); if (!g) continue;
+            const float lineX = -((float)wl[li].size() * 6 - 1) * step / 2;   // each line centred
             for (int row = 0; row < 7; ++row) for (int col = 0; col < 5; ++col) {
                 if (!(g->r[row] & (0x10 >> col))) continue;
                 for (int qa = 0; qa < Tk; ++qa) for (int qb = 0; qb < Tk; ++qb) {
-                float x = -tw / 2 + (ci * 6 + col) * step + (qa - (Tk - 1) * 0.5f) * sub, y = th / 2 - (li * 8 + row) * step + (qb - (Tk - 1) * 0.5f) * sub;
+                float x = lineX + (ci * 6 + col) * step + (qa - (Tk - 1) * 0.5f) * sub, y = th / 2 - (li * 8 + row) * step + (qb - (Tk - 1) * 0.5f) * sub;
                 float u = cu + R.u * x + U.u * y, v = cv + R.v * x + U.v * y;
                 if (!ParkFree(u, v)) continue;
                 bool onPath = false;
@@ -180,7 +199,7 @@ static int ParkPlantText(Park& p, std::vector<std::pair<V2, int>>& out) {
     p.trees.erase(std::remove_if(p.trees.begin(), p.trees.end(), [&](const std::pair<V2, int>& t) {
         float x = (t.first.u - cu) * R.u + (t.first.v - cv) * R.v, y = (t.first.u - cu) * U.u + (t.first.v - cv) * U.v;
         return fabsf(x) < tw / 2 + pad && fabsf(y) < th / 2 + pad; }), p.trees.end());
-    Log("park text '%s': %d letters, %d lines, letter pixel %.1f m, %d x %d plants each (%.1f m apart), %d plants", g_parkText, N, lines, step, Tk, Tk, sub, planted);
+    Log("park text '%s': %d letters, %d lines (%d chars widest), letter pixel %.1f m, %d x %d plants each (%.1f m apart), %d plants", g_parkText, N, lines, (int)maxChars, step, Tk, Tk, sub, planted);
     return planted;
 }
 
