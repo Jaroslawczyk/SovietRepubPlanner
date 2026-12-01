@@ -11,7 +11,7 @@ static int g_zoneLoad = 95;             // load of the workplaces, %
 static float g_zoneShift = 3.1f;        // people per workplace for round-the-clock work (user: "shift 3.1")
 static std::vector<eng::ZoneBld> g_zoneB; static DWORD g_zoneT = 0;
 // Map layers of the zone (user, 2026-11-30: "the zone must show what really stands in the game"): bits of g_zoneLayers
-enum { ZL_BLD, ZL_NAMES, ZL_CONN, ZL_ROAD, ZL_PATH, ZL_RAIL, ZL_CONV, ZL_PIPE, ZL_HEAT, ZL_WIRE, ZL_OTHER, ZL_N };
+enum { ZL_BLD, ZL_NAMES, ZL_CONN, ZL_ROAD, ZL_PATH, ZL_RAIL, ZL_CONV, ZL_PIPE, ZL_HEAT, ZL_WIRE, ZL_OTHER, ZL_TREE, ZL_N };
 int g_zoneLayers = (1 << ZL_N) - 1;
 struct ZoneNet { int mgr; int layer; ImU32 col; float th; };   // th: band width on the ground, m
 static const ZoneNet kZoneNets[] = {      // network managers in G (docs/internals.md), drawn in their own colours
@@ -26,6 +26,7 @@ static std::vector<std::vector<V3>> g_zoneNet[kZoneNetN];   // pieces with a poi
 static std::vector<float> g_zoneNetW[kZoneNetN];              // drawn width of each (roads by their kind)
 float RoadDrawW(int type);
 static std::vector<eng::NetNode> g_zoneNode[kZoneNetN];     // nodes in the zone: junctions (3+), dead ends (1)
+static std::vector<V3> g_zoneTrees; static DWORD g_zoneTreeT = 0;   // trees / bushes in the zone (3 m cells), layer ZL_TREE
 struct ZoneFoot { V3 c[4]; V3 mid; ImU32 fill; bool site; const char* name; };
 static std::vector<ZoneFoot> g_zoneFoot;      // footprints of the buildings in the zone, corners on the ground
 static std::vector<eng::ZoneConn> g_zoneConn; // connection points of those buildings (world)
@@ -180,10 +181,10 @@ void ZonePanel() {
     ImGui::SetNextItemWidth(FitW(160)); ImGui::InputFloat(NL(T("людей на место (смены, круглосуточно)")), &g_zoneShift, 0.1f, 0.5f, "%.1f");
     g_zoneShift = std::clamp(g_zoneShift, 1.0f, 6.0f);
     if (ImGui::TreeNode(T("Слои карты и легенда"))) {
-        static const char* nm[ZL_N] = { "здания", "названия", "входы и подключения", "дороги", "дорожки", "ж/д", "конвейеры", "вода / канализация", "отопление", "провода", "прочие сети" };
+        static const char* nm[ZL_N] = { "здания", "названия", "входы и подключения", "дороги", "дорожки", "ж/д", "конвейеры", "вода / канализация", "отопление", "провода", "прочие сети", "деревья / кусты" };
         static const ImU32 sw[ZL_N] = { IM_COL32(90, 160, 255, 255), IM_COL32(255, 255, 255, 255), IM_COL32(50, 130, 255, 255), IM_COL32(255, 140, 30, 255),
             IM_COL32(110, 235, 110, 255), IM_COL32(70, 45, 30, 255), IM_COL32(170, 90, 220, 255), IM_COL32(60, 130, 255, 255), IM_COL32(230, 50, 40, 255),
-            IM_COL32(250, 220, 40, 255), IM_COL32(160, 160, 160, 255) };
+            IM_COL32(250, 220, 40, 255), IM_COL32(160, 160, 160, 255), IM_COL32(20, 110, 35, 255) };
         for (int i = 0; i < ZL_N; ++i) {
             if (i % 2) FlowSameLine(200);
             ImVec2 p = ImGui::GetCursorScreenPos(); float h = ImGui::GetFrameHeight();
@@ -215,6 +216,15 @@ void ZonePanel() {
     if (!g_zone.ok) { ImGui::TextDisabled("%s", T("Зона не выбрана.")); return; }
     if (GetTickCount() - g_zoneT > 3000) {                   // refreshed every 3 s while the tab is open
         g_zoneT = GetTickCount();
+        {   // trees: asked of the forest every 10 s (counted on the render thread), kept inside the zone
+            std::vector<V3> tr;
+            if (eng::TakeTreeScan(tr)) { g_zoneTrees.clear(); for (auto& t : tr) if (ZoneInside(t)) { t.y = eng::TerrainHeight(t.x, t.z) + 0.3f; g_zoneTrees.push_back(t); } }
+            if ((g_zoneLayers & (1 << ZL_TREE)) && GetTickCount() - g_zoneTreeT > 10000) {
+                g_zoneTreeT = GetTickCount(); V3 mn{ 1e9f, 0, 1e9f }, mx{ -1e9f, 0, -1e9f };
+                for (auto& p : g_zone.pts) { mn.x = std::min(mn.x, p.x); mn.z = std::min(mn.z, p.z); mx.x = std::max(mx.x, p.x); mx.z = std::max(mx.z, p.z); }
+                if (!g_zone.pts.empty() && (mx.x - mn.x) * (mx.z - mn.z) < 4e6f) eng::RequestTreeScan(mn, mx);   // up to 2 x 2 km
+            }
+        }
         std::vector<eng::ZoneBld> all; eng::ZoneScan(all);
         g_zoneB.clear(); for (auto& b : all) if (ZoneInside(b.pos)) g_zoneB.push_back(b);
         {   // what stands there, drawn on the map like a plan in reverse (user, 2026-11-30)
@@ -461,6 +471,12 @@ void DrawZone() {
         }
     }
     int nb = 0;
+    if (g_zoneLayers & (1 << ZL_TREE)) for (auto& t : g_zoneTrees) {   // crowns like the park preview
+        if (budget-- <= 0) break;
+        V3 e{ t.x + 2.5f, t.y, t.z }; ImVec2 sp, se; if (!Proj(t, sp) || !Proj(e, se) || !onScreen(sp)) continue;
+        float r = std::max(2.5f, hypotf(se.x - sp.x, se.y - sp.y));
+        dl->AddCircleFilled(sp, r, IM_COL32(20, 110, 35, 200), 10); dl->AddCircle(sp, r, IM_COL32(200, 240, 190, 160), 10, 1.0f);
+    }
     if (g_zoneLayers & (1 << ZL_BLD)) for (auto& f : g_zoneFoot) {
         if (nb >= 2000) break;
         ImVec2 g[4]; bool ok = true;

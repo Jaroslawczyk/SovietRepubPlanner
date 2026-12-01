@@ -96,6 +96,10 @@ namespace eng {
     struct NetPiece { std::vector<V3> pts; UINT64 n1 = 0, n2 = 0; int type = -99; };   // type: road kind at piece+0x120 (roads only)
     struct NetNode { V3 p; int deg = 0; };
     void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<NetNode>& nodes);
+    // trees in a box (3 m cells with at least one tree), counted by the forest's editor selection on the render thread:
+    // request, then take the result a frame or more later
+    void RequestTreeScan(V3 mn, V3 mx);
+    bool TakeTreeScan(std::vector<V3>& out);
     // building types the game replaced by newer ones: their tool record (G+0xd280, 0x2d0 bytes) has a pointer at +0x60
     // (to the newer type's object, which that type keeps at +0x58); such types are not in the build menu
     bool ReplacedTypes(std::vector<std::string>& out);

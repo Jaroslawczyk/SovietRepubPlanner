@@ -508,8 +508,47 @@ struct TreeJob { std::string type; V3 pos; size_t slot; };
 static std::mutex g_treeMx; static std::deque<TreeJob> g_treeQ;
 static int PlantTree(const char* type, V3 p);
 static void TreeResult(size_t slot, int code);
+// Where the trees stand (zone layer, user 2026-12-01): the engine keeps no list we can read, but its editor selection
+// can count the selected trees round a point - the zone's box is selected once and split like a quadtree down to 3 m
+// cells where the count is not zero; done here, in the forest's own Refresh (render thread), then unselected.
+typedef void (*ForestSel_t)(void*, V3*, V3*);
+typedef int (*ForestAround_t)(void*, V3*, float);
+typedef void (*ForestUnsel_t)(void*);
+FARPROC C3D(const char* n);
+static bool SafeSel(ForestSel_t f, void* o, V3* a, V3* b) { __try { f(o, a, b); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+static int SafeAround(ForestAround_t f, void* o, V3* c, float r) { __try { return f(o, c, r); } __except (EXCEPTION_EXECUTE_HANDLER) { return -1000; } }
+static void SafeUnsel(ForestUnsel_t f, void* o) { __try { f(o); } __except (EXCEPTION_EXECUTE_HANDLER) {} }
+static std::mutex g_tsMx; static bool g_tsReq = false, g_tsDone = false; static V3 g_tsMin{}, g_tsMax{}; static std::vector<V3> g_tsOut;
+static int TreeScanNow(void* f, V3 mn, V3 mx, std::vector<V3>& out) {
+    auto sel = (ForestSel_t)C3D("?EditorSelectTrees@C3D_FOREST@@QEAAXVC3DVECTOR3@@0@Z");
+    auto around = (ForestAround_t)C3D("?EditorSelectedTreesNumberAroundPoint@C3D_FOREST@@QEAAHVC3DVECTOR3@@M@Z");
+    auto unsel = (ForestUnsel_t)C3D("?EditorUnselectTrees@C3D_FOREST@@QEAAXXZ");
+    if (!sel || !around || !unsel) return -1;
+    int calls = 0;
+    {
+        V3 a{ mn.x, -1000, mn.z }, b{ mx.x, 5000, mx.z }; if (!SafeSel(sel, f, &a, &b)) return -2;
+        std::vector<std::array<float, 3>> st;                         // x0, z0, size
+        const float S = 32;
+        for (float x = mn.x; x < mx.x; x += S) for (float z = mn.z; z < mx.z; z += S) st.push_back({ x, z, S });
+        while (!st.empty() && calls < 60000) {
+            auto q = st.back(); st.pop_back();
+            V3 c{ q[0] + q[2] / 2, 0, q[1] + q[2] / 2 }; c.y = TerrainHeight(c.x, c.z);
+            ++calls; int na = SafeAround(around, f, &c, q[2] * 0.71f); if (na == -1000) { SafeUnsel(unsel, f); return -3; } if (na <= 0) continue;
+            if (q[2] <= 3.01f) { out.push_back(c); continue; }
+            float h = q[2] / 2; for (int k = 0; k < 4; ++k) st.push_back({ q[0] + (k & 1) * h, q[1] + (k >> 1) * h, h });
+        }
+        SafeUnsel(unsel, f);
+    }
+    return calls;
+}
+void RequestTreeScan(V3 mn, V3 mx) { std::lock_guard<std::mutex> l(g_tsMx); g_tsMin = mn; g_tsMax = mx; g_tsReq = true; }
+bool TakeTreeScan(std::vector<V3>& out) { std::lock_guard<std::mutex> l(g_tsMx); if (!g_tsDone) return false; out.swap(g_tsOut); g_tsOut.clear(); g_tsDone = false; return true; }
 static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a, int b, bool c) {
     if (g_forest != s) { g_forest = s; Log("forest = %p", s); }
+    {   bool rq; V3 mn, mx; { std::lock_guard<std::mutex> l(g_tsMx); rq = g_tsReq; g_tsReq = false; mn = g_tsMin; mx = g_tsMax; }
+        if (rq) { std::vector<V3> o; DWORD t0 = GetTickCount(); int calls = TreeScanNow(s, mn, mx, o);
+            Log("tree scan %.0f %.0f .. %.0f %.0f: %d trees (3 m cells), %d calls, %u ms", mn.x, mn.z, mx.x, mx.z, (int)o.size(), calls, GetTickCount() - t0);
+            std::lock_guard<std::mutex> l(g_tsMx); g_tsOut.swap(o); g_tsDone = true; } }
     for (int k = 0; k < 24; ++k) {
         TreeJob j;
         { std::lock_guard<std::mutex> l(g_treeMx); if (g_treeQ.empty()) break; j = g_treeQ.front(); g_treeQ.pop_front(); }
@@ -523,7 +562,7 @@ static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a,
 typedef bool (*ForestAdd_t)(void*, V3*, const char*);
 typedef unsigned (*ForestNum_t)(void*);
 typedef char* (*ForestId_t)(void*, int);
-static FARPROC C3D(const char* n) { static HMODULE m = GetModuleHandleW(L"C3DDLL64.dll"); return m ? GetProcAddress(m, n) : nullptr; }
+FARPROC C3D(const char* n) { static HMODULE m = GetModuleHandleW(L"C3DDLL64.dll"); return m ? GetProcAddress(m, n) : nullptr; }
 static int TreeTypesRaw(char** out, int max) {
     auto num = (ForestNum_t)C3D("?EditorGetNumTypes@C3D_FOREST@@QEAAIXZ");
     auto id = (ForestId_t)C3D("?EditorGetTypeIndexIdentifier@C3D_FOREST@@QEAAPEADH@Z");

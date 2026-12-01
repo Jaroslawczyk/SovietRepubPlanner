@@ -10,6 +10,7 @@ int   g_parkTreeMode = 0;                   // 0 the set's own, 1 random, 2 alon
 bool  g_parkTextOn = false;
 bool  g_parkTextMode = false;              // the panel shows the inscription tab: the zone gets only letters
 char  g_parkText[64] = "";
+int   g_parkTextThick = 1;                 // plants across a letter stroke (user, 2026-12-01: "one row can be too thin")
 std::vector<std::string> g_parkTextSel;     // plants for the letters (empty = automatic: bushes, else small trees)
 
 // kind of a game forest type by its name: 0 broadleaf tree, 1 conifer, 2 bush
@@ -140,13 +141,19 @@ static int ParkPlantText(Park& p, std::vector<std::pair<V2, int>>& out) {
     float cu = (float)(su / n), cv = (float)(sv / n);
     float width = (hi - lo) * 0.85f, height = (hi2 - lo2) * 0.85f;
     const int N = (int)cps.size();
-    float step = 0; int lines = 1, perLine = N;
-    for (lines = 1; lines <= 4; ++lines) {
-        perLine = (N + lines - 1) / lines;
-        float s = std::min(width / (perLine * 6.0f - 1), height / (lines * 8.0f - 1));
-        if (s >= 3.5f) { step = std::min(s, 8.0f); break; }
+    // a letter "pixel" is T x T plants (T = stroke thickness) 3.5 m apart at least; the number of lines is the one that
+    // gives the biggest letters (one line that did not fit lost its ends: "Слава КПСС!!!" came out as "а КПС")
+    const int Tk = std::clamp(g_parkTextThick, 1, 4);
+    float step = 0; int lines = 1, perLine = N; float bestS = -1; int bestL = 1;
+    for (int l = 1; l <= 6; ++l) {
+        int pl = (N + l - 1) / l;
+        float sz = std::min(width / (pl * 6.0f - 1), height / (l * 8.0f - 1));
+        if (sz > bestS) { bestS = sz; bestL = l; }
+        if (sz >= 3.5f * Tk) { bestS = sz; bestL = l; break; }      // the fewest lines with big enough letters
     }
-    if (step <= 0) { perLine = N; lines = 1; step = 3.5f; }   // does not fit: planted anyway, the free-ground test trims it
+    lines = bestL; perLine = (N + lines - 1) / lines;
+    step = std::clamp(bestS, 2.0f * Tk, 8.0f * Tk);               // smaller than 2 m a plant: overflows, trimmed by the free ground
+    const float sub = step / Tk;
     float tw = (perLine * 6 - 1) * step, th = (lines * 8 - 1) * step;
     int planted = 0, k = 0;
     for (int li = 0; li < lines; ++li)
@@ -155,7 +162,8 @@ static int ParkPlantText(Park& p, std::vector<std::pair<V2, int>>& out) {
             const Glyph* g = FindGlyph(cps[idx]); if (!g) continue;
             for (int row = 0; row < 7; ++row) for (int col = 0; col < 5; ++col) {
                 if (!(g->r[row] & (0x10 >> col))) continue;
-                float x = -tw / 2 + (ci * 6 + col) * step, y = th / 2 - (li * 8 + row) * step;
+                for (int qa = 0; qa < Tk; ++qa) for (int qb = 0; qb < Tk; ++qb) {
+                float x = -tw / 2 + (ci * 6 + col) * step + (qa - (Tk - 1) * 0.5f) * sub, y = th / 2 - (li * 8 + row) * step + (qb - (Tk - 1) * 0.5f) * sub;
                 float u = cu + R.u * x + U.u * y, v = cv + R.v * x + U.v * y;
                 if (!ParkFree(u, v)) continue;
                 bool onPath = false;
@@ -164,6 +172,7 @@ static int ParkPlantText(Park& p, std::vector<std::pair<V2, int>>& out) {
                 for (auto& it : p.items) if (fabsf(u - it.u) < it.w / 2 + 1.5f && fabsf(v - it.v) < it.d / 2 + 1.5f) onPath = true;
                 if (onPath) continue;
                 out.push_back({ { u, v }, 100 + (k++) }); ++planted;
+                }
             }
         }
     // the trees of the park keep clear of the letters
@@ -171,7 +180,7 @@ static int ParkPlantText(Park& p, std::vector<std::pair<V2, int>>& out) {
     p.trees.erase(std::remove_if(p.trees.begin(), p.trees.end(), [&](const std::pair<V2, int>& t) {
         float x = (t.first.u - cu) * R.u + (t.first.v - cv) * R.v, y = (t.first.u - cu) * U.u + (t.first.v - cv) * U.v;
         return fabsf(x) < tw / 2 + pad && fabsf(y) < th / 2 + pad; }), p.trees.end());
-    Log("park text '%s': %d letters, %d lines, dot every %.1f m, %d plants", g_parkText, N, lines, step, planted);
+    Log("park text '%s': %d letters, %d lines, letter pixel %.1f m, %d x %d plants each (%.1f m apart), %d plants", g_parkText, N, lines, step, Tk, Tk, sub, planted);
     return planted;
 }
 
@@ -249,6 +258,8 @@ static bool ParkTextUI() {
     ImGui::TextUnformatted(T("текст (латиница или кириллица)"));
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::InputText("##ptext", g_parkText, sizeof(g_parkText))) re = true;
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("толщина букв, растений")), &g_parkTextThick, 1, 4);
+    ImGui::SetItemTooltip("%s", T("Сколько растений поперёк линии буквы: 1 — тонкая строка, 3–4 — жирные буквы (нужна зона побольше)."));
     re |= PlantPicker(NL(T("растения для букв")), g_parkTextSel, T("авто — кусты"));
     return re;
 }

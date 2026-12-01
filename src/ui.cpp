@@ -375,6 +375,7 @@ void SettingsSave() {
     fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
     fprintf(f, "zoneLayers %d\nroadDrawW %.1f\n", g_zoneLayers, g_drawRoadW);
+    fprintf(f, "zoneTrees %d\n", (g_zoneLayers >> 11) & 1);   // the trees layer (bit 11) apart: older settings files have no such bit
     fprintf(f, "english %d\n", (int)i18n::en);
     fprintf(f, "popmode %d\n", g_popMode);
     fclose(f);
@@ -391,7 +392,8 @@ void SettingsLoad() {
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
-        else if (key == "zoneLayers") g_zoneLayers = (int)v;
+        else if (key == "zoneLayers") g_zoneLayers = ((int)v & ~(1 << 11)) | (g_zoneLayers & (1 << 11));
+        else if (key == "zoneTrees") g_zoneLayers = v != 0 ? g_zoneLayers | (1 << 11) : g_zoneLayers & ~(1 << 11);
         else if (key == "roadDrawW") g_drawRoadW = std::clamp(v, 6.0f, 20.0f);
         else if (key == "popmode") g_popMode = std::clamp((int)v, 0, 1);
         else if (key == "infStations") g_infStationsCfg = (int)v;   // test only: 0 / 1 overrides the panel switch

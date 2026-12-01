@@ -4,7 +4,7 @@
 // filled with a grid of footpaths, a fountain in the middle (only with a water substation in reach: fountains fill
 // from it), monuments in the blocks, and every outer path end is led to the nearest street or footpath.
 
-struct ParkItem { int type; float u, v, w, d; int rot; float ou, ov; };
+struct ParkItem { int type; float u, v, w, d; int rot; float ou, ov; bool mir = false; };   // mir: the game's mirror (model z negated)
 struct Park {
     bool ok = false;
     Area a;                                     // zone as drawn (frame along its longest edge)
@@ -25,6 +25,7 @@ struct Park {
 int   g_parkAxis = 0;                           // 0 along the zone's longest side, 1 along the streets nearby
 float g_parkRot = 0;                            // extra turn of the layout, degrees
 bool  g_parkJoin = true;                        // lead the outer path ends to the nearest streets / footpaths
+bool  g_parkMirror = true;                      // decorations may be mirrored: pairs across a path come out symmetric (user, 2026-12-01)
 bool  g_parkSurface = false; int g_parkSurfKind = 0;   // decorative surface on the square: l2, l3, l4, basic road
 static const char* kSurfTool[4] = { "second_road_l2", "second_road_l3", "second_road_l4", "second_road_basicroad" };
 static const int kSurfType[4] = { 2, 3, 4, 0 };   // line type (start r8 / update type): l2 = 2 seen in game, the others assumed by their order
@@ -71,6 +72,8 @@ int   g_parkPathKind = 1;                       // 0 trail, 1 gravel, 2 asphalt
 int   g_parkRun = 0;                            // 1 = jobs queued
 int   g_parkJobsB = 0, g_parkJobsP = 0;
 std::vector<int> g_parkKinds;      // per queued park job: 0 decoration, 1 footpath piece, 2 tree
+std::vector<eng::InstantJob> g_parkJobList;      // the queued jobs (refused footpaths go to g_crossPending)
+extern std::vector<eng::InstantJob> g_crossPending;
 std::string g_parkNote;
 const float kPC = 5.0f;                         // mask cell
 V2 ParkTurn(int rot, float x, float z) {     // the same quarter turns as the planner (model X along +u at rot 0)
@@ -452,16 +455,49 @@ void GenPark() {
         for (auto& it : p.items) if (fabsf(bu - it.u) < (w + it.w) / 2 + 3 && fabsf(bv - it.v) < (d + it.d) / 2 + 3) return false;
         return true;
     };
+    // A decoration turns (4 quarter turns, mirrored too when allowed) so that its footpath entrances face the nearest
+    // path (user, 2026-12-01: turned only 0 / 90 deg, a statue's entrance looked away and its link looped round it);
+    // across a path from one of the same kind it takes that one's mirror image (symmetric pairs, links alike).
     auto place = [&](float bu, float bv, const std::vector<int>& list, int start) {
         for (size_t k = 0; k < list.size(); ++k) {
             int t = list[(start + k) % list.size()];
-            for (int rot = 0; rot < 2; ++rot) {
-                float w = rot ? all[t].sz : all[t].sx, d = rot ? all[t].sx : all[t].sz;
-                if (!fits(bu, bv, w, d)) continue;
-                V2 off = ParkTurn(rot, all[t].cx, all[t].cz);
-                p.items.push_back({ t, bu, bv, w, d, rot, bu - off.u, bv - off.v });
-                return true;
+            // the partner across the nearest path, and the orientation that mirrors it
+            int wantRot = -1; bool wantMir = false;
+            {   float bd = 1e9f; const PathSeg* ns = nullptr;
+                for (auto& s : p.paths) { float d = SegDist(s, bu, bv); if (d < bd) { bd = d; ns = &s; } }
+                if (ns && bd < 30) {
+                    float du = ns->u2 - ns->u1, dv = ns->v2 - ns->v1, L = hypotf(du, dv);
+                    if (L > 0.1f) { du /= L; dv /= L; float nu = -dv, nv = du, h = (bu - ns->u1) * nu + (bv - ns->v1) * nv;
+                        float ru = bu - 2 * h * nu, rv = bv - 2 * h * nv;
+                        for (auto& it : p.items) if (it.type == t && hypotf(it.u - ru, it.v - rv) < 3) {
+                            bool alongU = fabsf(du) >= fabsf(dv);
+                            wantRot = alongU ? (4 - it.rot) & 3 : (6 - it.rot) & 3; wantMir = g_parkMirror ? !it.mir : it.mir; break; } }
+                }
             }
+            float bestS = 1e9f; int bRot = -1; bool bMir = false;
+            for (int mir = 0; mir < (g_parkMirror ? 2 : 1); ++mir) for (int rot = 0; rot < 4; ++rot) {
+                float w = (rot & 1) ? all[t].sz : all[t].sx, d = (rot & 1) ? all[t].sx : all[t].sz;
+                if (!fits(bu, bv, w, d)) continue;
+                V2 off = ParkTurn(rot, all[t].cx, mir ? -all[t].cz : all[t].cz);
+                float sc = 0; int ne = 0;
+                for (auto& c : all[t].conns) if (c.kind == 0) {
+                    V2 o = ParkTurn(rot, c.x, mir ? -c.z : c.z); float eu = bu - off.u + o.u, ev = bv - off.v + o.v, md = 60;
+                    for (auto& s : p.paths) md = std::min(md, SegDist(s, eu, ev));
+                    // an entrance closer than 7.5 m to a path cannot be linked: the game snaps the link's start onto the
+                    // path and refuses it (entrance 5.4 m off - 4 links refused; 8 m off - built, 2026-12-01)
+                    sc += md < 7.5f ? 40 + (7.5f - md) : md; ++ne;
+                }
+                if (ne) sc /= ne;
+                if (rot == wantRot && (mir != 0) == wantMir) sc -= g_parkMirror ? 4.0f : 1.0f;   // the symmetric partner
+                sc += rot * 0.01f + mir * 0.005f;                                                 // stable choice
+                if (sc < bestS) { bestS = sc; bRot = rot; bMir = mir != 0; }
+            }
+            if (bRot < 0) continue;
+            float w = (bRot & 1) ? all[t].sz : all[t].sx, d = (bRot & 1) ? all[t].sx : all[t].sz;
+            V2 off = ParkTurn(bRot, all[t].cx, bMir ? -all[t].cz : all[t].cz);
+            ParkItem pi{ t, bu, bv, w, d, bRot, bu - off.u, bv - off.v }; pi.mir = bMir;
+            p.items.push_back(pi);
+            return true;
         }
         return false;
     };
@@ -494,24 +530,28 @@ void GenPark() {
         std::vector<V2> done;
         for (auto& c : all[it.type].conns) {
             if (c.kind != 0) continue;
-            V2 o = ParkTurn(it.rot, c.x, c.z);
+            V2 o = ParkTurn(it.rot, c.x, it.mir ? -c.z : c.z);
             float su = it.ou + o.u, sv = it.ov + o.v;
-            bool twin = false; for (auto& q : done) if (hypotf(q.u - su, q.v - sv) < 3) twin = true;
+            bool twin = false; for (auto& q : done) if (hypotf(q.u - su, q.v - sv) < 8) twin = true;   // (8 m: the game snapped a link from an entrance 7 m away onto the first link - refused, 2026-12-01)
             if (twin) continue;
             float bestL = 1e9f; PathSeg best{};
             for (auto& s : p.paths) {
                 float qu, qv, d = SegDist(s, su, sv, &qu, &qv);
-                if (d < 5.5f) {          // too short for the game: slide along the path until the link is 5.5 m long
+                // too short for the game: slide along the path until the link is 6.5 m long (5.5 m is the game's minimum;
+                // a link planned at 5.5 came out 5.1 m after the pieces were joined at their nodes - refused, 2026-12-01)
+                if (d < 6.5f) {
                     float L = hypotf(s.u2 - s.u1, s.v2 - s.v1); if (L < 0.1f) continue;
-                    float slide = sqrtf(std::max(0.0f, 5.5f * 5.5f - d * d)) + 0.2f, tu = (s.u2 - s.u1) / L, tv = (s.v2 - s.v1) / L;
+                    float slide = sqrtf(std::max(0.0f, 6.5f * 6.5f - d * d)) + 0.2f, tu = (s.u2 - s.u1) / L, tv = (s.v2 - s.v1) / L;
                     float t = (qu - s.u1) * tu + (qv - s.v1) * tv;
                     float t2 = t + slide <= L ? t + slide : t - slide; if (t2 < 0 || t2 > L) continue;
                     qu = s.u1 + tu * t2; qv = s.v1 + tv * t2; d = hypotf(qu - su, qv - sv);
                 }
                 // landing within 5 m of the path's own corner: on the corner (a cut that close leaves a piece the game drops)
-                if (hypotf(qu - s.u1, qv - s.v1) < 5) { qu = s.u1; qv = s.v1; } else if (hypotf(qu - s.u2, qv - s.v2) < 5) { qu = s.u2; qv = s.v2; }
+                // (only when the link stays long enough there)
+                if (hypotf(qu - s.u1, qv - s.v1) < 5 && hypotf(s.u1 - su, s.v1 - sv) >= 6.5f) { qu = s.u1; qv = s.v1; }
+                else if (hypotf(qu - s.u2, qv - s.v2) < 5 && hypotf(s.u2 - su, s.v2 - sv) >= 6.5f) { qu = s.u2; qv = s.v2; }
                 d = hypotf(qu - su, qv - sv);
-                if (d >= 5.5f && d < bestL) { bestL = d; best = { su, sv, qu, qv }; }
+                if (d >= 6.0f && d < bestL) { bestL = d; best = { su, sv, qu, qv }; }
             }
             if (bestL < 45) { p.links.push_back(best); done.push_back({ su, sv }); ++itemLinks; } else ++itemFree;
         }
@@ -892,7 +932,7 @@ void ParkBuild() {
     for (auto& it : p.items) {
         eng::InstantJob j; j.kind = 0; j.type = all[it.type].id;
         j.a = LocalToWorld(p.a, it.ou, it.ov, 0);
-        j.rot = g_buildRotSign * (atan2f(p.a.uz, p.a.ux) + it.rot * kPi / 2);
+        j.rot = g_buildRotSign * (atan2f(p.a.uz, p.a.ux) + it.rot * kPi / 2); j.mirror = it.mir;
         jobs.push_back(j); g_parkKinds.push_back(0);
     }
     for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] < (int)p.paths.size()) addPiece(pieces[k]);
@@ -906,6 +946,7 @@ void ParkBuild() {
     g_parkJobsT = (int)p.trees.size();
     eng::QueueInstant(jobs);
     g_parkRun = 1;
+    g_parkJobList = jobs;
     Log("park build: %d decorations, %d footpath pieces, %d trees queued", g_parkJobsB, g_parkJobsP, g_parkJobsT);
 }
 
@@ -916,6 +957,18 @@ void ParkTick() {
         for (size_t i = 0; i < c.size() && i < g_parkKinds.size(); ++i) { int k = g_parkKinds[i]; if (k == 0) b += c[i] == -1; else if (k == 1) l += c[i] == 1; else tr += c[i] == 1; }
         char t[200]; snprintf(t, sizeof(t), T("Построено: украшений %d/%d, дорожек %d/%d, деревьев %d/%d"), b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
         g_parkNote = t; g_parkRun = 0;
+        {   // refused footpath pieces (links over streets still under construction) are retried every 30 s like the
+            // district's crossings (user, 2026-12-01: park paths stopped short of the road)
+            // only pieces ending at a road (a crossing waiting for the street); others would never be taken
+            std::vector<std::vector<V3>> R; eng::ListNetLines(0xf7a0, R);
+            auto nearRoad = [&](const V3& q) { for (auto& l : R) for (size_t k = 0; k + 1 < l.size(); ++k) {
+                float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, l2 = dx * dx + dz * dz; if (l2 < 0.01f) continue;
+                float t = std::clamp(((q.x - l[k].x) * dx + (q.z - l[k].z) * dz) / l2, 0.0f, 1.0f);
+                if (hypotf(l[k].x + dx * t - q.x, l[k].z + dz * t - q.z) < 9) return true; } return false; };
+            int w = 0; for (size_t i = 0; i < c.size() && i < g_parkKinds.size() && i < g_parkJobList.size(); ++i)
+                if (g_parkKinds[i] == 1 && c[i] != 1 && g_parkJobList[i].kind == 2 && (nearRoad(g_parkJobList[i].a) || nearRoad(g_parkJobList[i].b))) { g_crossPending.push_back(g_parkJobList[i]); ++w; }
+            if (w) Log("park: %d refused footpath pieces wait for their streets (retried every 30 s)", w);
+        }
         Log("park summary: decorations %d/%d, footpaths %d/%d, trees %d/%d", b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
         diag::Count("park.trees_all_ok", tr == g_parkJobsT);
     }
@@ -949,7 +1002,7 @@ void ParkTick() {
                 if (FILE* f = _wfopen(tf.c_str(), L"rb")) {
                     char line[128] = ""; size_t nr = fread(line, 1, sizeof(line) - 1, f); line[nr] = 0; fclose(f); DeleteFileW(tf.c_str());
                     int mode = 0, used = 0; sscanf(line, "%d %n", &mode, &used);
-                    g_parkTreeMode = std::clamp(mode, 0, 4);
+                    g_parkTreeMode = std::clamp(mode % 10, 0, 4); if (mode >= 10) g_parkTextThick = mode / 10;   // tens: letter thickness
                     char* txt = line + used; txt[strcspn(txt, "\r\n")] = 0;
                     strncpy(g_parkText, txt, sizeof(g_parkText) - 1); g_parkTextOn = g_parkText[0] != 0; g_parkTextMode = g_parkTextOn;
                     Log("park test: planting mode %d, text '%s'", g_parkTreeMode, g_parkText);
@@ -1066,6 +1119,8 @@ void ParkPanel() {
     ImGui::SetNextItemWidth(FitW(200)); ImGui::Combo(NL(T("покрытие дорожек")), &g_parkPathKind, kinds, 3);
     re |= ImGui::Checkbox(T("фонтаны"), &g_parkFount);
     re |= ImGui::Checkbox(T("присоединять к ближайшим дорогам и дорожкам"), &g_parkJoin);
+    re |= ImGui::Checkbox(T("отзеркаливать украшения (симметрично)"), &g_parkMirror);
+    ImGui::SetItemTooltip("%s", T("Украшения поворачиваются входом к дорожке; напротив такого же через дорожку ставится его зеркальная копия (как «Отзеркалить» в игре) — пара симметрична, дорожки к входам одинаковые."));
     re |= ImGui::Checkbox(T("декоративное покрытие площади"), &g_parkSurface);
     if (g_parkSurface) {
         const char* sk[4] = { T("плитка 1"), T("плитка 2"), T("плитка 3"), T("асфальт") };
