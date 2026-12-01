@@ -2298,9 +2298,11 @@ static void GameThreadTick() {
                 // reversed, ends moved along the line by 2-6 m, ends moved sideways by 1-2 m
                 float dx = b.x - a.x, dz = b.z - a.z, L = hypotf(dx, dz), ux = dx / std::max(L, 0.01f), uz = dz / std::max(L, 0.01f);
                 std::vector<std::pair<V3, V3>> vs{ { b, a } };
-                for (float d : { 2.0f, 4.0f, 6.0f }) { vs.push_back({ { a.x + ux * d, a.y, a.z + uz * d }, b }); vs.push_back({ a, { b.x - ux * d, b.y, b.z - uz * d } });
+                // a route piece keeps its ends (a moved end left a 10 m piece standing unjoined at both ends, replay
+                // 2026-12-01): only the reversed variant
+                if (!j.retry) for (float d : { 2.0f, 4.0f, 6.0f }) { vs.push_back({ { a.x + ux * d, a.y, a.z + uz * d }, b }); vs.push_back({ a, { b.x - ux * d, b.y, b.z - uz * d } });
                     vs.push_back({ { a.x + ux * d, a.y, a.z + uz * d }, { b.x - ux * d, b.y, b.z - uz * d } }); }
-                for (float d : { 1.0f, -1.0f, 2.0f, -2.0f }) vs.push_back({ { a.x - uz * d, a.y, a.z + ux * d }, { b.x - uz * d, b.y, b.z + ux * d } });
+                if (!j.retry) for (float d : { 1.0f, -1.0f, 2.0f, -2.0f }) vs.push_back({ { a.x - uz * d, a.y, a.z + ux * d }, { b.x - uz * d, b.y, b.z + ux * d } });
                 int tried = 0;
                 for (auto& v : vs) {
                     if (hypotf(v.second.x - v.first.x, v.second.z - v.first.z) < 9.5f) continue;
