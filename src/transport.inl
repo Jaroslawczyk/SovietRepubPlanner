@@ -1058,10 +1058,19 @@ static void InfMoveJoint(std::vector<InfPiece>& L, size_t k, int e, const V3& X)
     if (e && k + 1 < L.size() && hypotf(L[k + 1].a.x - old.x, L[k + 1].a.z - old.z) < 0.5f) L[k + 1].a = X;
     if (!e && k > 0 && hypotf(L[k - 1].b.x - old.x, L[k - 1].b.z - old.z) < 0.5f) L[k - 1].b = X;
 }
+static std::vector<V3> g_infJoints;      // crossings made junctions (their ends must snap onto the node there)
+// which ends of a route piece are snapped: the start when it continues the piece before (or lies on a crossing), the end
+// only on a crossing - a free end beside the other line was attached to it by the snap and refused
+static int InfSnapMask(const V3& a, const V3& b, const V3& prevEnd) {
+    auto onJoint = [&](const V3& p) { for (auto& q : g_infJoints) if (hypotf(q.x - p.x, q.z - p.z) < 1.0f) return true; return false; };
+    bool snapA = hypotf(prevEnd.x - a.x, prevEnd.z - a.z) < 0.5f || onJoint(a), snapB = onJoint(b);
+    return (snapA ? 0 : 1) | (snapB ? 0 : 2);
+}
 static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& r2) {
     std::vector<std::vector<InfPiece>*> lists{ &r1, &r2 };
     int splits = 0, game = 0;
     std::vector<V3> done;                                  // crossings handled (a joint moved onto one met it again)
+    g_infJoints.clear();
     // 1) the route's own crossings (itself, the parallel line, each other)
     for (int pass = 0; pass < 200; ++pass) {
         bool found = false;
@@ -1088,7 +1097,7 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
                     // second half straight (at a crossroads the tangent it would continue is ambiguous)
                     if (eQ >= 0) InfMoveJoint(*lists[lj], m, eQ, X); else InfCutAt(*lists[lj], m, X, false, true);
                     if (eP >= 0) InfMoveJoint(*lists[li], k, eP, X); else InfCutAt(*lists[li], k, X, false, false);
-                    done.push_back(X);
+                    done.push_back(X); g_infJoints.push_back(X);
                     if (splits < 12) Log("infrastructure: crossing at %.0f %.0f - line %d piece %zu (%s), line %d piece %zu (%s)", X.x, X.z, li + 1, k, eP >= 0 ? "joint moved" : "cut", lj + 1, m, eQ >= 0 ? "joint moved" : "cut");
                     ++splits;
                 }
@@ -1109,7 +1118,7 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
                     V3 X{ A[i].x + (A[i + 1].x - A[i].x) * t, 0, A[i].z + (A[i + 1].z - A[i].z) * t }; X.y = eng::TerrainHeight(X.x, X.z);
                     bool atNode = false; for (auto& nd : NN) if (hypotf(nd.p.x - X.x, nd.p.z - X.z) < 6) atNode = true;
                     if (hypotf(X.x - P.a.x, X.z - P.a.z) < 12 || hypotf(X.x - P.b.x, X.z - P.b.z) < 12) continue;
-                    InfCutAt(L, k, X, !atNode, true); cut = true; ++game;
+                    InfCutAt(L, k, X, !atNode, true); cut = true; ++game; g_infJoints.push_back(X);
                 }
                 if (cut) break;
             }
@@ -1149,6 +1158,7 @@ static void InfBuild() {
         j.a = p.join == 1 ? p.a : p.b; j.b = p.join == 1 ? p.b : p.a;
         jobs.push_back(j);
     }
+    V3 prevEnd{ 1e9f, 0, 1e9f };
     for (auto& p : g_infRoute) {
         if (p.join) continue;
         const bool rail = g_infNet == 1;
@@ -1158,6 +1168,8 @@ static void InfBuild() {
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
         j.curve = rail ? jobs.size() > nSt : p.curve;        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
+        if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
+        prevEnd = j.b; j.retry = !rail;
         jobs.push_back(j);
     }
     // "opposite direction": the line is drawn from its far end - only where direction matters (one-lane one-way road,
@@ -1191,6 +1203,7 @@ static void InfBuild() {
         }
         par.push_back(p);
     }
+    prevEnd = { 1e9f, 0, 1e9f };
     for (size_t q = 0; q < par.size(); ++q) {               // the parallel line, after the main one
         InfPiece p = par[q]; const bool rail = g_infNet == 1;
         const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
@@ -1199,6 +1212,8 @@ static void InfBuild() {
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
         j.curve = rail ? q > 0 : p.curve;
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
+        if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
+        prevEnd = j.b; j.retry = !rail;
         jobs.push_back(j);
     }
     jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
