@@ -64,8 +64,9 @@ int   g_roadKind = 2;               // street surface for instant building: 0 gr
 int   g_pathKind = 1;               // footpath: 0 dirt trail, 1 gravel, 2 asphalt
 // infrastructure tool choices kept in DistrictPlanner.settings.txt (see SettingsSave)
 bool  g_infParallel = false;        // a second road / track beside the route
-float g_infParallelDist = 11.0f;    // axis to axis, m (10 m: the smallest the game takes for two straight asphalt roads side by side, as with its object snap F4 - 6-9 m refused; 11 m by default: where the route drifts a little the lines came under 10 m - refused, in game 2026-12-01)
+float g_infParallelDist = 22.0f;    // axis to axis, m. 22 m by default: closer than that the game refuses the second line next to every joint / bend of the first (in game 2026-12-01: 11-18 m refused beside two-piece lines, 22 m+ built 39/40); 10-14 m stands only for lone straight pieces side by side
 bool  g_infSmooth = true;           // corners of the route rounded
+bool  g_infFillets = false;         // debug: the old corner fillets instead of arcs continuing each other (roads)
 int   g_infStationsCfg = -1;        // test override of "stations in intermediate points" (-1 = panel)
 bool  g_infOpposite = false;        // the parallel line drawn from the far end (one-way: traffic the other way)
 void SettingsSave(); void SettingsLoad(); extern float g_zoneNorm[6]; extern int g_zoneLayers; extern float g_drawRoadW;

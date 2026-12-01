@@ -1243,6 +1243,7 @@ static std::vector<InstantJob> g_inst; static std::vector<int> g_instRes; static
 // refused street / footpath pieces are tried once more at the end, in reverse order and drawn from the far end:
 // one blocked piece made every following piece of the street start from a loose end, and the game refused them all
 // (log v0.49: roads 72/99, each street broken from the first refusal on). From the far end they join the cross street.
+static V3* g_lastJobB = nullptr; static int* g_lastJobCode = nullptr; static size_t* g_lastJobAt = nullptr;   // the last line job (arcs continue it)
 static size_t g_instN = 0; static std::vector<size_t> g_instOrig; static bool g_instRetried = false;
 static std::atomic<bool> g_instBusy{ false };
 static std::atomic<bool> g_dumpTools{ false };
@@ -1988,6 +1989,14 @@ static void GameThreadTick() {
                            : j.kind == 2 ? (j.lineType < 0 ? "pedestrianway_mud" : j.lineType == 0 ? "pedestrianway" : "pedestrianway_asplhalt")
                            : j.mgr == 0xfaf0 ? (j.sub >= 5 ? "sewagepipe_0" : "waterpipe_0") : j.mgr == 0xfa98 ? "heating_pipe_small" : j.lineType == 20 ? "eletric_ulow0" : "eletric_low0";
             if ((j.kind == 1 || j.kind == 3) && !j.type.empty()) tn = j.type.c_str();     // a piece with its own tool (bridges, decorative surfaces)
+            // an arc continues the piece it starts on: when the piece before it in the queue was refused (or ended
+            // elsewhere) there is none - the game took a stale direction and drew a ring (replay 2026-12-01); then it
+            // is built straight
+            {   static V3 lastB{}; static int lastCode = 0; static size_t lastAt = (size_t)-1;
+                if (j.kind == 1 && j.curve && (lastAt + 1 != at || lastCode != 1 || hypotf(lastB.x - a.x, lastB.z - a.z) > 0.5f)) {
+                    j.curve = false; Log("arc piece %.0f %.0f -> %.0f %.0f: the piece before was not built - straight", a.x, a.z, b.x, b.z); }
+                g_lastJobB = &lastB; g_lastJobCode = &lastCode; g_lastJobAt = &lastAt;
+            }
             gx::g_curveNow = j.curve;
             if (j.kind == 3 && j.chain >= 0 && (j.mgr == 0xfa20 || j.mgr == 0xfa18) && j.lineType == 10) {
                 // Overhead wire: built like a player does it (user, 2026-11-18). The whole chain from the plan is one
@@ -2248,6 +2257,13 @@ static void GameThreadTick() {
             // kind 1 with j.mgr set: another line network built like a road - rail 0xf908 (in build 26898154 at
             // G+0xf9a8; recorded from the game's rail tools 2026-11-28)
             else code = gx::LineRaw(j.kind == 1 ? (j.mgr ? j.mgr : 0xf7a0) : 0xf968, j.lineType, j.kind == 1 ? j.sub : 0, -20, tn, a, b);   // roads: sub = variant (brick 2, panel 1, bridge kind)
+            if (code != 1 && j.kind == 1 && j.curve) {
+                // a refused arc (often: the piece before it was refused, so there is no tangent to continue - every arc
+                // after it went too, user's route 2026-12-01) is tried once more as a straight piece: the chain goes on
+                gx::g_curveNow = false;
+                code = gx::LineRaw(j.mgr ? j.mgr : 0xf7a0, j.lineType, j.sub, -20, tn, a, b);
+                Log("arc piece %.0f %.0f -> %.0f %.0f refused, as a straight piece: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
+            }
             if (code != 1 && j.kind == 1 && !j.curve) {
                 // a refused street piece: variants asked of the game first (probe), the first it accepts is built -
                 // reversed, ends moved along the line by 2-6 m, ends moved sideways by 1-2 m
@@ -2273,6 +2289,7 @@ static void GameThreadTick() {
                 }
             }
             if (j.curve) Log("arc piece %.0f %.0f -> %.0f %.0f: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
+            if (g_lastJobB && j.kind == 1) { *g_lastJobB = b; *g_lastJobCode = code; *g_lastJobAt = at; }
             gx::g_curveNow = false;
             if (code != 1 && j.chain >= 0) deadChain = j.chain;
             if (j.kind == 1 && (!j.type.empty() || j.ha > 1 || j.hb > 1))
