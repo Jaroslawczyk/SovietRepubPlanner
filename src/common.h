@@ -100,6 +100,9 @@ namespace eng {
     // request, then take the result a frame or more later
     void RequestTreeScan(V3 mn, V3 mx);
     bool TakeTreeScan(std::vector<V3>& out);
+    // trees in these boxes removed (forest editor selection + delete, render thread); done after a frame or more
+    void RequestTreeDelete(const std::vector<std::pair<V3, V3>>& boxes);
+    bool TreeDeleteDone(int* count);
     // building types the game replaced by newer ones: their tool record (G+0xd280, 0x2d0 bytes) has a pointer at +0x60
     // (to the newer type's object, which that type keeps at +0x58); such types are not in the build menu
     bool ReplacedTypes(std::vector<std::string>& out);

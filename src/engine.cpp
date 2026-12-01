@@ -541,10 +541,39 @@ static int TreeScanNow(void* f, V3 mn, V3 mx, std::vector<V3>& out) {
     }
     return calls;
 }
+// Trees removed by the forest's editor: each box selected and its trees deleted (EditorDeleteSelectedTrees), on the
+// render thread in the forest's Refresh - no mouse, any size (user, 2026-12-01: trees of a zone larger than the screen
+// stayed: the mouse brush could not run)
+typedef void (*ForestDel_t)(void*);
+static std::vector<std::pair<V3, V3>> g_tdBoxes; static bool g_tdReq = false, g_tdDone = false; static int g_tdCount = 0;
+static void SafeDel(ForestDel_t f, void* o) { __try { f(o); } __except (EXCEPTION_EXECUTE_HANDLER) {} }
+static int TreeDeleteNow(void* f, const std::vector<std::pair<V3, V3>>& boxes) {
+    auto sel = (ForestSel_t)C3D("?EditorSelectTrees@C3D_FOREST@@QEAAXVC3DVECTOR3@@0@Z");
+    auto around = (ForestAround_t)C3D("?EditorSelectedTreesNumberAroundPoint@C3D_FOREST@@QEAAHVC3DVECTOR3@@M@Z");
+    auto unsel = (ForestUnsel_t)C3D("?EditorUnselectTrees@C3D_FOREST@@QEAAXXZ");
+    auto del = (ForestDel_t)C3D("?EditorDeleteSelectedTrees@C3D_FOREST@@QEAAXXZ");
+    if (!sel || !around || !unsel || !del) return -1;
+    int n = 0;
+    for (auto& b : boxes) {
+        SafeUnsel(unsel, f);
+        V3 a{ b.first.x, -1000, b.first.z }, c{ b.second.x, 5000, b.second.z };
+        if (!SafeSel(sel, f, &a, &c)) return -2;
+        V3 m{ (a.x + c.x) / 2, TerrainHeight((a.x + c.x) / 2, (a.z + c.z) / 2), (a.z + c.z) / 2 };
+        int k = SafeAround(around, f, &m, hypotf(c.x - a.x, c.z - a.z)); if (k > 0) { n += k; SafeDel(del, f); }
+    }
+    SafeUnsel(unsel, f);
+    return n;
+}
+void RequestTreeDelete(const std::vector<std::pair<V3, V3>>& boxes) { std::lock_guard<std::mutex> l(g_tsMx); g_tdBoxes = boxes; g_tdReq = true; g_tdDone = false; }
+bool TreeDeleteDone(int* count) { std::lock_guard<std::mutex> l(g_tsMx); if (!g_tdDone) return false; if (count) *count = g_tdCount; g_tdDone = false; return true; }
 void RequestTreeScan(V3 mn, V3 mx) { std::lock_guard<std::mutex> l(g_tsMx); g_tsMin = mn; g_tsMax = mx; g_tsReq = true; }
 bool TakeTreeScan(std::vector<V3>& out) { std::lock_guard<std::mutex> l(g_tsMx); if (!g_tsDone) return false; out.swap(g_tsOut); g_tsOut.clear(); g_tsDone = false; return true; }
 static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a, int b, bool c) {
     if (g_forest != s) { g_forest = s; Log("forest = %p", s); }
+    {   bool dq; std::vector<std::pair<V3, V3>> bx; { std::lock_guard<std::mutex> l(g_tsMx); dq = g_tdReq; g_tdReq = false; if (dq) bx.swap(g_tdBoxes); }
+        if (dq) { DWORD t0 = GetTickCount(); int n = TreeDeleteNow(s, bx);
+            Log("tree delete: %d boxes, %d trees removed, %u ms", (int)bx.size(), n, GetTickCount() - t0);
+            std::lock_guard<std::mutex> l(g_tsMx); g_tdCount = n; g_tdDone = true; } }
     {   bool rq; V3 mn, mx; { std::lock_guard<std::mutex> l(g_tsMx); rq = g_tsReq; g_tsReq = false; mn = g_tsMin; mx = g_tsMax; }
         if (rq) { std::vector<V3> o; DWORD t0 = GetTickCount(); int calls = TreeScanNow(s, mn, mx, o);
             Log("tree scan %.0f %.0f .. %.0f %.0f: %d trees (3 m cells), %d calls, %u ms", mn.x, mn.z, mx.x, mx.z, (int)o.size(), calls, GetTickCount() - t0);
