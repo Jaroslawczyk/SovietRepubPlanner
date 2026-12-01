@@ -403,7 +403,10 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
     // with the parallel line the diamond has a dual second road: the route is its side -1 line, the parallel one (left
     // of the route at the axis distance) its side +1 line
     const bool par = route2 && !route2->empty();
-    g_icDual = par; if (par) g_icDualD = g_infParallelDist;
+    // the dual second road keeps 22 m between its lines at least (two embankments 10 m apart collided: 12 pieces refused,
+    // in game 2026-12-01); a closer parallel line swings out to it and back over 6 m of length per metre of shift
+    g_icDual = par; if (par) g_icDualD = std::max(g_infParallelDist, 22.0f);   // (22 m: 56/56 in the auto test; 45 m swing - a swing piece refused)
+    const float swing = par ? (g_icDualD - g_infParallelDist) * 6 : 0;
     std::vector<V3> done; int made = 0, skipped = 0;
     for (size_t k = 0; k < route.size(); ++k) {
         const InfPiece pc = route[k]; if (pc.bridge || pc.tunnel || pc.curve) continue;
@@ -428,7 +431,7 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
                 float L = std::max(0.01f, acc[i + 1] - acc[i]), f = (sv - acc[i]) / L; const InfPiece& r = route[i];
                 V3 P{ r.a.x + (r.b.x - r.a.x) * f, 0, r.a.z + (r.b.z - r.a.z) * f }; P.y = eng::TerrainHeight(P.x, P.z); return P; };
             g_icType = IC_DIAMOND; g_icStretch = 1; g_icExisting = true; g_icPlaced = true;
-            float Eg = 45 + 143 + 60 + 60 + 20;                              // the diamond's second road reaches ~E from its centre
+            float Eg = 45 + 143 + 60 + 60 + 20 + swing;                              // the diamond's second road reaches ~E from its centre
             V3 Pm = at(sX - Eg), Pp = at(sX + Eg);
             float dlen = hypotf(Pp.x - Pm.x, Pp.z - Pm.z); handled = true;
             if (dlen < 2 * Eg * 0.8f || sX - Eg < 0 || sX + Eg > acc.back()) { ++skipped; Log("interchange auto: crossing at %.0f %.0f skipped - no room along the route", X.x, X.z); continue; }
@@ -446,10 +449,17 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
                 if (th < 0) { ra += kPi; th = kPi + th; }
             }
             g_icAngle = th * 180 / kPi; g_icDir = ra * 180 / kPi;
+            // which side of the route the parallel line really lies on (a route drawn from its far end has it on the
+            // right: the dual line was put on the other side and the swing crossed the route - refused, 2026-12-01)
+            float parSide = 1;
+            if (par) { float bd = 1e9f; IcV nS0{ -dr.z, dr.x };
+                for (auto& r2 : *route2) for (const V3* q : { &r2.a, &r2.b }) { float d = hypotf(q->x - X.x, q->z - X.z); if (d < bd) { bd = d; parSide = icDot({ q->x - X.x, q->z - X.z }, nS0) >= 0 ? 1.0f : -1.0f; } } }
+            const float sD = parSide * g_icDualD;
+            if (par) Log("interchange auto: route crossing X %.1f %.1f, route dir %.2f %.2f, parallel line on the %s (side %.0f)", X.x, X.z, dr.x, dr.z, parSide > 0 ? "left" : "right", parSide);
             {   // the centre on the main road between the two lines (the route is the side -1 line through X)
                 IcV mm{ cosf(ra), sinf(ra) }, nS{ -dr.z, dr.x }; float mn = icDot(mm, nS);
                 g_icC = X;
-                if (par && fabsf(mn) > 1e-3f) { g_icC.x += mm.x * g_icDualD / (2 * mn); g_icC.z += mm.z * g_icDualD / (2 * mn); }
+                if (par && fabsf(mn) > 1e-3f) { g_icC.x += mm.x * sD / (2 * mn); g_icC.z += mm.z * sD / (2 * mn); }
                 // the ramps start on a node of the road where it has one 120..230 m out (a ramp from the middle of a
                 // road piece still in the construction plan was refused - 4 of 43, in game 2026-12-01; a finished
                 // road is split there by the game)
@@ -486,7 +496,7 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
             route.swap(nr);
             if (par) {   // the parallel line: cut the same way round its own crossing (side +1 line of the diamond)
                 IcV mm{ cosf(ra), sinf(ra) }, nS{ -dr.z, dr.x }; float mn = icDot(mm, nS);
-                V3 C2 = g_icC; if (fabsf(mn) > 1e-3f) { C2.x += mm.x * g_icDualD / (2 * mn); C2.z += mm.z * g_icDualD / (2 * mn); }
+                V3 C2 = g_icC; if (fabsf(mn) > 1e-3f) { C2.x += mm.x * sD / (2 * mn); C2.z += mm.z * sD / (2 * mn); }
                 V3 S2m{ C2.x - dr.x * E, 0, C2.z - dr.z * E }, S2p{ C2.x + dr.x * E, 0, C2.z + dr.z * E }; S2m.y = eng::TerrainHeight(S2m.x, S2m.z); S2p.y = eng::TerrainHeight(S2p.x, S2p.z);
                 std::vector<InfPiece> n2; int cut2 = 0;
                 for (auto r : *route2) {
@@ -674,7 +684,7 @@ static void AutoIcTest() {
     }
     if (stage == 1 && !eng::InstantBusy() && GetTickCount() - t0 > 3000) {
         g_infPts.clear();
-        for (float dz : { -500.0f, 500.0f }) { V3 p{ c.x + 3, 0, c.z + dz }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
+        for (float dz : { -800.0f, 800.0f }) { V3 p{ c.x + 3, 0, c.z + dz }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
         g_infNet = 0; g_infOpen = true; g_infAutoIc = true;
         bool par = g_infParallel; g_infParallel = s_par;
         InfMakeRoute();
@@ -708,4 +718,41 @@ static void RoadTypeTest() {
     }
     eng::QueueInstant(jobs); stage = 1; c0 = c; t0 = GetTickCount();
 }
-void InterchangeTick() { RoadTypeTest(); AutoIcTest(); CamUpTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
+// RE (flag DistrictPlanner.deltest): "b x z" - demolish the building there (job kind 15); "s x1 z1 x2 z2 type" - a strip
+// of the game's area demolition tool terrain_demolish (line tool on the surface manager, like the decorative surfaces)
+static void DeleteTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.deltest";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    char m = 0; float v[5] = {}; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, " %c %f %f %f %f %f", &m, &v[0], &v[1], &v[2], &v[3], &v[4]); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    eng::InstantJob j;
+    if (m == 'b') { j.kind = 15; j.a = { v[0], 0, v[1] }; }
+    else if (m == 'p') {   // "p x z mgr(hex as decimal)" - one brush stroke on a line manager
+        j.kind = 16; j.a = { v[0], 0, v[1] }; j.mgr = (int)v[2] ? (int)v[2] : 0xf7a0; }
+    else { j.kind = 3; j.mgr = 0xf7a8; j.type = "terrain_demolish"; j.lineType = (int)v[4]; j.sub = 0; j.arg = -20;
+        j.a = { v[0], 0, v[1] }; j.b = { v[2], 0, v[3] }; j.a.y = eng::TerrainHeight(j.a.x, j.a.z); j.b.y = eng::TerrainHeight(j.b.x, j.b.z); }
+    Log("deltest %c %.0f %.0f %.0f %.0f type %d", m, v[0], v[1], v[2], v[3], (int)v[4]);
+    eng::QueueInstant({ j });
+}
+// RE (flag DistrictPlanner.pardist "kind"): pairs of parallel 60 m roads of that kind (index in kInfRoads) at axis
+// distances 10..18 m, 80 m apart along x - which second road does the game take (the parallel route's minimum)?
+static void ParDistTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.pardist";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    V3 c; if (!ViewCentre(c)) return;
+    int kind = 2; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%d", &kind); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    const InfKind& rk = kInfRoads[std::clamp(kind, 0, (int)(sizeof(kInfRoads) / sizeof(kInfRoads[0])) - 1)];
+    std::vector<eng::InstantJob> jobs; int n = 0;
+    for (float d : { 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 14.0f }) {
+        for (int side = 0; side < 2; ++side) {
+            eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub;
+            float x0 = c.x - 1000 + n * 80.0f, z = c.z + side * d + (kind == 3 ? 60.0f : 0.0f);
+            j.a = { x0, 0, z }; j.b = { x0 + 60, 0, z }; j.a.y = eng::TerrainHeight(j.a.x, j.a.z); j.b.y = eng::TerrainHeight(j.b.x, j.b.z);
+            jobs.push_back(j);
+        }
+        Log("pardist: %s pair at x %.0f, axis distance %.0f m", rk.tool, c.x - 1000 + n * 80.0f, d); ++n;
+    }
+    eng::QueueInstant(jobs);
+}
+void InterchangeTick() { ParDistTest(); DeleteTest(); RoadTypeTest(); AutoIcTest(); CamUpTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }

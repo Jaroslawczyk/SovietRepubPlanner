@@ -697,6 +697,22 @@ static const char* const kPairs[][2] = {
     { "отзеркаливать украшения (симметрично)", "mirror decorations (symmetric)" },
     { "Украшения поворачиваются входом к дорожке; напротив такого же через дорожку ставится его зеркальная копия (как «Отзеркалить» в игре) — пара симметрична, дорожки к входам одинаковые.", "Decorations turn their entrance to the path; across a path from one of the same kind its mirror copy is placed (like the game's Mirror) - the pair is symmetric, the entrance paths alike." },
     { "деревья / кусты", "trees / bushes" },
+    { "Удаление: снести всё в отмеченной зоне", "Delete: demolish everything in a marked zone" },
+    { "Отметьте зону — всё в ней (здания и стройки, дороги, дорожки, ж/д, сети, деревья) будет снесено после подтверждения.", "Mark a zone - everything in it (buildings and sites, roads, footpaths, rail, lines, trees) is demolished after you confirm." },
+    { "здания и стройки", "buildings and sites" },
+    { "%d (строек %d)", "%d (%d sites)" },
+    { "дороги, дорожки, ж/д, сети", "roads, footpaths, rail, lines" },
+    { "дорог %d, дорожек %d, ж/д %d, прочих %d кусков", "roads %d, footpaths %d, rail %d, other %d pieces" },
+    { "деревья и кусты", "trees and bushes" },
+    { "Дороги, сети и деревья сносит кисть игры «Снос» мышью полосами по зоне — зона должна быть видна на экране целиком.", "Roads, lines and trees are removed by the game's Demolish brush moved in strips over the zone - the whole zone must be on the screen." },
+    { "Удалить всё в зоне…", "Delete everything in the zone…" },
+    { "Снести всё отмеченное в зоне? Вернуть нельзя.", "Demolish everything checked in the zone? This cannot be undone." },
+    { "Да, снести", "Yes, demolish" },
+    { "Сносится…", "Demolishing…" },
+    { "Сбросить зону", "Clear the zone" },
+    { "Снесено зданий: %d из %d.", "Buildings demolished: %d of %d." },
+    { " Дороги и деревья: зона не вся на экране (или под панелями игры) — отдалите камеру и нажмите ещё раз.", " Roads and trees: the zone is not all on the screen (or under the game panels) - zoom out and press again." },
+    { " Дороги, сети и деревья снесены кистью игры.", " Roads, lines and trees removed with the game's brush." },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

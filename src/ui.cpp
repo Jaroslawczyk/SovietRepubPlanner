@@ -64,7 +64,7 @@ int   g_roadKind = 2;               // street surface for instant building: 0 gr
 int   g_pathKind = 1;               // footpath: 0 dirt trail, 1 gravel, 2 asphalt
 // infrastructure tool choices kept in DistrictPlanner.settings.txt (see SettingsSave)
 bool  g_infParallel = false;        // a second road / track beside the route
-float g_infParallelDist = 22.0f;    // axis to axis, m
+float g_infParallelDist = 11.0f;    // axis to axis, m (10 m: the smallest the game takes for two straight asphalt roads side by side, as with its object snap F4 - 6-9 m refused; 11 m by default: where the route drifts a little the lines came under 10 m - refused, in game 2026-12-01)
 bool  g_infSmooth = true;           // corners of the route rounded
 int   g_infStationsCfg = -1;        // test override of "stations in intermediate points" (-1 = panel)
 bool  g_infOpposite = false;        // the parallel line drawn from the far end (one-way: traffic the other way)
@@ -314,7 +314,9 @@ void ReadyDistrictsUi(); void ReadyParksUi(); void ReadyIndustryUi(); void Stamp
 bool g_pickPark = false;             // the outline being drawn is a park zone (parks.inl)
 void SetParkArea(const std::vector<V3>& pts);
 void SetZoneArea(const std::vector<V3>& pts); extern bool g_pickZone, g_zoneSelectTab, g_zoneOpen; void ZoneWindow(); void ZonePanel(); void DrawZone();
+void SetDelArea(const std::vector<V3>& pts); extern bool g_pickDel, g_delOpen; void DeleteWindow(); void DrawDelete(); void DeleteTick();
 void SetArea(const std::vector<V3>& pts) {
+    if (g_pickDel) { g_pickDel = false; SetDelArea(pts); return; }
     if (g_pickZone) { g_pickZone = false; SetZoneArea(pts); return; }
     if (g_pickPark) { g_pickPark = false; SetParkArea(pts); return; }
     if (g_pickInd) { g_pickInd = false; SetIndArea(pts); return; }
@@ -388,7 +390,7 @@ void SettingsLoad() {
         std::string key = k;
         if (key == "sportMode") g_sportMode = std::clamp((int)v, 0, 2);
         else if (key == "infParallel") g_infParallel = v != 0;
-        else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 22.0f, 200.0f);
+        else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 10.0f, 200.0f);
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
@@ -3282,6 +3284,7 @@ void ApplyMenuFilter() {
     g_dirty = true;
 }
 #include "zone.inl"
+#include "demolish.inl"
 #include "industry.inl"
 #include "transport.inl"
 #include "interchange.inl"
@@ -3339,6 +3342,7 @@ static bool* EscFlag(const std::string& n) {
     if (n.find("dp_settings") != std::string::npos) return &g_setOpen;
     if (n.find("dp_panel") != std::string::npos) return &g_open;
     if (n.find("dp_icross") != std::string::npos) return &g_icOpen;
+    if (n.find("dp_delete") != std::string::npos) return &g_delOpen;
     return nullptr;
 }
 // the mod window last in front (a click on the map takes the focus away, Esc should still close that card)
@@ -3350,7 +3354,7 @@ static bool EscOwner(std::string* front) {
     if (w && EscFlag(w->Name)) {
         std::string n = w->Name; g_escOrder.erase(std::remove(g_escOrder.begin(), g_escOrder.end(), n), g_escOrder.end()); g_escOrder.push_back(n);
     }
-    for (const char* n : { "##dp_panel3", "##dp_settings", "##dp_transport", "##dp_infra", "##dp_industry", "##dp_parks", "##dp_zone", "##dp_icross" })   // open but never in front
+    for (const char* n : { "##dp_panel3", "##dp_settings", "##dp_transport", "##dp_infra", "##dp_industry", "##dp_parks", "##dp_zone", "##dp_icross", "##dp_delete" })   // open but never in front
         if (*EscFlag(n) && std::none_of(g_escOrder.begin(), g_escOrder.end(), [&](const std::string& q) { return q.find(n + 2) != std::string::npos; })) g_escOrder.insert(g_escOrder.begin(), n);
     g_escOrder.erase(std::remove_if(g_escOrder.begin(), g_escOrder.end(), [](const std::string& q) { return !*EscFlag(q); }), g_escOrder.end());
     if (g_escOrder.empty()) return false;
@@ -3377,12 +3381,15 @@ void Draw() {
         if (GetFileAttributesW(pf.c_str()) != INVALID_FILE_ATTRIBUTES) { DeleteFileW(pf.c_str()); g_zoneOpen = true; g_pick = g_pickZone = true; g_pickPark = g_pickInd = false; g_drawTool = 1; g_draft.clear(); Log("picktest: zone polygon pick on"); }
     }
     ToggleButton();
-    ParkToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 62));
-    IndToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + 124));
-    ToolButton("##dp_inftoggle", ImVec2(g_togglePos.x, g_togglePos.y + 186), g_infOpen, T("Инфраструктура: дороги по точкам"), 0);
-    ToolButton("##dp_trtoggle", ImVec2(g_togglePos.x, g_togglePos.y + 248), g_trOpen, T("Общественный транспорт: калькулятор"), 1);
-    ToolButton("##dp_zonetoggle", ImVec2(g_togglePos.x, g_togglePos.y + 310), g_zoneOpen, T("Зона: что нужно, чтобы достроить, работники, выпуск"), 3);
-    ToolButton("##dp_settoggle", ImVec2(g_togglePos.x, g_togglePos.y + 372), g_setOpen, T("Настройки"), 2);
+    // buttons 58 px apart (54 + a 4 px gap: user, 2026-12-01 "twice closer")
+    const float kStep = 58;
+    ParkToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + kStep));
+    IndToggleButton(ImVec2(g_togglePos.x, g_togglePos.y + kStep * 2));
+    ToolButton("##dp_inftoggle", ImVec2(g_togglePos.x, g_togglePos.y + kStep * 3), g_infOpen, T("Инфраструктура: дороги по точкам"), 0);
+    ToolButton("##dp_trtoggle", ImVec2(g_togglePos.x, g_togglePos.y + kStep * 4), g_trOpen, T("Общественный транспорт: калькулятор"), 1);
+    ToolButton("##dp_zonetoggle", ImVec2(g_togglePos.x, g_togglePos.y + kStep * 5), g_zoneOpen, T("Зона: что нужно, чтобы достроить, работники, выпуск"), 3);
+    ToolButton("##dp_deltoggle", ImVec2(g_togglePos.x, g_togglePos.y + kStep * 6), g_delOpen, T("Удаление: снести всё в отмеченной зоне"), 4);
+    ToolButton("##dp_settoggle", ImVec2(g_togglePos.x, g_togglePos.y + kStep * 7), g_setOpen, T("Настройки"), 2);
 
     if (!g_inited) return;
     if (!eng::Ready()) { g_pick = false; g_dragStop = g_hoverStop = -1; }
@@ -3400,6 +3407,8 @@ void Draw() {
     if (g_trOpen && !eng::ScriptActive()) TrPanel(); else g_trPick = false;
     if (g_setOpen && !eng::ScriptActive()) SettingsPanel();
     if (g_zoneOpen && !eng::ScriptActive()) ZoneWindow();
+    if (g_delOpen && !eng::ScriptActive()) DeleteWindow(); else if (!g_delOpen) g_pickDel = false;
+    DeleteTick();
     ParkTick();
     IndTick();
     if (g_open && !eng::ScriptActive()) Panel();        // the line script needs the real mouse over the map
@@ -3456,7 +3465,7 @@ void Draw() {
         if (g_area.ok && g_open) { DrawWorld(); if (!g_pick) StopsInteraction(); }
         else g_hoverStop = g_dragStop = -1;
         if (g_parkOpen || g_parkRun) DrawPark();
-        DrawZone();
+        DrawZone(); DrawDelete();
         DrawIndustry();
         if (g_pick) Picking();
         InfPicking(); TrPicking(); InfDraw(); TrDraw(); IcDraw();

@@ -770,6 +770,10 @@ static int F(int oldOff) {                  // field offset in G of the running 
 }
 // a building's connection records (from +0xa10): 0x30 bytes in 1.1.1.13, 0x60 in build 26898154 (net report 2026-11-28:
 // every second 0x30 block was a zero record with kind garbage); kind 0 road, 2 pedestrian, 8 power low, 19 water, 20 sewage
+// the game's building demolition (script command Building_Demolish 11012 -> exe 0x181190(G, building, 1, 1, 0, 0, 0))
+typedef void (*Demolish_t)(BYTE*, BYTE*, bool, bool, bool, bool, bool);
+static BYTE* Game();
+static bool DemolishRaw(BYTE* bl) { __try { ((Demolish_t)(Base() + 0x181190))(Game(), bl, true, true, false, false, false); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 static int CS() { const GameBuild* g = Build(); return g && g->gRva == 0xa1ef20 ? 0x60 : 0x30; }
 static BYTE* Game() { const GameBuild* g = Build(); return Base() + (g ? g->gRva : 0x9d4f10); }   // the game state object (a global)
 static const BYTE kSigBuild[16] = { 0x40,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xac };
@@ -1041,6 +1045,29 @@ static bool LineProbe(int mgrOffset, int type, int sub, int arg, const char* too
 // Remove a stretch of footpath from a to b (both on the footpath) the way the game's "pedestrianway_cancel" tool does
 // it (seen with the path-call logging, 2026-11-28): start with r8 = 1 and argument -20, update to the far point with
 // type 100, commit. With the user's construction settings the stretch went at once. 1 = the network changed.
+// The game's area demolition (tool terrain_demolish, recorded from a mouse drag 2026-12-01): every frame it hovers the
+// line manager (update type 101), presses (start r8 1, -20) and commits - whatever line lies under the cursor goes.
+static int DemolishBrush(int mgrOffset, V3 a) {
+    BYTE* G = Game();
+    void* m = *(void**)(G + F(mgrOffset));
+    if (!m) return -100;
+    V3 sp = *(V3*)(G + F(0xf6c)); void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
+    if (!FindTool("terrain_demolish", &tool)) return -101;
+    *(void**)(G + F(0xd428)) = tool;
+    int r = -200;
+    __try {
+        a.y = eng::TerrainHeight(a.x, a.z);
+        *(V3*)(G + F(0xf6c)) = a; V3 out{};
+        SnapNear(G, m, mgrOffset, 101, 0); a = *(V3*)(G + F(0xf6c));     // the piece under the "cursor", as the game's pick
+        ((PUpdate_t)(Base() + R(0x4fca80)))(m, &a, 101, 0, 0, 0, 0, 0, 0, 0);
+        ((PStart_t)(Base() + R(0x4fbfd0)))(m, &a, 1, 0, -20, 0, &out);
+        void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
+        if (p430 && p428 != p430) { ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0); r = 1; }
+        else { ((PCancel_t)(Base() + R(0x520530)))(m); r = 0; }
+    } __except (CrashInfo(GetExceptionInformation(), "demolish brush", 0)) { r = -300; }
+    *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
+    return r;
+}
 static int LineRemove(int mgrOffset, V3 a, V3 b) {
     BYTE* G = Game();
     void* m = *(void**)(G + F(mgrOffset));
@@ -1686,8 +1713,8 @@ static void GameThreadTick() {
     if (g_camMove.exchange(false)) CamMoveNow();
     PendingCrossTick();
     if (g_dbgToolSet.exchange(false)) {
-        void* tool = nullptr; const char* nm = gx::FindTool(g_dbgTool, &tool);
-        if (nm) *(void**)(gx::Game() + gx::F(0xd428)) = tool;
+        void* tool = nullptr; const char* nm = g_dbgTool[0] ? gx::FindTool(g_dbgTool, &tool) : "(none)";
+        if (nm) *(void**)(gx::Game() + gx::F(0xd428)) = tool;        // an empty name: no tool (the demolition brush off)
         Log("debug: current tool set to '%s' -> %p", g_dbgTool, tool);
     }
     if (!g_instBusy) return;
@@ -1714,6 +1741,29 @@ static void GameThreadTick() {
         if (j.kind == 14) {     // network report of the square j.a +- j.ha into DistrictPlanner.report.txt (and a summary in the log)
             NetReport(j.a, j.ha > 0 ? j.ha : 300);
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = 1; }
+            continue;
+        }
+        if (j.kind == 16) {     // the area demolition brush at j.a on the line manager j.mgr
+            code = gx::DemolishBrush(j.mgr ? j.mgr : 0xf7a0, j.a);
+            { static int nl = 0; if (nl++ < 60) Log("demolish brush mgr 0x%x at %.0f %.0f: %s", j.mgr, j.a.x, j.a.z, code == 1 ? "committed" : code == 0 ? "nothing there" : "failed"); }
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
+        if (j.kind == 15) {     // demolish the building standing at j.a (named j.type when given): the game's own call
+            // behind the script command Building_Demolish (11012): exe 0x181190(G, building, 1, 1, 0, 0, 0), build 26898154
+            code = 0;
+            const gx::GameBuild* gb = gx::Build();
+            if (gb && gb->gRva == 0xa1ef20) {
+                int n = gx::NearBuildings(j.a, 3.0f);
+                for (int q = 0; q < n && code == 0; ++q) {
+                    BYTE* bl = gx::g_near[q]; const char* nm = *(const char**)(bl + 0x318);
+                    if (!j.type.empty() && (!nm || (j.type != nm && std::string("MIRRORZ_") + j.type != nm))) continue;
+                    code = gx::DemolishRaw(bl) ? 1 : -2;
+                    Log("demolish '%s' at %.0f %.0f: %s", nm ? nm : "?", j.a.x, j.a.z, code == 1 ? "done" : "CRASH caught");
+                }
+                if (code == 0) Log("demolish at %.0f %.0f: no building '%s' there", j.a.x, j.a.z, j.type.c_str());
+            } else Log("demolish: not supported in this game build");
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
             continue;
         }
         if (j.kind == 13) {     // debug: the connection records of the building standing at j.a (0x30 bytes from +0xa10)
