@@ -677,6 +677,21 @@ static const char* const kPairs[][2] = {
     { "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом.", "The second road meets the main one without level crossings: the left turn goes over the main road on a bridge and back in a half loop, the right turn by a smooth ramp." },
     { "вторая дорога двойная (две параллельные)", "the second road is dual (two parallel roads)" },
     { "Шоссе из двух параллельных дорог: каждая идёт над главной по своему мосту, съезды примыкают к дороге со своей стороны.", "A highway of two parallel roads: each goes over the main road on its own bridge, ramps join the road on their side." },
+    { "ж/д путепровод (пересечение в двух уровнях)", "rail flyover (grade-separated crossing)" },
+    { "ж/д ответвление (стрелка)", "rail branch (switch)" },
+    { "ж/д треугольник", "rail triangle (wye)" },
+    { "Вторая линия идёт над главной по ж/д мосту, подъёмы по 3 %; путей между ними нет.", "The second line crosses over the main one on a rail bridge, 3 % ramps; no track between them." },
+    { "От главной линии стрелкой отходит ветка по дуге заданного радиуса.", "A branch leaves the main line at a switch, along an arc of the given radius." },
+    { "Две стрелки: поезда с обеих сторон главной линии въезжают на ветку, треугольник путей.", "Two switches: trains from both directions of the main line enter the branch - a triangle of tracks." },
+    { "малая", "small" },
+    { "средняя", "medium" },
+    { "большая", "large" },
+    { "размер:", "size:" },
+    { "радиус дуг, м", "curve radius, m" },
+    { "Вид пути и ж/д моста — как в прокладке трассы выше.", "Track and rail bridge kind - as in the route above." },
+    { "%s: %d кусков, дуг %d, мостов %d", "%s: %d pieces, %d arcs, %d bridges" },
+    { "Живёт сейчас: %d (свободно в готовых домах %d)", "Living now: %d (free in finished houses %d)" },
+    { "Живёт сейчас: %d взрослых (с детьми %d), свободно мест в готовых домах %d", "Living now: %d adults (%d with children), free places in finished houses %d" },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;

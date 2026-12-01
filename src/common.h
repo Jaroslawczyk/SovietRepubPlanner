@@ -82,7 +82,7 @@ namespace eng {
     struct ZoneRes { std::string res; float have = 0, need = 0; };
     // connections (+0xa10, records gx::CS() bytes): kind +0, world position +8, attached +0x28 (see docs/internals.md)
     struct ZoneConn { int kind = 0; V3 p; bool att = false; };
-    struct ZoneBld { std::string id; V3 pos; float yaw = 0; bool mirror = false; bool site = false; int wNow = 0, wNeed = 0; std::vector<ZoneRes> cost; std::vector<ZoneConn> conns; };
+    struct ZoneBld { std::string id; V3 pos; float yaw = 0; bool mirror = false; bool site = false; int wNow = 0, wNeed = 0, live = 0, liveAll = 0; std::vector<ZoneRes> cost; std::vector<ZoneConn> conns; };
     void ZoneScan(std::vector<ZoneBld>& out);
     // purchase / sale prices of every resource (resource object +0x58 +0x5c +0x60 +0x64), build 26898154 only
     bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& out);
@@ -93,7 +93,7 @@ namespace eng {
     void ListNetLines(int mgrOffset, std::vector<std::vector<V3>>& out);
     // the same with both node positions as the ends (the curve points stop short of the nodes: the zone map showed
     // cut dead ends and gaps at junctions) and every node with the number of pieces that meet there
-    struct NetPiece { std::vector<V3> pts; UINT64 n1 = 0, n2 = 0; };
+    struct NetPiece { std::vector<V3> pts; UINT64 n1 = 0, n2 = 0; int type = -99; };   // type: road kind at piece+0x120 (roads only)
     struct NetNode { V3 p; int deg = 0; };
     void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<NetNode>& nodes);
     // building types the game replaced by newer ones: their tool record (G+0xd280, 0x2d0 bytes) has a pointer at +0x60

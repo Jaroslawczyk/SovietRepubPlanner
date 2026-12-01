@@ -1030,7 +1030,7 @@ void InfDraw() {
         ImU32 col = pc.tunnel ? IM_COL32(150, 80, 200, 240) : pc.bridge ? IM_COL32(70, 140, 230, 240) : pc.ha < -1 || pc.hb < -1 ? IM_COL32(150, 110, 70, 240) : pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
         std::vector<V3> seg;
         for (int k = 0; k <= 6; ++k) { V3 w{ pc.a.x + (pc.b.x - pc.a.x) * k / 6, 0, pc.a.z + (pc.b.z - pc.a.z) * k / 6 }; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 6) + 1; seg.push_back(w); }
-        DrawBand(dl, seg, g_infNet == 1 ? 4.5f : g_drawRoadW, (col & 0x00ffffff) | 0xc8000000);
+        DrawBand(dl, seg, g_infNet == 1 ? 4.5f : RoadDrawW(kInfRoads[g_infKind].type), (col & 0x00ffffff) | 0xc8000000);
         ImVec2 sp; V3 e = pc.b; e.y += pc.hb + 1; if (Proj(e, sp)) dl->AddCircleFilled(sp, 2.5f, IM_COL32(40, 40, 40, 255));
     }
     for (auto& st : g_infStationList) {                  // station footprints
