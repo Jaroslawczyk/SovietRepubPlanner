@@ -740,11 +740,12 @@ static void ParDistTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.pardist";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
     V3 c; if (!ViewCentre(c)) return;
-    int kind = 2; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%d", &kind); fclose(f); } }
+    int kind = 2; float ax = 0, az = 0; int gotXY = 0; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { gotXY = fscanf(f, "%d %f %f", &kind, &ax, &az); fclose(f); } }
+    if (gotXY == 3) { c.x = ax + 1000; c.z = az; }      // "kind x z": the pairs start at x, z (world)
     if (!DeleteFileW(fn.c_str())) return;
     const InfKind& rk = kInfRoads[std::clamp(kind, 0, (int)(sizeof(kInfRoads) / sizeof(kInfRoads[0])) - 1)];
     std::vector<eng::InstantJob> jobs; int n = 0;
-    for (float d : { 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 14.0f }) {
+    for (float d : { 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 16.0f, 18.0f, 22.0f }) {
         for (int side = 0; side < 2; ++side) {
             eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub;
             float x0 = c.x - 1000 + n * 80.0f, z = c.z + side * d + (kind == 3 ? 60.0f : 0.0f);
@@ -755,4 +756,42 @@ static void ParDistTest() {
     }
     eng::QueueInstant(jobs);
 }
-void InterchangeTick() { ParDistTest(); DeleteTest(); RoadTypeTest(); AutoIcTest(); CamUpTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
+// RE (flag DistrictPlanner.pardist2 "x z"): two-piece lines with a 25 deg bend, the second line 11..18 m to the left
+// (mitred at the bend), bend to the right and to the left - do parallel roads that bend at the same place stand?
+static void ParBendTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.pardist2";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    float x0 = 0, z0 = 0; int arcs = 0; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %d", &x0, &z0, &arcs); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    const InfKind& rk = kInfRoads[2]; std::vector<eng::InstantJob> jobs; int n = 0;
+    if (arcs) {   // "x z 1": a straight then an arc continuing it (R 90, 40 deg), the second line concentric d to the inside / outside
+        for (int side = -1; side <= 1; side += 2) for (float d : { 22.0f, 30.0f }) for (int stag = 0; stag < 2; ++stag) {
+            float bx = x0 + n * 170.0f, bz = z0; ++n;
+            float R = 90, th = 40 * kPi / 180;
+            auto P = [&](float off, float a) {             // a <= 0: on the straight (a = -metres before the bend), a > 0: angle on the arc
+                if (a <= 0) return V3{ bx + 60 + a, 0, bz + off };
+                float r = R - off; return V3{ bx + 60 + sinf(a) * r, 0, bz + R - cosf(a) * r }; };
+            auto add = [&](V3 a, V3 b, bool curve) { a.y = eng::TerrainHeight(a.x, a.z); b.y = eng::TerrainHeight(b.x, b.z);
+                eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub; j.a = a; j.b = b; j.curve = curve; jobs.push_back(j); };
+            const float o = side * d;
+            add(P(0, -60), P(0, 0), false); add(P(0, 0), P(0, th), true);
+            if (!stag) { add(P(o, -60), P(o, 0), false); add(P(o, 0), P(o, th), true); }
+            else { add(P(o, -60), P(o, -25), false); add(P(o, -25), P(o, 0), false); add(P(o, 0), P(o, th / 2), true); add(P(o, th / 2), P(o, th), true); }
+            Log("pardist2 arcs: second line %.0f m %s, joints %s, at x %.0f", d, side > 0 ? "inside" : "outside", stag ? "extra" : "side by side", bx);
+        }
+        eng::QueueInstant(jobs); return;
+    }
+    for (int side = -1; side <= 1; side += 2) for (float d : { 22.0f, 25.0f, 30.0f, 40.0f }) {
+        float bx = x0 + n * 150.0f, bz = z0; ++n;
+        float a2 = side * 25 * kPi / 180;
+        V3 A0{ bx, 0, bz }, A1{ bx + 60, 0, bz }, A2{ bx + 60 + 60 * cosf(a2), 0, bz + 60 * sinf(a2) };
+        float h = a2 / 2, m = d / cosf(h);                         // mitre at the bend
+        V3 B0{ A0.x, 0, A0.z + d }, B1{ A1.x - sinf(h) * m, 0, A1.z + cosf(h) * m }, B2{ A2.x - sinf(a2) * d, 0, A2.z + cosf(a2) * d };
+        for (auto* P : { &A0, &A1, &A2, &B0, &B1, &B2 }) P->y = eng::TerrainHeight(P->x, P->z);
+        auto add = [&](V3 a, V3 b) { eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub; j.a = a; j.b = b; jobs.push_back(j); };
+        add(A0, A1); add(A1, A2); add(B0, B1); add(B1, B2);
+        Log("pardist2: bend %s, %.0f m apart, at x %.0f", side > 0 ? "left" : "right", d, bx);
+    }
+    eng::QueueInstant(jobs);
+}
+void InterchangeTick() { ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); AutoIcTest(); CamUpTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }

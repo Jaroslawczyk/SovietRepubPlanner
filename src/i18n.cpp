@@ -717,6 +717,7 @@ static const char* const kPairs[][2] = {
     { " Деревьев снесено: %d.", " Trees removed: %d." },
     { " Остановлено (Esc).", " Stopped (Esc)." },
     { "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.", "Trees are removed at once. Roads and lines - with the game's Demolish brush: the mod moves the view over the zone in 80 m parts and drags the mouse; do not touch the mouse, Esc stops." },
+    { "Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков.", "Checked in the game: closer than 22 m the game refuses the second road next to every bend and joint of the first - parts of the route will not be built. 10-14 m works only for lone straight pieces." },
 };
 const char* T(const char* ru) {
     if (!en || !ru) return ru;
