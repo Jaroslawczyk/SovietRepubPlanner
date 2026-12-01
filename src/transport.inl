@@ -979,18 +979,42 @@ static void InfMakeRoute() {
         for (size_t kk = 1; kk < keep.size(); ++kk) {
             size_t i = keep[kk], i0 = keep[kk - 1];
             if (skipTo[i]) continue;
-            InfPiece pc{ op[i0], op[i], h[i0] - op[i0].y, h[i] - op[i].y, bridgeTo[i] != 0, tunTo[i] != 0 };
+            InfPiece pc{ op[i0], op[i], h[i0] - pts[i0].y, h[i] - pts[i].y, bridgeTo[i] != 0, tunTo[i] != 0 };
             pc.curve = curveTo[i] && i0 + 1 == i;
             if (pc.bridge) pc.ha = pc.hb = 0;
             if (pc.tunnel) pc.ha = pc.hb = kInfPortal;
             if (!pc.bridge && !pc.tunnel) {
-                // the parallel line lies on its own ground: small cuts / fills copied from the main line's profile made
+                // the parallel line keeps the main line's height over ITS ground (main absolute height minus the parallel
+                // line's ground gave a 3-5 m embankment on a river bank where the ground falls - refused, replay 2026-12-01).
+                // The parallel line lies on its own ground: small cuts / fills copied from the main line's profile made
                 // its arc pieces refused (in-game 2026-11-29: 4 of 4 arcs with -0.6..-1.4 m); only real embankments
                 // and cuttings (over 2 m) are kept
                 pc.ha = fabsf(pc.ha) < 2 ? 0.0f : std::clamp(pc.ha, -6.0f, 12.0f); pc.hb = fabsf(pc.hb) < 2 ? 0.0f : std::clamp(pc.hb, -6.0f, 12.0f);
             }
             for (int s = 1; s < 8; ++s) if (eng::Occupied(pc.a.x + (pc.b.x - pc.a.x) * s / 8, pc.a.z + (pc.b.z - pc.a.z) * s / 8) == 1) { ++blocked; break; }
             g_infRoute2.push_back(pc);
+        }
+        {   // its own bridges (user's route 2026-12-01): 22 m aside the line meets the water elsewhere than the main line
+            // - copied bridge flags left bridges ending in the river and road pieces in it (refused). Every wet stretch
+            // (ground under the water level anywhere along it) becomes one bridge from the last dry point before it to
+            // the first dry point after it, as the main line does; tunnels stay as they are.
+            auto wet = [&](const V3& a, const V3& b) { float L = hypotf(b.x - a.x, b.z - a.z); int n = std::max(2, (int)(L / 5));
+                for (int k = 0; k <= n; ++k) if (eng::TerrainHeight(a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n) < kInfWater) return true; return false; };
+            std::vector<InfPiece> nr; int bridges2 = 0;
+            for (size_t k = 0; k < g_infRoute2.size();) {
+                InfPiece p = g_infRoute2[k];
+                if (p.tunnel || !wet(p.a, p.b)) { if (p.bridge) { p.bridge = false; } nr.push_back(p); ++k; continue; }
+                // from p.a (dry: the end of the last dry piece, or the line's start) on to the first piece ending dry
+                // and contiguous with the one before
+                size_t e = k; while (e + 1 < g_infRoute2.size() && hypotf(g_infRoute2[e + 1].a.x - g_infRoute2[e].b.x, g_infRoute2[e + 1].a.z - g_infRoute2[e].b.z) < 0.5f
+                                     && (eng::TerrainHeight(g_infRoute2[e].b.x, g_infRoute2[e].b.z) < kInfWater || wet(g_infRoute2[e + 1].a, g_infRoute2[e + 1].b))) ++e;
+                InfPiece br = p; br.b = g_infRoute2[e].b; br.bridge = true; br.curve = false; br.ha = br.hb = 0;
+                nr.push_back(br); ++bridges2; k = e + 1;
+            }
+            // the piece after a bridge starts on it: it may not continue an arc it does not have
+            for (size_t k = 1; k < nr.size(); ++k) if (nr[k - 1].bridge) nr[k].curve = false;
+            if (bridges2) Log("infrastructure: parallel line - %d bridges of its own over the water", bridges2);
+            g_infRoute2.swap(nr);
         }
         int kinks2 = 0; float worst2 = 0;
         for (size_t k = 1; k < g_infRoute2.size(); ++k) {
@@ -1125,6 +1149,21 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         }
     }
     if (splits || game) Log("infrastructure: crossings made junctions - %d of the route with itself / the parallel line, %d with roads of the game", splits, game);
+    // pieces under 10 m (a zigzag left by the cuts beside a bridge end - refused, replay 2026-12-01) are merged into
+    // a neighbour: the piece before takes its end (or, when that end is a crossing, the piece after takes its start)
+    int merged = 0;
+    for (auto* L : lists) for (size_t k = 0; k < L->size();) {
+        InfPiece& p = (*L)[k];
+        if (p.bridge || p.tunnel || p.join || hypotf(p.b.x - p.a.x, p.b.z - p.a.z) >= 10) { ++k; continue; }
+        auto isJoint = [&](const V3& q) { for (auto& j : g_infJoints) if (hypotf(j.x - q.x, j.z - q.z) < 1) return true; return false; };
+        bool prevOk = k > 0 && hypotf((*L)[k - 1].b.x - p.a.x, (*L)[k - 1].b.z - p.a.z) < 0.5f && !(*L)[k - 1].bridge && !(*L)[k - 1].tunnel;
+        bool nextOk = k + 1 < L->size() && hypotf((*L)[k + 1].a.x - p.b.x, (*L)[k + 1].a.z - p.b.z) < 0.5f && !(*L)[k + 1].bridge && !(*L)[k + 1].tunnel;
+        if (prevOk && !isJoint(p.a)) { (*L)[k - 1].b = p.b; (*L)[k - 1].hb = p.hb; (*L)[k - 1].curve = false; }
+        else if (nextOk && !isJoint(p.b)) { (*L)[k + 1].a = p.a; (*L)[k + 1].ha = p.ha; (*L)[k + 1].curve = false; }
+        else { ++k; continue; }
+        L->erase(L->begin() + k); ++merged;
+    }
+    if (merged) Log("infrastructure: %d pieces under 10 m merged into their neighbours", merged);
     // an arc whose start direction (the piece before it) is far off its chord turns round in a loop (a ring drawn by
     // the parallel line, replay 2026-12-01): an arc turning more than 70 deg in one piece is built straight
     int loops = 0;

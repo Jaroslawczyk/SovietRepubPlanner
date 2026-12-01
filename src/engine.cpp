@@ -934,27 +934,6 @@ static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub) {
         *(void**)(G + F(0xf690)) = nullptr; *(void**)(G + F(0xf6a0)) = nullptr;
         return;
     }
-    // the snap also marks a road lying up to ~35 m away as what the end attaches to, without moving the end: the piece
-    // then "joins" that road 10-35 m off it and the game refuses it - every parallel line piece beside the route went
-    // (probes of a grid 2026-12-01: no 25 m piece accepted within 35 m of a long road). An attachment the end does not
-    // lie on (more than 2 m off the piece / node) is dropped.
-    if (mgrOffset == 0xf7a0) {
-        for (int off : { 0xf648, 0xf650 }) {
-            BYTE* o = *(BYTE**)(G + F(off)); if (!o) continue;
-            float best = 1e9f; std::vector<V3> pts;
-            if (ReadPiece(o, pts) && pts.size() >= 2) {
-                for (size_t k = 0; k + 1 < pts.size(); ++k) { float dx = pts[k + 1].x - pts[k].x, dz = pts[k + 1].z - pts[k].z, l2 = dx * dx + dz * dz;
-                    float t = l2 > 0 ? std::clamp(((got.x - pts[k].x) * dx + (got.z - pts[k].z) * dz) / l2, 0.0f, 1.0f) : 0;
-                    best = std::min(best, hypotf(pts[k].x + dx * t - got.x, pts[k].z + dz * t - got.z)); }
-                BYTE* nd[2] = {}; ReadMem(o + 0x20, nd, 16);       // and its nodes (the curve starts 4 m from them)
-                for (BYTE* q : nd) { V3 np; if (q && ReadMem(q + 4, &np, 12)) best = std::min(best, hypotf(np.x - got.x, np.z - got.z)); }
-            } else { V3 np; if (ReadMem(o + 4, &np, 12) && fabsf(np.x) < 50000) best = hypotf(np.x - got.x, np.z - got.z); }
-            if (best > 2.0f && best < 1e8f) {
-                static int nl = 0; if (nl++ < 40) Log("snap: attachment %.1f m away dropped at %.0f %.0f", best, got.x, got.z);
-                *(void**)(G + F(off)) = nullptr;
-            }
-        }
-    }
 }
 static void SnapNearRaw(BYTE* G, void* m, int mgrOffset, int type, int sub) {
     // by building origin: a big building's connection can be 90+ m from its origin (steel mill 175 m long, net report
@@ -1784,8 +1763,7 @@ static void GameThreadTick() {
                     const InstantJob& o = g_inst[i];
                     if (!o.retry || g_instRes[i] == 1) continue;
                     g_inst.push_back(o); g_instOrig.push_back(i);
-                    InstantJob o2 = o; o2.noSnap = 3; o2.curve = false;   // and without the snap (probes: some pass only so)
-                    g_inst.push_back(o2); g_instOrig.push_back(i);
+
                 }
                 for (size_t i = g_instN; i-- > 0;) {
                     const InstantJob& o = g_inst[i];
