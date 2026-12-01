@@ -55,7 +55,7 @@ namespace eng {
     bool InstantSupported();                        // direct build calls exist for this game build
     // one direct call into the game: kind 0 = building "type" at a turned by rot, 1 = road a->b, 2 = footpath a->b
     // kind 3 = a utility line a->b: mgr = offset of the network manager in the game state, lineType / sub / arg as the game's own tool passes them
-    struct InstantJob { int kind = 0; std::string type; V3 a{}, b{}; float rot = 0; int lineType = 0; int mgr = 0, sub = 0, arg = -20; float ha = 0, hb = 0; bool curve = false; int chain = -1; bool mirror = false; bool shift = false; int noSnap = 0; bool retry = false; };   // retry: a refused piece is tried once more after the whole queue (route pieces)   // noSnap: 1 start, 2 end of a road piece not snapped (route pieces: the snap made every free end within ~35 m of another road refused)   // shift: a building refused for a road (code 1) is moved 2 / 4 / 6 m away from the nearest built road   // chain: pieces of one utility line, built in order, the rest skipped after a refusal
+    struct InstantJob { int kind = 0; std::string type; V3 a{}, b{}; float rot = 0; int lineType = 0; int mgr = 0, sub = 0, arg = -20; float ha = 0, hb = 0; bool curve = false; int chain = -1; bool mirror = false; bool shift = false; int noSnap = 0; bool retry = false; bool absH = false; };   // absH: ha / hb are absolute heights (the ground was raised to them first)   // retry: a refused piece is tried once more after the whole queue (route pieces)   // noSnap: 1 start, 2 end of a road piece not snapped (route pieces: the snap made every free end within ~35 m of another road refused)   // shift: a building refused for a road (code 1) is moved 2 / 4 / 6 m away from the nearest built road   // chain: pieces of one utility line, built in order, the rest skipped after a refusal
     void QueueInstant(const std::vector<InstantJob>& jobs);
     bool InstantBusy();
     std::vector<std::string> TreeTypes();           // forest type names (InstantJob kind 6 plants j.type at j.a)
@@ -70,6 +70,7 @@ namespace eng {
     void DebugCamFind();
     bool LookAtNow(V3& out);                       // the point the view looks at (last frame)
     void MoveCamera(float dx, float dy, float dz); // shift the game view
+    void MoveEye(float dx, float dy, float dz);    // test: shift only the eye (a tilted view)
     void MoveCameraTo(float x, float z);           // put the view centre on this world point (read from the game at move time)                            // debug: where the game keeps the camera look-at / position   // debug: every view position is shifted by (dx, dz)                 // debug: 0 = snap footpath ends like the area paste, 1 = like the building tool
     void DebugSetTool(const char* name);            // debug: make this game tool the current one
     void InstallPathLogging();
