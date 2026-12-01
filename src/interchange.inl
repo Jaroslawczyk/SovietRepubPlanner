@@ -794,4 +794,15 @@ static void ParBendTest() {
     }
     eng::QueueInstant(jobs);
 }
-void InterchangeTick() { ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); AutoIcTest(); CamUpTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
+// RE (flag DistrictPlanner.rprobe: lines "x1 z1 x2 z2"): probe variants of road pieces (engine job kind 17)
+static void RoadProbeTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.rprobe";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    std::vector<eng::InstantJob> jobs;
+    if (FILE* f = _wfopen(fn.c_str(), L"r")) { float v[4]; int fp = 0; char w[8] = "";
+        int ns = 0; if (fscanf(f, " %7[frnab]", w) == 1) { fp = w[0] == 'f'; ns = w[0] == 'n' ? 1 : w[0] == 'a' ? 2 : w[0] == 'b' ? 3 : 0; }   // a: start snapped only, b: end only   // optional first word: "f" footpaths, "r" roads, "n" roads without the snap
+        while (fscanf(f, "%f %f %f %f", &v[0], &v[1], &v[2], &v[3]) == 4) { eng::InstantJob j; j.kind = 17; j.mgr = fp ? 0xf968 : 0; j.sub = ns; j.a = { v[0], 0, v[1] }; j.b = { v[2], 0, v[3] }; jobs.push_back(j); } fclose(f); }
+    if (!DeleteFileW(fn.c_str())) return;
+    eng::QueueInstant(jobs);
+}
+void InterchangeTick() { RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); AutoIcTest(); CamUpTick(); if (g_icOpenReq) { g_icOpenReq = false; g_icOpen = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }

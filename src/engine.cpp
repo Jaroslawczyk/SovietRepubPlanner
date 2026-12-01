@@ -905,7 +905,10 @@ static int NearBuildings(const V3& p, float radius) {
     return n;
 }
 static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub);
+static bool g_noRoadSnap = false;     // road end not snapped (set per end below)
+static bool g_noSnapA = false, g_noSnapB = false, g_noHalves = false;   // the current road job: its start / end not snapped
 static void SnapAt(BYTE* G, void* m, int mgrOffset, int type, int sub) {
+    if (mgrOffset == 0xf7a0 && g_noRoadSnap) return;
     if (mgrOffset == 0xf968 && g_pathSnapMode == 1) ((PathSnap_t)(Base() + R(0x3d4a80)))(G, 0, 1, 0, 0, 0);
     else if (mgrOffset == 0xf7a0 && g_pathSnapMode == 1) ((RoadSnap_t)(Base() + R(0x3c4790)))(G, 0, 1, 0, 0, 0, 0, 1.0f, 0, 0);
     else ((Snap_t)(Base() + R(0x21ba40)))(G, m, type, sub);
@@ -929,6 +932,28 @@ static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub) {
         *(V3*)(G + F(0xf6c)) = want;
         *(void**)(G + F(0xf648)) = nullptr; *(void**)(G + F(0xf650)) = nullptr; *(void**)(G + F(0xf680)) = nullptr;
         *(void**)(G + F(0xf690)) = nullptr; *(void**)(G + F(0xf6a0)) = nullptr;
+        return;
+    }
+    // the snap also marks a road lying up to ~35 m away as what the end attaches to, without moving the end: the piece
+    // then "joins" that road 10-35 m off it and the game refuses it - every parallel line piece beside the route went
+    // (probes of a grid 2026-12-01: no 25 m piece accepted within 35 m of a long road). An attachment the end does not
+    // lie on (more than 2 m off the piece / node) is dropped.
+    if (mgrOffset == 0xf7a0) {
+        for (int off : { 0xf648, 0xf650 }) {
+            BYTE* o = *(BYTE**)(G + F(off)); if (!o) continue;
+            float best = 1e9f; std::vector<V3> pts;
+            if (ReadPiece(o, pts) && pts.size() >= 2) {
+                for (size_t k = 0; k + 1 < pts.size(); ++k) { float dx = pts[k + 1].x - pts[k].x, dz = pts[k + 1].z - pts[k].z, l2 = dx * dx + dz * dz;
+                    float t = l2 > 0 ? std::clamp(((got.x - pts[k].x) * dx + (got.z - pts[k].z) * dz) / l2, 0.0f, 1.0f) : 0;
+                    best = std::min(best, hypotf(pts[k].x + dx * t - got.x, pts[k].z + dz * t - got.z)); }
+                BYTE* nd[2] = {}; ReadMem(o + 0x20, nd, 16);       // and its nodes (the curve starts 4 m from them)
+                for (BYTE* q : nd) { V3 np; if (q && ReadMem(q + 4, &np, 12)) best = std::min(best, hypotf(np.x - got.x, np.z - got.z)); }
+            } else { V3 np; if (ReadMem(o + 4, &np, 12) && fabsf(np.x) < 50000) best = hypotf(np.x - got.x, np.z - got.z); }
+            if (best > 2.0f && best < 1e8f) {
+                static int nl = 0; if (nl++ < 40) Log("snap: attachment %.1f m away dropped at %.0f %.0f", best, got.x, got.z);
+                *(void**)(G + F(off)) = nullptr;
+            }
+        }
     }
 }
 static void SnapNearRaw(BYTE* G, void* m, int mgrOffset, int type, int sub) {
@@ -976,7 +1001,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
     int r = -200; volatile int stage = 0; V3 a0{}, b0{};
     __try {
         a0 = a; b0 = b;
-        *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mgrOffset, type, sub); a = *(V3*)(G + F(0xf6c));
+        g_noRoadSnap = g_noSnapA; *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mgrOffset, type, sub); a = *(V3*)(G + F(0xf6c));
         // connections taken by this attempt (+0x28 of a building's connection record, 0x30 bytes each from +0xa10):
         // a cancelled or refused attempt left them marked as used, and later wires to that port were all refused
         BYTE* snapB[2] = { *(BYTE**)(G + F(0xf6a0)), nullptr }; void* save28[2][16] = {}; int nsave[2] = { 0, 0 };
@@ -992,8 +1017,8 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         // start tangent: start (0x4fbfd0, 0x4fc350) copies the direction of the existing piece it attaches to into
         // mgr+0x328, and the update bends the new piece to continue it - that is what made arcs and loops. A zero
         // vector there (what start writes when nothing is attached) gives a straight piece.
-        if (g_straightLines && !g_curveNow) *(V3*)((BYTE*)m + 0x328) = V3{ 0, 0, 0 };
-        stage = 2; *(V3*)(G + F(0xf6c)) = b; SnapNear(G, m, mgrOffset, type, sub); b = *(V3*)(G + F(0xf6c));
+        if ((g_straightLines || g_noSnapA) && !g_curveNow) *(V3*)((BYTE*)m + 0x328) = V3{ 0, 0, 0 };   // (an unsnapped start: a stale direction drew a ring)
+        g_noRoadSnap = g_noSnapB; stage = 2; *(V3*)(G + F(0xf6c)) = b; SnapNear(G, m, mgrOffset, type, sub); b = *(V3*)(G + F(0xf6c)); g_noRoadSnap = false;
         snapB[1] = *(BYTE**)(G + F(0xf6a0)); if (snapB[1] == snapB[0]) snapB[1] = nullptr; keep(1);
         // a short piece out of an entrance: the end snaps back onto the same connection and the piece has no length
         // (the game refuses it). Then the end stays where the plan put it, on the footpath / street.
@@ -1162,6 +1187,7 @@ static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolNa
         }
     }
     V3 m{ (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2 };
+    if (g_noHalves) return 0;     // route pieces: a lone half was left bent (a hump) with the other half refused (replay 2026-12-01)
     int r1 = LineRaw1(mgrOffset, type, sub, arg, toolName, a, m);
     int r2 = LineRaw1(mgrOffset, type, sub, arg, toolName, m, b);
     Log("retry in halves: %d %d", r1, r2);
@@ -1752,6 +1778,15 @@ static void GameThreadTick() {
         InstantJob j; size_t at;
         { std::lock_guard<std::mutex> l(g_instMx); if (g_instAt >= g_inst.size() && !g_instRetried) {
                 g_instRetried = true; g_inst.resize(g_instN);
+                // route pieces refused while their neighbours were not standing yet are tried once more, in order
+                // (probes after the build took 2 of 4 refused parallel pieces, replay 2026-12-01)
+                for (size_t i = 0; i < g_instN; ++i) {
+                    const InstantJob& o = g_inst[i];
+                    if (!o.retry || g_instRes[i] == 1) continue;
+                    g_inst.push_back(o); g_instOrig.push_back(i);
+                    InstantJob o2 = o; o2.noSnap = 3; o2.curve = false;   // and without the snap (probes: some pass only so)
+                    g_inst.push_back(o2); g_instOrig.push_back(i);
+                }
                 for (size_t i = g_instN; i-- > 0;) {
                     const InstantJob& o = g_inst[i];
                     if (true) continue;   // retry from the far end switched off: roads / wires became rings, footpaths ran into junctions (user screenshots v0.54)   // footpaths only: a road / wire drawn from a loose end came out as a ring (user screenshot v0.54)
@@ -1768,6 +1803,21 @@ static void GameThreadTick() {
             Log("instant build: job %zu of %zu (kind %d), game %.2f GB, free RAM %.2f GB", at, g_inst.size(), j.kind, pm.PrivateUsage / 1073741824.0, ms.ullAvailPhys / 1073741824.0);
         }
         int code;
+        if (j.kind == 17) {     // RE: which variants of the asphalt road piece j.a -> j.b would the game take (probes only)
+            auto pr = [&](V3 p, V3 q) { p.y = TerrainHeight(p.x, p.z); q.y = TerrainHeight(q.x, q.z);
+                return (j.mgr == 0xf968 ? gx::LineProbe(0xf968, 0, 0, -20, "pedestrianway", p, q) : gx::LineProbe(0xf7a0, 1, 0, -20, "road_asphalt", p, q)) ? '1' : '0'; };
+            gx::g_noSnapA = j.sub == 1 || j.sub == 3; gx::g_noSnapB = j.sub == 1 || j.sub == 2;   // sub: 0 both snapped, 1 none, 2 start only, 3 end only
+            V3 A = j.a, B = j.b; float dx = B.x - A.x, dz = B.z - A.z, L = std::max(0.01f, hypotf(dx, dz)), ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+            std::string r; r += pr(A, B); r += ' '; r += pr(B, A); r += " side";
+            for (float o : { -8.0f, -6.0f, -4.0f, -2.0f, 2.0f, 4.0f, 6.0f, 8.0f, 12.0f }) { r += ' '; r += pr({ A.x + nx * o, 0, A.z + nz * o }, { B.x + nx * o, 0, B.z + nz * o }); }
+            r += " short"; for (float c : { 5.0f, 10.0f, 15.0f }) { r += ' '; r += pr({ A.x + ux * c, 0, A.z + uz * c }, { B.x - ux * c, 0, B.z - uz * c }); }
+            r += " halves "; V3 M{ (A.x + B.x) / 2, 0, (A.z + B.z) / 2 }; r += pr(A, M); r += pr(M, B);
+            r += " endmoved"; for (float c : { -10.0f, 10.0f }) { r += ' '; r += pr(A, { B.x + nx * c, 0, B.z + nz * c }); r += pr({ A.x + nx * c, 0, A.z + nz * c }, B); }
+            gx::g_noSnapA = gx::g_noSnapB = gx::g_noHalves = false;
+            Log("rprobe%s %.0f %.0f -> %.0f %.0f: as is / reversed %s (side -8..12 left of a->b; shortened 5/10/15 at both ends; halves; end b / a moved -10, +10 sideways)", j.mgr == 0xf968 ? " footpath" : j.sub == 1 ? " nosnap" : j.sub == 2 ? " snapA" : j.sub == 3 ? " snapB" : "", A.x, A.z, B.x, B.z, r.c_str());
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = 1; }
+            continue;
+        }
         if (j.kind == 14) {     // network report of the square j.a +- j.ha into DistrictPlanner.report.txt (and a summary in the log)
             NetReport(j.a, j.ha > 0 ? j.ha : 300);
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = 1; }
@@ -1998,6 +2048,7 @@ static void GameThreadTick() {
                 g_lastJobB = &lastB; g_lastJobCode = &lastCode; g_lastJobAt = &lastAt;
             }
             gx::g_curveNow = j.curve;
+            gx::g_noSnapA = j.noSnap & 1; gx::g_noSnapB = (j.noSnap & 2) != 0; gx::g_noHalves = j.retry;
             if (j.kind == 3 && j.chain >= 0 && (j.mgr == 0xfa20 || j.mgr == 0xfa18) && j.lineType == 10) {
                 // Overhead wire: built like a player does it (user, 2026-11-18). The whole chain from the plan is one
                 // line port A -> port B; from the current pole the mod asks the game (preview validity mgr+0x315, no
@@ -2290,6 +2341,7 @@ static void GameThreadTick() {
             }
             if (j.curve) Log("arc piece %.0f %.0f -> %.0f %.0f: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
             if (g_lastJobB && j.kind == 1) { *g_lastJobB = b; *g_lastJobCode = code; *g_lastJobAt = at; }
+            gx::g_noSnapA = gx::g_noSnapB = gx::g_noHalves = false;
             gx::g_curveNow = false;
             if (code != 1 && j.chain >= 0) deadChain = j.chain;
             if (j.kind == 1 && (!j.type.empty() || j.ha > 1 || j.hb > 1))
