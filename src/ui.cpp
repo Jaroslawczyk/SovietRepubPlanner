@@ -820,6 +820,11 @@ void DrawPolyline(ImDrawList* dl, const std::vector<V3>& pts, ImU32 col, float t
 // square. Roads are drawn with their kerbs and pavements (g_drawRoadW, default 12 m - the game keeps no road kind in
 // a piece, see docs/internals.md).
 float g_drawRoadW = 12.0f;
+// drawn width of a road by its kind (piece+0x120 / the line type of a road tool): g_drawRoadW is an asphalt road with
+// kerbs; gravel / mud narrower, with pavements or tram wider, one lane narrow (user, 2026-11-30: "as wide as the road")
+float RoadDrawW(int type) {
+    switch (type) { case -1: case 0: return g_drawRoadW * 0.75f; case 2: case 4: return g_drawRoadW * 1.33f; case 8: return g_drawRoadW * 0.6f; default: return g_drawRoadW; }
+}
 void DrawBand(ImDrawList* dl, const std::vector<V3>& l, float w, ImU32 col, int* budget = nullptr) {
     const size_t n = l.size(); if (n < 2 || w <= 0) return;
     ImVec2 ds = ImGui::GetIO().DisplaySize;

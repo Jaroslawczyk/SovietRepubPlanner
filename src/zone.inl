@@ -23,6 +23,8 @@ static const ZoneNet kZoneNets[] = {      // network managers in G (docs/interna
     { 0xf858, ZL_OTHER, IM_COL32(160, 160, 160, 160), 1.0f }, { 0xf9c0, ZL_OTHER, IM_COL32(160, 160, 160, 160), 1.0f } };
 static const int kZoneNetN = sizeof(kZoneNets) / sizeof(kZoneNets[0]);
 static std::vector<std::vector<V3>> g_zoneNet[kZoneNetN];   // pieces with a point in the zone (ends at their nodes)
+static std::vector<float> g_zoneNetW[kZoneNetN];              // drawn width of each (roads by their kind)
+float RoadDrawW(int type);
 static std::vector<eng::NetNode> g_zoneNode[kZoneNetN];     // nodes in the zone: junctions (3+), dead ends (1)
 struct ZoneFoot { V3 c[4]; V3 mid; ImU32 fill; bool site; const char* name; };
 static std::vector<ZoneFoot> g_zoneFoot;      // footprints of the buildings in the zone, corners on the ground
@@ -93,7 +95,7 @@ static const char* ResName(const std::string& id) {
 // compared with them. What residents eat and throw away is not found in the game's files or code yet: per-resident
 // norms are estimates the player can change (saved with the other settings).
 float g_zoneNorm[6] = { 0.65f, 0.25f, 0.10f, 0.20f, 0.03f, 0.50f };   // kg per resident a day: food meat clothes alcohol electronics trash
-struct ZoneTotals { int sites = 0, capAll = 0, capReady = 0, jobsReady = 0, jobsAll = 0, wNow = 0, unknown = 0; };
+struct ZoneTotals { int sites = 0, capAll = 0, capReady = 0, jobsReady = 0, jobsAll = 0, wNow = 0, unknown = 0, live = 0, liveAll = 0; };
 static ZoneTotals g_zoneTot;
 static void ZoneSupply(const ZoneTotals& Z) {
     const auto& cat = catalog::All();
@@ -219,8 +221,11 @@ void ZonePanel() {
             std::vector<std::vector<V3>> L; std::string netLog;
             for (int k = 0; k < kZoneNetN; ++k) {
                 std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N;
-                eng::ListNetPieces(kZoneNets[k].mgr, P, N); g_zoneNet[k].clear(); g_zoneNode[k].clear();
-                for (auto& pc : P) for (auto& p : pc.pts) if (ZoneInside(p)) { g_zoneNet[k].push_back(pc.pts); break; }
+                eng::ListNetPieces(kZoneNets[k].mgr, P, N); g_zoneNet[k].clear(); g_zoneNode[k].clear(); g_zoneNetW[k].clear();
+                for (auto& pc : P) for (auto& p : pc.pts) if (ZoneInside(p)) {
+                    g_zoneNet[k].push_back(pc.pts); g_zoneNetW[k].push_back(kZoneNets[k].mgr == 0xf7a0 ? RoadDrawW(pc.type) : kZoneNets[k].th); break; }
+                if (kZoneNets[k].mgr == 0xf7a0) { std::map<int, int> byT; for (auto& pc : P) for (auto& p : pc.pts) if (ZoneInside(p)) { ++byT[pc.type]; break; }
+                    std::string t; for (auto& [ty, c] : byT) { char q[48]; snprintf(q, sizeof(q), " kind %d: %d (%.1f m)", ty, c, RoadDrawW(ty)); t += q; } static std::string lastT; if (t != lastT) { lastT = t; Log("zone roads by kind:%s", t.c_str()); } }
                 for (auto& n : N) if (ZoneInside(n.p)) { n.p.y = eng::TerrainHeight(n.p.x, n.p.z) + 0.3f; g_zoneNode[k].push_back(n); }
                 for (auto& l : g_zoneNet[k]) for (auto& p : l) p.y = eng::TerrainHeight(p.x, p.z) + 0.3f;
                 char b[40]; snprintf(b, sizeof(b), " %x:%d", kZoneNets[k].mgr, (int)g_zoneNet[k].size()); netLog += b;
@@ -331,7 +336,7 @@ void ZonePanel() {
                 for (auto& p : t->cons) flow[p.first][0] += p.second * atLoad; }
             continue;
         }
-        Z.capReady += cap;
+        Z.capReady += cap; if (cap > 0) { Z.live += b.live; Z.liveAll += b.liveAll; }
         Z.wNow += b.wNow; Z.jobsReady += b.wNeed; Z.jobsAll += b.wNeed;
         if (!t) continue;
         float atLoad = b.wNeed * g_zoneLoad / 100.0f;
@@ -342,6 +347,7 @@ void ZonePanel() {
     ImGui::Separator();
     ImGui::Text(T("Зданий в зоне: %d, из них стройплощадок: %d"), (int)g_zoneB.size(), sites);
     ImGui::TextColored(ImVec4(0.1f, 0.35f, 0.6f, 1), T("Жильё: %d мест, из них в готовых домах %d, на стройках %d"), Z.capAll, Z.capReady, Z.capAll - Z.capReady);
+    ImGui::TextColored(ImVec4(0.1f, 0.35f, 0.6f, 1), T("Живёт сейчас: %d взрослых (с детьми %d), свободно мест в готовых домах %d"), Z.live, Z.liveAll, std::max(0, Z.capReady - Z.live));
     ImGui::TextColored(ImVec4(0.1f, 0.35f, 0.6f, 1), T("Рабочих мест: сейчас %d (занято %d)  ·  когда всё достроено %d"), Z.jobsReady, wNow, Z.jobsAll);
     // ---- to finish
     ImGui::SeparatorText(T("Чтобы достроить"));
@@ -373,8 +379,8 @@ void ZonePanel() {
         g_zoneLogDue = false; std::string l;
         for (auto& x : left) { char b[64]; snprintf(b, sizeof(b), " %s %.1f/%.1f", x.first.c_str(), x.second.first, x.second.second); l += b; }
         std::string fl; for (auto& x : flow) { char b[80]; snprintf(b, sizeof(b), " %s -%.1f +%.1f", x.first.c_str(), x.second[0], x.second[1]); fl += b; }
-        Log("zone: %d buildings, %d sites, housing %d (ready %d), jobs now %d taken %d, when finished %d, prices %d; left:%s; flow:%s", (int)g_zoneB.size(), sites,
-            Z.capAll, Z.capReady, Z.jobsReady, wNow, Z.jobsAll, (int)g_zonePrices.size(), l.c_str(), fl.c_str());
+        Log("zone: %d buildings, %d sites, housing %d (ready %d, living now %d), jobs now %d taken %d, when finished %d, prices %d; left:%s; flow:%s", (int)g_zoneB.size(), sites,
+            Z.capAll, Z.capReady, Z.live, Z.jobsReady, wNow, Z.jobsAll, (int)g_zonePrices.size(), l.c_str(), fl.c_str());
     }
     // ---- workers
     ImGui::SeparatorText(T("Работники"));
@@ -435,7 +441,8 @@ void DrawZone() {
     for (int k = 0; k < kZoneNetN; ++k) if (g_zoneLayers >> kZoneNets[k].layer & 1) {
         if (kZoneNets[k].mgr == 0xfaf0 && g_zonePipeCol.size() == g_zoneNet[k].size()) {
             for (size_t i = 0; i < g_zoneNet[k].size(); ++i) line1(g_zoneNet[k][i], g_zonePipeCol[i], kZoneNets[k].th);
-        } else lines(g_zoneNet[k], kZoneNets[k].col, kZoneNets[k].mgr == 0xf7a0 ? g_drawRoadW : kZoneNets[k].th);
+        } else for (size_t i = 0; i < g_zoneNet[k].size() && budget > 0; ++i)
+            line1(g_zoneNet[k][i], kZoneNets[k].col, i < g_zoneNetW[k].size() ? g_zoneNetW[k][i] : kZoneNets[k].th);
         // roads and footpaths: junctions (3 pieces or more) ringed white, dead ends (1 piece, nothing attached) red
         if (k <= 1) for (auto& n : g_zoneNode[k]) {
             if (n.deg == 2) continue;

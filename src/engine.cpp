@@ -1541,6 +1541,16 @@ static void PieceDumpTick() {
     BYTE* m = *(BYTE**)(gx::Game() + gx::F(mo)); BYTE* v[2] = {};
     if (!m || !ReadMem(m + 0x2b0, v, 16) || !v[0] || v[1] <= v[0]) { Log("piecedump 0x%x: no pieces", mo); return; }
     int total = (int)((v[1] - v[0]) / 8); Log("piecedump 0x%x: %d pieces", mo, total);
+    if (n < 0) {   // the last -n pieces (the newest), 0x400 bytes each as hex lines (road type search, 2026-12-01)
+        for (int i = std::max(0, total + n); i < total; ++i) {
+            BYTE* e = nullptr; static BYTE big[0x400]; if (!ReadMem(v[0] + i * 8, &e, 8) || !e) continue;
+            memset(big, 0, sizeof(big)); ReadMem(e, big, sizeof(big));
+            std::vector<V3> pts; ReadPiece(e, pts);
+            Log("PX %d at %.0f %.0f", i, pts.empty() ? 0.f : pts[0].x, pts.empty() ? 0.f : pts[0].z);
+            for (int o = 0; o < 0x400; o += 64) { char ln[200]; int w = 0; for (int q = 0; q < 64; ++q) w += snprintf(ln + w, sizeof(ln) - w, "%02x", big[o + q]); Log("PX %d +%03x %s", i, o, ln); }
+        }
+        return;
+    }
     for (int i = 0; i < total && i < n; ++i) {
         BYTE* e = nullptr; BYTE buf[0x100]; if (!ReadMem(v[0] + i * 8, &e, 8) || !e || !ReadMem(e, buf, sizeof(buf))) continue;
         std::vector<V3> pts; ReadPiece(e, pts);
@@ -2364,6 +2374,9 @@ void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<Net
     for (BYTE* it = v[0]; it < v[1]; it += 8) {
         BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
         NetPiece P; if (!ReadPiece(e, P.pts) || P.pts.size() < 2) continue;
+        // the road kind: int at +0x120 (0 gravel, 1 asphalt, 2 with pavements, 3 trolleybus, 4 tram, 8 one lane - one
+        // piece of each built and compared, 2026-12-01; +0x108 is the speed limit 60 / 80 / 110)
+        if (mgrOffset == 0xf7a0) ReadMem(e + 0x120, &P.type, 4);
         BYTE* nd[2] = {}; ReadMem(e + 0x20, nd, 16);
         for (int k = 0; k < 2; ++k) {
             V3 np; if (!nd[k] || !ReadMem(nd[k] + 4, &np, 12)) continue;
@@ -2486,6 +2499,12 @@ void ZoneScan(std::vector<ZoneBld>& out) {
         ReadMem(b + 0xc40, &z.wNow, 4); ReadMem(b + 0xdec, &z.wNeed, 4);
         if (z.wNow < 0 || z.wNow > 100000) z.wNow = 0;
         if (z.wNeed < 0 || z.wNeed > 100000) z.wNeed = 0;
+        // people living there (checked against the game's house window 2026-12-01: "working-age citizens 35 / 50"):
+        // +0x140c int = adults (what the capacity counts); the vector of person pointers at +0xbc0 = everyone, children
+        // too (48). At a workplace the same vector holds its workers (+0xc40 = its size), so only where no jobs.
+        if (z.wNeed == 0) { BYTE* pv[2] = {}; ReadMem(b + 0xbc0, pv, 16);
+            if (pv[0] && pv[1] > pv[0] && (size_t)(pv[1] - pv[0]) % 8 == 0 && (size_t)(pv[1] - pv[0]) / 8 < 5000) z.liveAll = (int)((pv[1] - pv[0]) / 8);
+            ReadMem(b + 0x140c, &z.live, 4); if (z.live < 0 || z.live > 5000) z.live = 0; }
         BYTE* s0 = nullptr; BYTE* s1 = nullptr; ReadMem(b + 0x610, &s0, 8); ReadMem(b + 0x618, &s1, 8);
         size_t ns = (s0 && s1 > s0 && (size_t)(s1 - s0) % 0x21b8 == 0) ? (size_t)(s1 - s0) / 0x21b8 : 0;
         for (size_t k = 0; k < ns && k < 32; ++k) {
