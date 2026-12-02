@@ -1161,6 +1161,7 @@ static void InfMakeRoute() {
 }
 static bool g_infAutoIc = false;     // interchanges at the crossings with built roads (interchange.inl)
 static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* route2, std::vector<eng::InstantJob>& extra);
+static void IcAutoSelf(std::vector<InfPiece>& route, std::vector<InfPiece>* route2, std::vector<eng::InstantJob>& extra);
 // Crossings (user, 2026-12-01: "in places no road at all"): a piece crossing another road in its middle is refused by
 // the game - the route crossing itself, the parallel line crossing the route, the route crossing a road of the game
 // lost all those pieces. Every crossing becomes a junction: both pieces are cut at the crossing point. A piece is a
@@ -1220,7 +1221,6 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
     std::vector<std::vector<InfPiece>*> lists{ &r1, &r2 };
     int splits = 0, game = 0;
     std::vector<V3> done;                                  // crossings handled (a joint moved onto one met it again)
-    g_infJoints.clear();
     // 1) the route's own crossings (itself, the parallel line, each other)
     for (int pass = 0; pass < 200; ++pass) {
         bool found = false;
@@ -1356,6 +1356,8 @@ static void EmbankmentTick() {
 static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
     std::vector<eng::InstantJob> icJobs;
+    g_infJoints.clear();
+    if (g_infAutoIc && g_infNet == 0) IcAutoSelf(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, icJobs);
     if (g_infAutoIc && g_infNet == 0) IcAutoForRoute(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, icJobs);
     if (g_infNet == 0) InfSplitCrossings(g_infRoute, g_infRoute2);
     for (auto& st : g_infStationList) {                  // stations first: the track pieces then join their track ends
@@ -1519,9 +1521,9 @@ void InfPanel() {
     if (ImGui::Checkbox(T("примыкать к своей сети у концов"), &g_infJoin)) g_infRoute.clear();
     if (g_infNet == 0 && ImGui::Checkbox(T("сглаживать углы пути"), &g_infSmooth)) { g_infRoute.clear(); SettingsSave(); }
     if (ImGui::Button(T("Развязки…"))) g_icOpenReq = true;   // interchange.inl: its own window
-    FlowSameLine(CheckW(T("развязки на пересечениях с дорогами")));
-    ImGui::Checkbox(T("развязки на пересечениях с дорогами"), &g_infAutoIc);
-    ImGui::SetItemTooltip("%s", T("Где прямой участок трассы пересекает построенную дорогу, трасса уходит над ней по мосту, к дороге - четыре съезда (ромб). С параллельным путём — двойной ромб: у каждой линии свой мост и свои съезды."));
+    FlowSameLine(CheckW(T("развязки на пересечениях")));
+    ImGui::Checkbox(T("развязки на пересечениях"), &g_infAutoIc);
+    ImGui::SetItemTooltip("%s", T("Где трасса пересекает сама себя — клеверный лист (средний, если не помещается — малый или ромб): более поздний участок идёт по мосту. С параллельным путём обе дороги двойные. Где прямой участок трассы пересекает построенную дорогу — ромб, трасса над дорогой по мосту."));
     if (ImGui::Checkbox(T("параллельный путь"), &g_infParallel)) { g_infRoute.clear(); SettingsSave(); }
     if (g_infParallel) { FlowSameLine(CheckW(T("встречное направление"))); if (ImGui::Checkbox(T("встречное направление"), &g_infOpposite)) SettingsSave(); }
     if (g_infParallel) ImGui::SetItemTooltip("%s", T("Параллельная линия строится от дальнего конца: для односторонних дорог и путей движение по ней идёт навстречу основной."));
@@ -1638,6 +1640,7 @@ static void UiTestTick() {
         if (FILE* f = _wfopen(fi.c_str(), L"r")) {
             int mode = 0, build = 0; unsigned seed = 1; std::vector<float> v; float x;
             if (fscanf(f, "%d %d %u", &mode, &build, &seed) == 3) while (fscanf(f, "%f", &x) == 1) v.push_back(x);
+            if (mode >= 1000) { mode -= 1000; g_infAutoIc = true; }   // mode + 1000: interchanges at crossings
             fclose(f);
             V3 c;
             if (!eng::InstantBusy() && ViewCentre(c) && DeleteFileW(fi.c_str())) {
