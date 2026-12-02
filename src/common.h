@@ -55,7 +55,7 @@ namespace eng {
     bool InstantSupported();                        // direct build calls exist for this game build
     // one direct call into the game: kind 0 = building "type" at a turned by rot, 1 = road a->b, 2 = footpath a->b
     // kind 3 = a utility line a->b: mgr = offset of the network manager in the game state, lineType / sub / arg as the game's own tool passes them
-    struct InstantJob { int kind = 0; std::string type; V3 a{}, b{}; float rot = 0; int lineType = 0; int mgr = 0, sub = 0, arg = -20; float ha = 0, hb = 0; bool curve = false; int chain = -1; bool mirror = false; bool shift = false; int noSnap = 0; bool retry = false; bool absH = false; };   // absH: ha / hb are absolute heights (the ground was raised to them first)   // retry: a refused piece is tried once more after the whole queue (route pieces)   // noSnap: 1 start, 2 end of a road piece not snapped (route pieces: the snap made every free end within ~35 m of another road refused)   // shift: a building refused for a road (code 1) is moved 2 / 4 / 6 m away from the nearest built road   // chain: pieces of one utility line, built in order, the rest skipped after a refusal
+    struct InstantJob { int kind = 0; std::string type; V3 a{}, b{}; float rot = 0; int lineType = 0; int mgr = 0, sub = 0, arg = -20; float ha = 0, hb = 0; bool curve = false; int chain = -1; bool mirror = false; bool shift = false; int noSnap = 0; bool retry = false; bool absH = false; int oneWay = 0; };   // oneWay: 1 traffic a -> b, 2 b -> a (road int +0x1bc, set after the build)   // absH: ha / hb are absolute heights (the ground was raised to them first)   // retry: a refused piece is tried once more after the whole queue (route pieces)   // noSnap: 1 start, 2 end of a road piece not snapped (route pieces: the snap made every free end within ~35 m of another road refused)   // shift: a building refused for a road (code 1) is moved 2 / 4 / 6 m away from the nearest built road   // chain: pieces of one utility line, built in order, the rest skipped after a refusal
     void QueueInstant(const std::vector<InstantJob>& jobs);
     bool InstantBusy();
     std::vector<std::string> TreeTypes();           // forest type names (InstantJob kind 6 plants j.type at j.a)
@@ -97,6 +97,8 @@ namespace eng {
     struct NetPiece { std::vector<V3> pts; UINT64 n1 = 0, n2 = 0; int type = -99; };   // type: road kind at piece+0x120 (roads only)
     struct NetNode { V3 p; int deg = 0; };
     void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<NetNode>& nodes);
+    // test: road pieces with a point within r of c - their ints +0xf0..+0x1ef logged; setOff >= 0 writes setVal there
+    void RoadFields(V3 c, float r, int setOff, int setVal);
     // trees in a box (3 m cells with at least one tree), counted by the forest's editor selection on the render thread:
     // request, then take the result a frame or more later
     void RequestTreeScan(V3 mn, V3 mx);

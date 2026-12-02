@@ -282,6 +282,8 @@ void TrPanel() {
 // The cell path is then straightened into pieces of 10..60 m that stay on the found corridor, and given a height
 // profile: where the ground is steeper than the mode allows, the low points are raised (embankment, a bridge when
 // high - the game decides from the road's height over the ground). Cuts and tunnels are not done.
+static bool g_icOpen = false, g_icEmbedded = false, g_icTabReq = false;   // the interchanges shown as a tab of the infrastructure window
+void IcBody();
 static bool g_icOpenReq = false, g_icCloseReq = false;   // the interchanges window asked for (opened in interchange.inl)
 static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static std::string g_infNote;
 static int g_infMode = 0; static unsigned g_infSeed = 1;
@@ -1160,6 +1162,39 @@ static void InfMakeRoute() {
     Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, stations %d, joins %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined, g_infNet, lo, hi);
 }
 static bool g_infAutoIc = false;     // interchanges at the crossings with built roads (interchange.inl)
+// one-way roads (user 2026-12-02: "ask whether to build one-way roads where needed - a thin one-lane road, or the usual
+// two-lane asphalt with arrows"): the route and its parallel line each one way (right-hand traffic), interchange ramps
+// along the traffic; kind 0 one-lane road, 1 the road kind itself with the one-way flag (asphalt only: gravel shows no
+// direction, in game 2026-12-02)
+static bool g_infOneWay = false; static int g_infOneWayKind = 0;
+static bool InfAsphalt(const InfKind& k) { return strstr(k.tool, "asphalt") != nullptr; }
+static void OneWayUi(bool& on, int& kind, const InfKind& surface, const char* tip) {
+    ImGui::Checkbox(T("односторонние дороги, где нужно"), &on);
+    ImGui::SetItemTooltip("%s", T(tip));
+    if (!on) return;
+    ImGui::Indent();
+    if (ImGui::RadioButton(T("однополосная дорога (узкая)"), kind == 0)) kind = 0;
+    const bool asp = InfAsphalt(surface);
+    ImGui::BeginDisabled(!asp);
+    if (ImGui::RadioButton(T("двухполосная со стрелками"), kind == 1)) kind = 1;
+    ImGui::EndDisabled();
+    if (!asp) { if (kind == 1) kind = 0; ImGui::TextDisabled("%s", T("Двухполосная односторонняя — только асфальт: на гравии игра направление не показывает (проверено).")); }
+    ImGui::Unindent();
+}
+// +1: the parallel line lies left of the route (right-hand traffic: the route runs forward, the parallel line back)
+static float InfOwSign() {
+    if (g_infRoute.empty() || g_infRoute2.empty()) return 1;
+    const InfPiece& r0 = g_infRoute[g_infRoute.size() / 2]; float tx = r0.b.x - r0.a.x, tz = r0.b.z - r0.a.z, bd = 1e9f, sg = 1;
+    for (auto& q : g_infRoute2) { float d = hypotf(q.a.x - r0.a.x, q.a.z - r0.a.z); if (d < bd) { bd = d; sg = (-(q.a.x - r0.a.x) * tz + (q.a.z - r0.a.z) * tx) >= 0 ? 1.0f : -1.0f; } }
+    return sg;
+}
+static void InfOneWayJob(eng::InstantJob& j, const InfPiece& p, float sg) {
+    if (!g_infOneWay || !g_infParallel || g_infNet != 0 || p.tunnel) return;
+    if (!p.bridge && g_infOneWayKind == 0) { const InfKind& k = kInfRoads[7]; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; }
+    else if (!p.bridge && !InfAsphalt(kInfRoads[g_infKind])) return;
+    const float fx = (p.b.x - p.a.x) * sg, fz = (p.b.z - p.a.z) * sg;
+    j.oneWay = (j.b.x - j.a.x) * fx + (j.b.z - j.a.z) * fz > 0 ? 1 : 2;
+}
 static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* route2, std::vector<eng::InstantJob>& extra);
 static void IcAutoSelf(std::vector<InfPiece>& route, std::vector<InfPiece>* route2, std::vector<eng::InstantJob>& extra);
 // Crossings (user, 2026-12-01: "in places no road at all"): a piece crossing another road in its middle is refused by
@@ -1375,6 +1410,7 @@ static void InfBuild() {
         jobs.push_back(j);
     }
     V3 prevEnd{ 1e9f, 0, 1e9f };
+    float owSign = InfOwSign();
     for (auto& p : g_infRoute) {
         if (p.join) continue;
         const bool rail = g_infNet == 1;
@@ -1386,13 +1422,14 @@ static void InfBuild() {
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
         if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
+        InfOneWayJob(j, p, owSign);
         jobs.push_back(j);
     }
     // "opposite direction": the line is drawn from its far end - only where direction matters (one-lane one-way road,
     // rail); the game refused every arc piece drawn backwards (in-game 2026-11-29: 5 of 5), so those arcs become
     // three straight chords
     const bool oneWay = g_infNet == 1 || kInfRoads[g_infKind].type == 8;
-    const bool rev = g_infOpposite && oneWay;
+    const bool rev = g_infOpposite && oneWay && !(g_infOneWay && g_infParallel && g_infNet == 0);   // (one-way flag set instead)
     std::vector<InfPiece> par;
     for (size_t q = 0; q < g_infRoute2.size(); ++q) {
         InfPiece p = g_infRoute2[rev ? g_infRoute2.size() - 1 - q : q];
@@ -1419,7 +1456,7 @@ static void InfBuild() {
         }
         par.push_back(p);
     }
-    prevEnd = { 1e9f, 0, 1e9f };
+    prevEnd = { 1e9f, 0, 1e9f }; owSign = -owSign;
     for (size_t q = 0; q < par.size(); ++q) {               // the parallel line, after the main one
         InfPiece p = par[q]; const bool rail = g_infNet == 1;
         const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
@@ -1430,6 +1467,7 @@ static void InfBuild() {
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
         if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
+        InfOneWayJob(j, p, owSign);
         jobs.push_back(j);
     }
     jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
@@ -1472,7 +1510,16 @@ void InfPanel() {
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("##dp_infra", &g_infOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
     ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Инфраструктура: дорога между точками"));
-    ImGui::Separator();
+    // tabs (user 2026-12-02: "split the highway card at the top into the route and the interchanges")
+    bool icTab = false;
+    if (ImGui::BeginTabBar("##inftabs")) {
+        if (ImGui::BeginTabItem(T("Трасса"), nullptr, 0)) ImGui::EndTabItem();
+        if (ImGui::BeginTabItem(T("Развязки"), nullptr, g_icTabReq ? ImGuiTabItemFlags_SetSelected : 0)) { icTab = true; ImGui::EndTabItem(); }
+        ImGui::EndTabBar();
+    }
+    g_icTabReq = false;
+    if (icTab) { g_icOpen = true; g_icEmbedded = true; IcBody(); ImGui::End(); return; }
+    if (g_icEmbedded) { g_icOpen = false; g_icEmbedded = false; }
     if (ImGui::Button(g_infPick ? T("Готово (ПКМ)") : T("Точки на карте"))) g_infPick = !g_infPick;
     FlowSameLine(BtnW(T("Очистить"), false)); if (ImGui::Button(T("Очистить"))) { g_infPts.clear(); g_infRoute.clear(); }
     FlowSameLine(BtnW(T("Убрать последнюю"), false)); if (!g_infPts.empty() && ImGui::Button(T("Убрать последнюю"))) { g_infPts.pop_back(); g_infRoute.clear(); }
@@ -1520,8 +1567,6 @@ void InfPanel() {
     }
     if (ImGui::Checkbox(T("примыкать к своей сети у концов"), &g_infJoin)) g_infRoute.clear();
     if (g_infNet == 0 && ImGui::Checkbox(T("сглаживать углы пути"), &g_infSmooth)) { g_infRoute.clear(); SettingsSave(); }
-    if (ImGui::Button(T("Развязки…"))) g_icOpenReq = true;   // interchange.inl: its own window
-    FlowSameLine(CheckW(T("развязки на пересечениях")));
     ImGui::Checkbox(T("развязки на пересечениях"), &g_infAutoIc);
     ImGui::SetItemTooltip("%s", T("Где трасса пересекает сама себя — клеверный лист (средний, если не помещается — малый или ромб): более поздний участок идёт по мосту. С параллельным путём обе дороги двойные. Где прямой участок трассы пересекает построенную дорогу — ромб, трасса над дорогой по мосту."));
     if (ImGui::Checkbox(T("параллельный путь"), &g_infParallel)) { g_infRoute.clear(); SettingsSave(); }
@@ -1533,6 +1578,7 @@ void InfPanel() {
         ImGui::SetItemTooltip("%s", T("Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков."));
         ImGui::Unindent();
     }
+    if (g_infParallel && g_infNet == 0) OneWayUi(g_infOneWay, g_infOneWayKind, kInfRoads[g_infKind], "Основная линия и параллельная — каждая в свою сторону (правостороннее движение), съезды развязок на пересечениях — по ходу движения.");
     ImGui::SetItemTooltip("%s", T("Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка)."));
     ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::BeginCombo(NL(T("режим")), T(kInfModes[g_infMode].name))) {
@@ -1553,7 +1599,6 @@ void InfPanel() {
     if (!g_infNote.empty()) ImGui::TextWrapped("%s", g_infNote.c_str());
     ImGui::Separator();
     ImGui::TextWrapped("%s", T("Цвет: зелёный — ровно, жёлтый — до 8 %, красный — круче, оранжевый — насыпь, коричневый — выемка, синий — мост, фиолетовый — тоннель."));
-    ImGui::TextWrapped("%s", T("Пока нет: развязки и шоссе, станции ж/д."));
     ImGui::End();
 }
 
@@ -1640,6 +1685,7 @@ static void UiTestTick() {
         if (FILE* f = _wfopen(fi.c_str(), L"r")) {
             int mode = 0, build = 0; unsigned seed = 1; std::vector<float> v; float x;
             if (fscanf(f, "%d %d %u", &mode, &build, &seed) == 3) while (fscanf(f, "%f", &x) == 1) v.push_back(x);
+            if (mode >= 3000) { mode -= 3000; g_infOneWay = true; g_infOneWayKind = 1; }   // mode + 3000: one-way, two lanes with arrows
             if (mode >= 1000) { mode -= 1000; g_infAutoIc = true; }   // mode + 1000: interchanges at crossings
             fclose(f);
             V3 c;
@@ -1661,7 +1707,7 @@ static void UiTestTick() {
     if (got < 1) return;
     std::string c = w;
     if (c == "tr") { g_trOpen = true; g_trPts.clear(); if (got >= 2) g_trKm = a; if (got >= 3) g_trPerDay = b; }
-    else if (c == "inf") g_infOpen = true; else if (c == "set") g_setOpen = true; else if (c == "park") g_parkOpen = true;
+    else if (c == "inf") g_infOpen = true; else if (c == "ictab") g_icOpenReq = true; else if (c == "set") g_setOpen = true; else if (c == "park") g_parkOpen = true;
     else if (c == "off") { g_trOpen = g_infOpen = g_setOpen = false; g_icCloseReq = true; }
     Log("uitest: %s", w);
 }
