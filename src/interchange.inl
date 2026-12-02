@@ -22,6 +22,7 @@ static const char* kIcTip[IC_N] = {
     "Круговое движение в одном уровне: кольцо и четыре въезда (две дороги под заданным углом).",
     "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом." };
 static bool g_icOpen = false, g_icPick = false, g_icPlaced = false, g_icExisting = true, g_icDual = false;
+static bool g_icMainDual = false;             // the main road a pair of parallel roads too
 static float g_icDualD = 45;                   // axis distance of the two lines of a dual second road (at 30 m the side slopes of the two embankments overlapped - one refused; 45 m built all, in game 2026-11-30)
 static int g_icType = IC_CLOVER;
 static float g_icAngle = 90, g_icStretch = 1.0f, g_icRadius = 40, g_icDir = 0, g_icHeight = 10;
@@ -214,7 +215,13 @@ static void IcGenerate() {
     if (g_icRail) { IcGenerateRail(); return; }
     const float th = g_icAngle * kPi / 180, a0 = g_icDir * kPi / 180;
     IcV C{ g_icC.x, g_icC.z }, m{ cosf(a0), sinf(a0) }, s{ cosf(a0 + th), sinf(a0 + th) };
-    const float H = g_icHeight, Bh = g_icBh > 0 ? g_icBh : 45, Lr = H / kIcSizeGrade[g_icSize];            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
+    // The main road may be a pair too (user 2026-12-02: "two dual roads"): lines at -DM/2 / +DM/2 of its axis; the
+    // second road's bridges then span both (Bh grows by the half distance measured along the second road)
+    const bool mdual = g_icMainDual && g_icType != IC_ROUND && g_icType != IC_T && g_icType != IC_TRUMPET;
+    const float DM = mdual ? g_icDualD : 0;
+    IcV nM{ -m.z, m.x };                                             // left of the main road
+    const float sn = icDot(s, nM);                                   // sin of the crossing angle
+    const float H = g_icHeight, Bh = (g_icBh > 0 ? g_icBh : 45) + DM / (2 * std::max(0.3f, fabsf(sn))), Lr = H / kIcSizeGrade[g_icSize];            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
     const float r = g_icRadius, g = 16, st = g_icStretch;   // g: loop to road axis gap (road 12 m + ramp 8 m)
     auto hS = [&](float q) { float d = fabsf(q); return d <= Bh ? H : d < Bh + Lr ? H * (1 - (d - Bh) / Lr) : 0.0f; };
     auto zero = [](float) { return 0.0f; };
@@ -227,9 +234,13 @@ static void IcGenerate() {
     const float mn = icDot(m, nS);
     auto sideOf = [&](IcV e) { return dual ? (icDot(e, nS) >= 0 ? 1 : -1) : 0; };
     auto Cs = [&](int side) { return side == 0 || fabsf(mn) < 1e-3f ? C : icAdd(C, m, side * D / (2 * mn)); };
-    std::vector<float> cutM; std::map<int, std::vector<float>> cutS; std::vector<IcPiece> ramps;
+    std::map<int, std::vector<float>> cutMs, cutS; std::vector<IcPiece> ramps;
+    auto sideM = [&](IcV e) { return mdual ? (icDot(e, nM) >= 0 ? 1 : -1) : 0; };
+    // the corner of the main line on side sm and the second line on side sd
+    auto Cq2 = [&](int sm, int sd) { IcV P = Cs(sd); if (sm && fabsf(sn) > 1e-3f) P = icAdd(P, s, sm * DM / (2 * sn)); return P; };
+    auto onM = [&](IcV P, int sm) { return icAdd(P, nM, sm * DM / 2); };   // a point on the main axis moved onto line sm
     auto cutSAt = [&](int side, IcV P) { IcV c = Cs(side); cutS[side].push_back(icDot({ P.x - c.x, P.z - c.z }, s)); };
-    auto cutMAt = [&](IcV P) { cutM.push_back(icDot({ P.x - C.x, P.z - C.z }, m)); };
+    auto cutMAt = [&](IcV P, int sm = 0) { cutMs[sm].push_back(icDot({ P.x - C.x, P.z - C.z }, m)); };
     std::vector<int> sides = dual ? std::vector<int>{ -1, 1 } : std::vector<int>{ 0 };
     g_icReach = 0;
     int nRamps = 0;
@@ -240,9 +251,9 @@ static void IcGenerate() {
             if (g_icType == IC_PARCLO && j < 0) continue;
             if (g_icType == IC_PARCLO_B && j > 0) continue;
             IcV e1{ m.x * i, m.z * i }, e2{ s.x * j, s.z * j };
-            const int sd = sideOf(e1); const IcV Cq = Cs(sd);
+            const int sd = sideOf(e1), sm = sideM(e2); const IcV Cq = Cq2(sm, sd);
             if (g_icType == IC_CLOVERDIAG && i * j < 0) {   // the other two quadrants: diamond ramps
-                IcV A = icAdd(C, m, i * DmD), B = icAdd(Cs(sd), s, j * DsD); cutMAt(A); cutSAt(sd, B);
+                IcV A = onM(icAdd(C, m, i * DmD), sm), B = icAdd(Cs(sd), s, j * DsD); cutMAt(A, sm); cutSAt(sd, B);
                 IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps); ++nRamps;
                 g_icReach = std::max(g_icReach, std::max(DmD, DsD)); continue; }          // the quadrant's corner on the near line
             float phi = acosf(std::clamp(icDot(e1, e2), -1.0f, 1.0f));     // the quadrant's angle
@@ -256,7 +267,7 @@ static void IcGenerate() {
             float sweep = ccw > 0 ? al1 - al0 : al0 - al1; while (sweep <= 0) sweep += 2 * kPi;
             std::vector<IcWay> way;
             float L1 = std::min(std::max(30.0f, 3 * g), tM - 24);   // the loop leaves the main road 24 m from the corner at least (not under the bridge)
-            IcV A = icAdd(Cq, e1, tM - L1); cutMAt(A);
+            IcV A = icAdd(Cq, e1, tM - L1); cutMAt(A, sm);
             way.push_back({ A, e1 });           // (the circle's points next to the roads are left out: after the 50 deg
                                                 // turn off the road there was no room to turn back to them - refused)
             int nSeg = std::max(2, (int)ceilf(sweep / (kPi / 3)));
@@ -278,7 +289,7 @@ static void IcGenerate() {
             D2m = std::max(D2m, icDot({ W.x - Cq.x, W.z - Cq.z }, e1) + Ro + 20);
             g_icReach = std::max(g_icReach, std::max(D2m, D2s) + D);
             IcV A2 = icAdd(Cq, e1, D2m), B2 = icAdd(Cq, e2, D2s);
-            cutMAt(A2); cutSAt(sd, B2);
+            cutMAt(A2, sm); cutSAt(sd, B2);
             IcRamp({ { A2, { -e1.x, -e1.z } }, { W, icNorm({ e2.x - e1.x, e2.z - e1.z }) }, { B2, e2 } }, 0, hS(D2s), ramps); ++nRamps;
         }
         mainExt = std::max(g_icReach + 30, Lr + 30 + D);
@@ -291,10 +302,10 @@ static void IcGenerate() {
         float DmMax = Dm;
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
             if (g_icType == IC_HALFDIAMOND && j < 0) continue;
-            IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1);
+            IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1), sm = sideM({ s.x * j, s.z * j });
             const float Dmi = g_icDmOv[i > 0] > 0 ? g_icDmOv[i > 0] : Dm; DmMax = std::max(DmMax, Dmi);
-            IcV A = icAdd(C, m, i * Dmi), B = icAdd(Cs(sd), s, j * Ds);
-            cutMAt(A); cutSAt(sd, B);
+            IcV A = onM(icAdd(C, m, i * Dmi), sm), B = icAdd(Cs(sd), s, j * Ds);
+            cutMAt(A, sm); cutSAt(sd, B);
             // directions along the roads (toward the centre on the main one, outward on the second): the 50 deg turn
             // then sets which side the ramp leaves and meets them (a chord direction crossed the second road)
             IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps); ++nRamps;
@@ -358,7 +369,8 @@ static void IcGenerate() {
         }
         nRamps = 0;
     }
-    if (g_icType != IC_ROUND && !g_icExisting) IcLine(C, m, -mainExt, mainExt, cutM, zero, 0, 0, g_icPieces);
+    if (g_icType != IC_ROUND && !g_icExisting) for (int sm : mdual ? std::vector<int>{ -1, 1 } : std::vector<int>{ 0 })
+        IcLine(onM(C, sm), m, -mainExt, mainExt, cutMs[sm], zero, 0, 0, g_icPieces);
     g_icPieces.insert(g_icPieces.end(), ramps.begin(), ramps.end());
     int nBridge = 0; for (auto& p : g_icPieces) nBridge += p.bridge;
     char b[200]; snprintf(b, sizeof(b), T("%s: %d кусков, съездов %d, мостов %d"), T(kIcName[g_icType]), (int)g_icPieces.size(), nRamps, nBridge);
@@ -613,9 +625,10 @@ void IcWindow() {
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("направление главной дороги, °")), &g_icDir, -180, 180, "%.0f");
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("высота моста, м")), &g_icHeight, 10, 14, "%.1f");
     re |= ImGui::Checkbox(T("главная дорога уже построена (не строить её)"), &g_icExisting);
+    if (!g_icRail) re |= ImGui::Checkbox(T("главная дорога двойная (две параллельные)"), &g_icMainDual);
     if (!g_icRail) re |= ImGui::Checkbox(T("вторая дорога двойная (две параллельные)"), &g_icDual);
     if (!g_icRail) ImGui::SetItemTooltip("%s", T("Шоссе из двух параллельных дорог: каждая идёт над главной по своему мосту, съезды примыкают к дороге со своей стороны."));
-    if (g_icDual && !g_icRail) { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("расстояние между осями, м")), &g_icDualD, 22, 80, "%.0f"); }
+    if ((g_icDual || g_icMainDual) && !g_icRail) { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("расстояние между осями, м")), &g_icDualD, 22, 80, "%.0f"); }
     ImGui::TextDisabled("%s", T(g_icRail ? "Вид пути и ж/д моста — как в прокладке трассы выше." : "Вид дороги и моста — как в прокладке трассы выше."));
     if (ImGui::Button(g_icPick ? T("Отмена") : T("Поставить на карту"), ImVec2(200, 0))) g_icPick = !g_icPick;
     FlowSameLine(BtnW(T("Построить"), false));
@@ -657,10 +670,11 @@ static void IcTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.ictest";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
     V3 c; if (!ViewCentre(c)) return;
-    int type = 0, existing = 0, build = 1; float ang = 90, stc = 1, rad = 40, dual = 0, bh = 0, dir = 0; int size = -1;
-    { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%d %f %f %f %d %d %f %f %d %f", &type, &ang, &stc, &rad, &existing, &build, &dual, &bh, &size, &dir); fclose(f); } }
+    int type = 0, existing = 0, build = 1; float ang = 90, stc = 1, rad = 40, dual = 0, bh = 0, dir = 0; int size = -1; float mdual = 0;
+    { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%d %f %f %f %d %d %f %f %d %f %f", &type, &ang, &stc, &rad, &existing, &build, &dual, &bh, &size, &dir, &mdual); fclose(f); } }
     g_icBh = bh; g_icRail = type >= 10;
     g_icDual = dual > 0; if (dual > 0) g_icDualD = dual;
+    g_icMainDual = mdual > 0; if (mdual > 0) g_icDualD = mdual;
     if (!DeleteFileW(fn.c_str())) return;
     g_icType = std::clamp(type, 0, IC_N - 1); g_icAngle = ang; g_icStretch = stc; g_icRadius = rad; g_icDir = dir; g_icOpen = true;
     if (g_icRail) { g_icRType = std::clamp(type - 10, 0, IR_N - 1); g_icRRadius = rad; }
