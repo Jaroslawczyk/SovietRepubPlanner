@@ -20,7 +20,10 @@ static const char* kIcTip[IC_N] = {
     "Вторая дорога по мосту над главной, четыре прямых съезда к ней ромбом; на концах съездов — перекрёстки.",
     "Вторая дорога примыкает к главной в одном уровне, два плавных съезда-уширения по сторонам.",
     "Круговое движение в одном уровне: кольцо и четыре въезда (две дороги под заданным углом).",
-    "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом." };
+    "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом.",
+    "Как полуклеверный лист, но петли и съезды с другой стороны второй дороги.",
+    "Вторая дорога по мосту над главной, два съезда только с одной стороны — как половина ромба.",
+    "Петли в двух противоположных четвертях, в двух других — прямые съезды ромбом; меньше места, чем у «бабочки»." };
 static bool g_icOpen = false, g_icPick = false, g_icPlaced = false, g_icExisting = true, g_icDual = false;
 static bool g_icMainDual = false;             // the main road a pair of parallel roads too
 static float g_icDualD = 45;                   // axis distance of the two lines of a dual second road (at 30 m the side slopes of the two embankments overlapped - one refused; 45 m built all, in game 2026-11-30)
@@ -426,7 +429,8 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
         return t > 0 && t < 1 && u >= 0 && u <= 1;
     };
     // the window's own settings are kept: the generator works on the globals
-    int sType = g_icType; float sAng = g_icAngle, sSt = g_icStretch, sDir = g_icDir; V3 sC = g_icC; bool sEx = g_icExisting, sPl = g_icPlaced, sDual = g_icDual; float sDD = g_icDualD;
+    int sType = g_icType; float sAng = g_icAngle, sSt = g_icStretch, sDir = g_icDir; V3 sC = g_icC; bool sEx = g_icExisting, sPl = g_icPlaced, sDual = g_icDual, sMD = g_icMainDual; float sDD = g_icDualD;
+    g_icMainDual = false;
     // with the parallel line the diamond has a dual second road: the route is its side -1 line, the parallel one (left
     // of the route at the axis distance) its side +1 line
     const bool par = route2 && !route2->empty();
@@ -550,9 +554,125 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
             k = (size_t)-1;                                                    // the route changed: from its start again
         }
     }
-    g_icType = sType; g_icAngle = sAng; g_icStretch = sSt; g_icDir = sDir; g_icC = sC; g_icExisting = sEx; g_icPlaced = sPl; g_icDual = sDual; g_icDualD = sDD;
+    g_icType = sType; g_icAngle = sAng; g_icStretch = sSt; g_icDir = sDir; g_icC = sC; g_icExisting = sEx; g_icPlaced = sPl; g_icDual = sDual; g_icDualD = sDD; g_icMainDual = sMD;
     if (sPl) IcGenerate(); else g_icPieces.clear();
     if (made || skipped) Log("interchange auto: %d diamonds, %d crossings skipped", made, skipped);
+}
+
+// cut a route line round the interchange line o + dir * [lo, hi]: the run of pieces next to it (the one lying along it
+// nearest o, and its neighbours while they stay within its half length + 25 m of o) is dropped; the piece leaving that
+// circle is trimmed at it and joined to the nearer line end by a straight piece. The route need not run straight there.
+static bool IcCutRouteLine(std::vector<InfPiece>& L, IcV o, IcV dir, float lo, float hi, V3& Lm, V3& Lp) {
+    const float rho = std::max(fabsf(lo), fabsf(hi)) + 25;
+    auto w = [](IcV p) { V3 v{ p.x, 0, p.z }; v.y = eng::TerrainHeight(v.x, v.z); return v; };
+    Lm = w(icAdd(o, dir, lo)); Lp = w(icAdd(o, dir, hi));
+    auto dist = [&](const V3& p) { return hypotf(p.x - o.x, p.z - o.z); };
+    int seed = -1; float bd = 1e9f;
+    for (size_t i = 0; i < L.size(); ++i) {
+        const InfPiece& r = L[i]; if (r.join) continue;
+        IcV t{ r.b.x - r.a.x, r.b.z - r.a.z }; float l = icLen(t); if (l < 1) continue;
+        if (fabsf(icDot(t, dir)) / l < 0.7f) continue;
+        // distance from o to the segment
+        float u = std::clamp(((o.x - r.a.x) * t.x + (o.z - r.a.z) * t.z) / (l * l), 0.0f, 1.0f);
+        float d = hypotf(r.a.x + t.x * u - o.x, r.a.z + t.z * u - o.z);
+        if (d < bd) { bd = d; seed = (int)i; }
+    }
+    if (seed < 0 || bd > 30) return false;
+    int i0 = seed, i1 = seed;
+    while (i0 > 0 && dist(L[i0].a) < rho && hypotf(L[i0 - 1].b.x - L[i0].a.x, L[i0 - 1].b.z - L[i0].a.z) < 0.5f) --i0;
+    while (i1 + 1 < (int)L.size() && dist(L[i1].b) < rho && hypotf(L[i1 + 1].a.x - L[i1].b.x, L[i1 + 1].a.z - L[i1].b.z) < 0.5f) ++i1;
+    if (dist(L[i0].a) < rho || dist(L[i1].b) < rho) return false;   // the route starts / ends inside the interchange
+    for (int i = i0; i <= i1; ++i) if (L[i].bridge || L[i].tunnel) return false;
+    auto cross = [&](const V3& a, const V3& b) {                       // the point of a -> b at rho from o (a outside, b inside)
+        float lo2 = 0, hi2 = 1;
+        for (int it = 0; it < 30; ++it) { float m = (lo2 + hi2) / 2; V3 q{ a.x + (b.x - a.x) * m, 0, a.z + (b.z - a.z) * m }; (dist(q) > rho ? lo2 : hi2) = m; }
+        V3 q{ a.x + (b.x - a.x) * lo2, 0, a.z + (b.z - a.z) * lo2 }; q.y = eng::TerrainHeight(q.x, q.z); return q; };
+    auto nearer = [&](const V3& p) { return hypotf(p.x - Lm.x, p.z - Lm.z) < hypotf(p.x - Lp.x, p.z - Lp.z) ? Lm : Lp; };
+    std::vector<InfPiece> mid;
+    {   InfPiece r = L[i0]; V3 P = cross(r.a, r.b);
+        InfPiece keep = r; keep.b = P; keep.hb = 0; keep.curve = false;
+        InfPiece c = r; c.a = hypotf(P.x - r.a.x, P.z - r.a.z) >= 12 ? P : r.a; c.b = nearer(c.a); c.ha = c.hb = 0; c.curve = false;
+        if (hypotf(P.x - r.a.x, P.z - r.a.z) >= 12) mid.push_back(keep);
+        if (hypotf(c.b.x - c.a.x, c.b.z - c.a.z) > 0.5f) mid.push_back(c); }
+    {   InfPiece r = L[i1]; V3 Q = cross(r.b, r.a);
+        InfPiece keep = r; keep.a = Q; keep.ha = 0; keep.curve = false;
+        InfPiece c = r; c.b = hypotf(r.b.x - Q.x, r.b.z - Q.z) >= 12 ? Q : r.b; c.a = nearer(c.b); c.ha = c.hb = 0; c.curve = false;
+        if (hypotf(c.b.x - c.a.x, c.b.z - c.a.z) > 0.5f) mid.push_back(c);
+        if (hypotf(r.b.x - Q.x, r.b.z - Q.z) >= 12) mid.push_back(keep); }
+    if (i1 + 1 < (int)L.size()) L[i1 + 1].curve = false;              // (its start direction changed)
+    L.erase(L.begin() + i0, L.begin() + i1 + 1);
+    L.insert(L.begin() + i0, mid.begin(), mid.end());
+    return true;
+}
+
+// Interchanges where the route crosses itself (user 2026-12-02: "where the highway crosses a road it builds a plain
+// crossroads, not the interchange"): the later stretch goes over the earlier one, with the parallel line both roads are
+// pairs. Tried as a medium cloverleaf, a small one, then a small diamond - the first that the straight stretches round
+// the crossing can take.
+static void IcAutoSelf(std::vector<InfPiece>& route, std::vector<InfPiece>* route2, std::vector<eng::InstantJob>& extra) {
+    const bool par = route2 && !route2->empty();
+    if (par && g_infParallelDist < 20) { Log("interchange self: the parallel line is under 20 m off - no interchanges at the route's own crossings"); return; }
+    int sType = g_icType, sSize = g_icSize; float sAng = g_icAngle, sSt = g_icStretch, sRad = g_icRadius, sDir = g_icDir; V3 sC = g_icC;
+    bool sEx = g_icExisting, sPl = g_icPlaced, sDual = g_icDual, sMD = g_icMainDual; float sDD = g_icDualD;
+    float ps = 1;                                                   // the parallel line: left (+1) / right (-1) of the route
+    if (par) { const InfPiece& r0 = route[route.size() / 2]; IcV t = icNorm({ r0.b.x - r0.a.x, r0.b.z - r0.a.z }); float bd = 1e9f;
+        for (auto& q : *route2) { float dd = hypotf(q.a.x - r0.a.x, q.a.z - r0.a.z); if (dd < bd) { bd = dd; ps = icDot({ q.a.x - r0.a.x, q.a.z - r0.a.z }, { -t.z, t.x }) >= 0 ? 1.0f : -1.0f; } } }
+    std::vector<V3> tried; int made = 0, skipped = 0;
+    for (int pass = 0; pass < 20; ++pass) {
+        bool found = false;
+        for (size_t k = 0; k < route.size() && !found; ++k) for (size_t q = k + 2; q < route.size() && !found; ++q) {
+            const InfPiece P = route[k], Q = route[q];
+            if (P.bridge || P.tunnel || P.join || Q.bridge || Q.tunnel || Q.join) continue;
+            float t, u; if (!SegCross(P.a, P.b, Q.a, Q.b, t, u)) continue;
+            V3 X{ P.a.x + (P.b.x - P.a.x) * t, 0, P.a.z + (P.b.z - P.a.z) * t };
+            bool seen = false; for (auto& d : tried) if (hypotf(d.x - X.x, d.z - X.z) < 60) seen = true;
+            if (seen) continue;
+            tried.push_back(X);
+            IcV m = icNorm({ P.b.x - P.a.x, P.b.z - P.a.z }), sd = icNorm({ Q.b.x - Q.a.x, Q.b.z - Q.a.z });
+            float th = atan2f(m.x * sd.z - m.z * sd.x, icDot(m, sd)); int flip = 1;
+            if (th < 0) { sd = { -sd.x, -sd.z }; th += kPi; flip = -1; }   // the second road taken the other way: 0..180
+            if (th < kPi / 6 || th > 5 * kPi / 6) { ++skipped; Log("interchange self: crossing at %.0f %.0f at %.0f deg - too flat", X.x, X.z, th * 180 / kPi); continue; }
+            const float D = par ? g_infParallelDist : 0;
+            const float p1 = ps, p2 = ps * flip;                    // the parallel line's side of each road (its direction)
+            IcV nM{ -m.z, m.x }, nS{ -sd.z, sd.x }, C{ X.x, X.z };
+            if (par) { float a = p2 * D / 2 / icDot(m, nS), b = p1 * D / 2 / icDot(sd, nM); C = icAdd(icAdd(C, m, a), sd, b); }
+            bool ok = false;
+            for (int variant = 0; variant < 3 && !ok; ++variant) {
+                g_icType = variant < 2 ? IC_CLOVER : IC_DIAMOND; IcSetSize(variant == 0 ? 1 : 0);
+                g_icMainDual = g_icDual = par; g_icDualD = D; g_icExisting = false; g_icPlaced = true;
+                g_icC = { C.x, 0, C.z }; g_icDir = atan2f(m.z, m.x) * 180 / kPi; g_icAngle = th * 180 / kPi;
+                IcGenerate();
+                // the through lines' ends: (road, side) -> min / max along it
+                struct LineEnd { float lo = 1e9f, hi = -1e9f; };
+                std::map<std::pair<int, int>, LineEnd> ends;
+                for (auto& pc : g_icPieces) if (pc.road == 0 || pc.road == 1) {
+                    IcV dir = pc.road == 0 ? m : sd, n = pc.road == 0 ? nM : nS;
+                    for (const V3* e : { &pc.a, &pc.b }) { IcV v{ e->x - C.x, e->z - C.z }; float al = icDot(v, dir), off = icDot(v, n);
+                        int side = !par ? 0 : off >= 0 ? 1 : -1; auto& E = ends[{ pc.road, side }]; E.lo = std::min(E.lo, al); E.hi = std::max(E.hi, al); }
+                }
+                auto lineCut = [&](std::vector<InfPiece>& L, int road, int side) {
+                    auto it = ends.find({ road, side }); if (it == ends.end()) return false;
+                    IcV dir = road == 0 ? m : sd, n = road == 0 ? nM : nS; IcV o = icAdd(C, n, side * D / 2);
+                    V3 A, B;
+                    if (!IcCutRouteLine(L, o, dir, it->second.lo, it->second.hi, A, B)) { Log("interchange self: variant %d - line %d/%d (%.0f m) not found along the route, or the route ends inside", variant, road, side, it->second.hi - it->second.lo); return false; }
+                    g_infJoints.push_back(A); g_infJoints.push_back(B); return true;
+                };
+                std::vector<InfPiece> r1 = route, r2 = par ? *route2 : std::vector<InfPiece>{};
+                size_t nj = g_infJoints.size();
+                ok = lineCut(r1, 0, par ? (int)-p1 : 0) && lineCut(r1, 1, par ? (int)-p2 : 0) && (!par || (lineCut(r2, 0, (int)p1) && lineCut(r2, 1, (int)p2)));
+                if (!ok) { g_infJoints.resize(nj); continue; }
+                route.swap(r1); if (par) route2->swap(r2);
+                IcJobs(g_icPieces, g_icC, extra); ++made; found = true;
+                Log("interchange self: type %d size %d at %.0f %.0f, crossing %.0f deg%s, %d pieces", g_icType, g_icSize, C.x, C.z, th * 180 / kPi, par ? ", both roads dual" : "", (int)g_icPieces.size());
+            }
+            if (!ok) ++skipped;
+        }
+        if (!found) break;
+    }
+    g_icType = sType; g_icAngle = sAng; g_icDir = sDir; g_icC = sC; g_icExisting = sEx; g_icPlaced = sPl; g_icDual = sDual; g_icMainDual = sMD; g_icDualD = sDD;
+    IcSetSize(sSize); g_icStretch = sSt; g_icRadius = sRad;
+    if (sPl) IcGenerate(); else g_icPieces.clear();
+    if (made || skipped) Log("interchange self: %d interchanges at the route's own crossings, %d crossings left as junctions", made, skipped);
 }
 
 // the main road follows a built road near the centre (its direction, the centre on its axis)
