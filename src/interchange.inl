@@ -11,8 +11,9 @@
 // road's middle is refused). Curved ramps are chains of arc pieces (curve = true continues the tangent of the piece
 // before it), each leg between two waypoints a biarc - the same as the rail routes.
 
-enum { IC_CLOVER, IC_PARCLO, IC_DIAMOND, IC_T, IC_ROUND, IC_TRUMPET, IC_N };
-static const char* kIcName[IC_N] = { "клеверный лист («бабочка»)", "полуклеверный лист", "ромб", "Т-образная", "кольцо", "труба" };
+enum { IC_CLOVER, IC_PARCLO, IC_DIAMOND, IC_T, IC_ROUND, IC_TRUMPET, IC_PARCLO_B, IC_HALFDIAMOND, IC_CLOVERDIAG, IC_N };
+static const char* kIcName[IC_N] = { "клеверный лист («бабочка»)", "полуклеверный лист", "ромб", "Т-образная", "кольцо", "труба",
+    "полуклеверный лист (петли с другой стороны)", "полуромб", "диагональный клевер (петли + ромб)" };
 static const char* kIcTip[IC_N] = {
     "Главная дорога внизу, вторая — над ней по мосту; четыре петли и четыре внешних съезда: все повороты без пересечений.",
     "Как «бабочка», но петли и съезды только с одной стороны второй дороги — вдвое меньше места.",
@@ -40,7 +41,7 @@ static bool g_icRail = false;
 static int g_icRType = IR_BRANCH, g_icSize = 1;
 static float g_icRRadius = 250;
 // sizes: loop radius / stretch for roads, curve radius for rail (small / medium / large)
-static const float kIcSizeR[3] = { 30, 40, 60 }, kIcSizeSt[3] = { 0.8f, 1.0f, 1.4f }, kIcSizeRail[3] = { 150, 250, 400 };
+static const float kIcSizeR[3] = { 25, 40, 60 }, kIcSizeSt[3] = { 0.6f, 1.0f, 1.4f }, kIcSizeGrade[3] = { 0.11f, 0.09f, 0.07f }, kIcSizeRail[3] = { 150, 250, 400 };
 static const char* kIcSizeName[3] = { "малая", "средняя", "большая" };
 static void IcSetSize(int k) { g_icSize = k; g_icRadius = kIcSizeR[k]; g_icStretch = kIcSizeSt[k]; g_icRRadius = kIcSizeRail[k]; }
 static std::vector<IcPiece> g_icPieces;
@@ -213,7 +214,7 @@ static void IcGenerate() {
     if (g_icRail) { IcGenerateRail(); return; }
     const float th = g_icAngle * kPi / 180, a0 = g_icDir * kPi / 180;
     IcV C{ g_icC.x, g_icC.z }, m{ cosf(a0), sinf(a0) }, s{ cosf(a0 + th), sinf(a0 + th) };
-    const float H = g_icHeight, Bh = g_icBh > 0 ? g_icBh : 45, Lr = H / 0.09f;            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
+    const float H = g_icHeight, Bh = g_icBh > 0 ? g_icBh : 45, Lr = H / kIcSizeGrade[g_icSize];            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
     const float r = g_icRadius, g = 16, st = g_icStretch;   // g: loop to road axis gap (road 12 m + ramp 8 m)
     auto hS = [&](float q) { float d = fabsf(q); return d <= Bh ? H : d < Bh + Lr ? H * (1 - (d - Bh) / Lr) : 0.0f; };
     auto zero = [](float) { return 0.0f; };
@@ -233,11 +234,17 @@ static void IcGenerate() {
     g_icReach = 0;
     int nRamps = 0;
     float mainExt = 0;
-    if (g_icType == IC_CLOVER || g_icType == IC_PARCLO) {
+    if (g_icType == IC_CLOVER || g_icType == IC_PARCLO || g_icType == IC_PARCLO_B || g_icType == IC_CLOVERDIAG) {
+        const float DmD = 100 * st + D, DsD = Bh + Lr + 30 * st + 45;   // (+45: off the outer clover ramp ending on the same side - refused)   // diagonal clover: the diamond ramps
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
             if (g_icType == IC_PARCLO && j < 0) continue;
+            if (g_icType == IC_PARCLO_B && j > 0) continue;
             IcV e1{ m.x * i, m.z * i }, e2{ s.x * j, s.z * j };
-            const int sd = sideOf(e1); const IcV Cq = Cs(sd);          // the quadrant's corner on the near line
+            const int sd = sideOf(e1); const IcV Cq = Cs(sd);
+            if (g_icType == IC_CLOVERDIAG && i * j < 0) {   // the other two quadrants: diamond ramps
+                IcV A = icAdd(C, m, i * DmD), B = icAdd(Cs(sd), s, j * DsD); cutMAt(A); cutSAt(sd, B);
+                IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps); ++nRamps;
+                g_icReach = std::max(g_icReach, std::max(DmD, DsD)); continue; }          // the quadrant's corner on the near line
             float phi = acosf(std::clamp(icDot(e1, e2), -1.0f, 1.0f));     // the quadrant's angle
             float R = r * st, dc = (R + g) / sinf(phi / 2);
             IcV bis = icNorm(icAdd(e1, e2)), O = icAdd(Cq, bis, dc);
@@ -261,21 +268,29 @@ static void IcGenerate() {
             IcRamp(way, 0, hS(qB), ramps); ++nRamps;
             // the outer ramp outside the loop: its arc touches both roads at D2 from the corner; its point nearest the
             // corner stays outside the loop (in game 2026-11-30 a closer one ran through the loops)
-            float D2 = (dc + R + g) * cosf(phi / 2) / std::max(0.05f, 1 - sinf(phi / 2));
-            g_icReach = std::max(g_icReach, D2 + D);
-            IcV A2 = icAdd(Cq, e1, D2), B2 = icAdd(Cq, e2, D2);
+            // compact (user 2026-12-02): it bends round the loop through a point just outside it on the bisector,
+            // instead of one arc touching both roads (that reached 330 m out at 90 deg)
+            const float Ro = std::max(R, 35.0f);   // the outer ramp keeps a 35 m bend even round a small loop (15 m: refused)
+            float D2m = tM + Ro + 60, D2s = std::max(D2m, std::max(qB + 50, Bh + Lr + 10));   // onto the second road where its embankment ends (on the slope the last piece was refused)
+            g_icReach = std::max(g_icReach, std::max(D2m, D2s) + D);
+            IcV W = icAdd(O, bis, R + g + 20 + (Ro - R));
+            D2s = std::max(D2s, icDot({ W.x - Cq.x, W.z - Cq.z }, e2) + Ro + 40);   // room to turn from W into the road (small: refused)
+            D2m = std::max(D2m, icDot({ W.x - Cq.x, W.z - Cq.z }, e1) + Ro + 20);
+            g_icReach = std::max(g_icReach, std::max(D2m, D2s) + D);
+            IcV A2 = icAdd(Cq, e1, D2m), B2 = icAdd(Cq, e2, D2s);
             cutMAt(A2); cutSAt(sd, B2);
-            IcRamp({ { A2, { -e1.x, -e1.z } }, { B2, e2 } }, 0, hS(D2), ramps); ++nRamps;
+            IcRamp({ { A2, { -e1.x, -e1.z } }, { W, icNorm({ e2.x - e1.x, e2.z - e1.z }) }, { B2, e2 } }, 0, hS(D2s), ramps); ++nRamps;
         }
         mainExt = std::max(g_icReach + 30, Lr + 30 + D);
         for (int sd : sides) {
             float ext = std::max(g_icReach, Bh + Lr) + 20;
-            IcLine(Cs(sd), s, g_icType == IC_PARCLO ? -(Bh + Lr + 40) : -ext, ext, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
+            IcLine(Cs(sd), s, g_icType == IC_PARCLO ? -(Bh + Lr + 40) : -ext, g_icType == IC_PARCLO_B ? Bh + Lr + 40 : ext, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
         }
-    } else if (g_icType == IC_DIAMOND) {
+    } else if (g_icType == IC_DIAMOND || g_icType == IC_HALFDIAMOND) {
         float Dm = 100 * st + D, Ds = Bh + Lr + 30 * st;   // compact (user 2026-12-02: "too huge, stretched over the whole field")   // the ramp keeps clear of the second road's embankment
         float DmMax = Dm;
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
+            if (g_icType == IC_HALFDIAMOND && j < 0) continue;
             IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1);
             const float Dmi = g_icDmOv[i > 0] > 0 ? g_icDmOv[i > 0] : Dm; DmMax = std::max(DmMax, Dmi);
             IcV A = icAdd(C, m, i * Dmi), B = icAdd(Cs(sd), s, j * Ds);
