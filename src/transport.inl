@@ -1475,6 +1475,25 @@ static void InfBuild() {
     char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
     Log("infrastructure: %d road pieces queued", (int)jobs.size());
 }
+// The plan drawn as the game builds it (user 2026-12-02: "your plan is crooked against what is built, the zone layer
+// shows the road right"): an arc piece continues the direction the piece before it ends with - the circle from a, tangent
+// t there, through b; its end direction is t mirrored on the chord. Points from a to b (n + 1), the end direction in tEnd.
+static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd) {
+    out.clear();
+    const float cx = b.x - a.x, cz = b.z - a.z, cl2 = cx * cx + cz * cz, cl = sqrtf(cl2);
+    const float tl = hypotf(t.x, t.z), cr = tl > 0.5f ? (t.x * cz - t.z * cx) / tl : 0;
+    if (!arc || cl < 1 || fabsf(cr) < 1e-3f * cl) {
+        for (int k = 0; k <= n; ++k) out.push_back({ a.x + cx * k / n, 0, a.z + cz * k / n });
+        tEnd = cl > 0.01f ? V3{ cx / cl, 0, cz / cl } : t; return;
+    }
+    const V3 tn{ t.x / tl, 0, t.z / tl };
+    const float R = cl2 / (2 * cr);                                       // signed: centre left of t when > 0
+    const float ox = a.x - tn.z * R, oz = a.z + tn.x * R;
+    const float a0 = atan2f(a.z - oz, a.x - ox), a1 = atan2f(b.z - oz, b.x - ox);
+    float da = a1 - a0; if (R > 0) { while (da <= 0) da += 2 * kPi; } else { while (da >= 0) da -= 2 * kPi; }
+    for (int k = 0; k <= n; ++k) { float al = a0 + da * k / n; out.push_back({ ox + cosf(al) * fabsf(R), 0, oz + sinf(al) * fabsf(R) }); }
+    const float d = (tn.x * cx + tn.z * cz) / cl; tEnd = { 2 * d * cx / cl - tn.x, 0, 2 * d * cz / cl - tn.z };
+}
 void InfDraw() {
     if (!g_infOpen || g_infPts.empty()) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -1484,11 +1503,14 @@ void InfDraw() {
         DrawPolyline(dl, line, IM_COL32(90, 90, 90, 150), 2.0f);
     }
     std::vector<InfPiece> drawn = g_infRoute; if (!g_infRoute.empty()) drawn.insert(drawn.end(), g_infRoute2.begin(), g_infRoute2.end());
+    V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };
     for (auto& pc : drawn) {                  // pieces coloured by grade; raised ones orange
+        const bool cont = hypotf(pc.a.x - endPrev.x, pc.a.z - endPrev.z) < 0.5f;
+        std::vector<V3> shape; V3 tEnd; PieceShape(pc.a, pc.b, pc.curve && !pc.rev && cont, tPrev, 8, shape, tEnd); tPrev = tEnd; endPrev = pc.b;
         float g = fabsf((pc.b.y + pc.hb) - (pc.a.y + pc.ha)) / std::max(1.0f, hypotf(pc.b.x - pc.a.x, pc.b.z - pc.a.z));
         ImU32 col = pc.tunnel ? IM_COL32(150, 80, 200, 240) : pc.bridge ? IM_COL32(70, 140, 230, 240) : pc.ha < -1 || pc.hb < -1 ? IM_COL32(150, 110, 70, 240) : pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
         std::vector<V3> seg;
-        for (int k = 0; k <= 6; ++k) { V3 w{ pc.a.x + (pc.b.x - pc.a.x) * k / 6, 0, pc.a.z + (pc.b.z - pc.a.z) * k / 6 }; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 6) + 1; seg.push_back(w); }
+        for (int k = 0; k <= 8; ++k) { V3 w = shape[k]; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 8) + 1; seg.push_back(w); }
         DrawBand(dl, seg, g_infNet == 1 ? 4.5f : RoadDrawW(kInfRoads[g_infKind].type), (col & 0x00ffffff) | 0xc8000000);
         ImVec2 sp; V3 e = pc.b; e.y += pc.hb + 1; if (Proj(e, sp)) dl->AddCircleFilled(sp, 2.5f, IM_COL32(40, 40, 40, 255));
     }
