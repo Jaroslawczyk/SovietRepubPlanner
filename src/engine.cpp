@@ -1244,6 +1244,50 @@ static void InstallPathLogging() {
 }
 } // namespace gx
 
+// one-way roads (user 2026-12-02): the road piece's int at +0x1bc - 0 both ways, 1 from its first point to its last,
+// 2 back (written on built pieces, the game drew the one-way arrows on asphalt and one-lane roads both ways, gravel shows
+// none - in game 2026-12-02; the script struct Road names it nOneWay)
+static int ApplyOneWays(const std::vector<InstantJob>& jobs) {
+    bool any = false; for (auto& j : jobs) any |= j.kind == 1 && j.oneWay && !j.mgr; if (!any) return 0;
+    BYTE* m = *(BYTE**)(gx::Game() + gx::F(0xf7a0)); if (!m) return 0;
+    BYTE* v[2]; if (!ReadMem(m + 0x2b0, v, 16) || !v[0] || v[1] <= v[0]) return 0;
+    // the game joins the pieces of one line at nodes of two (a ramp of 6 pieces became one): a job belongs to the game
+    // piece whose curve passes within 3 m of both its ends; the direction from the order of the ends along the curve
+    // (+0x1bc 1 runs along the curve's points)
+    auto onPoly = [](const std::vector<V3>& P, const V3& q, float& at) {
+        float bd = 1e9f, acc = 0; at = 0;
+        for (size_t k = 0; k + 1 < P.size(); ++k) {
+            float dx = P[k + 1].x - P[k].x, dz = P[k + 1].z - P[k].z, l2 = dx * dx + dz * dz, l = sqrtf(l2);
+            float t = l2 > 1e-6f ? std::clamp(((q.x - P[k].x) * dx + (q.z - P[k].z) * dz) / l2, 0.0f, 1.0f) : 0;
+            float d = hypotf(P[k].x + dx * t - q.x, P[k].z + dz * t - q.z);
+            if (d < bd) { bd = d; at = acc + l * t; }
+            acc += l;
+        }
+        return bd;
+    };
+    int set = 0, pieces = 0;
+    std::vector<char> used(jobs.size(), 0);
+    for (BYTE* it = v[0]; it < v[1]; it += 8) {
+        BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
+        std::vector<V3> P; if (!ReadPiece(e, P) || P.size() < 2) continue;
+        BYTE* nd[2] = {}; ReadMem(e + 0x20, nd, 16);
+        for (int k = 0; k < 2; ++k) { V3 np; if (!nd[k] || !ReadMem(nd[k] + 4, &np, 12)) continue;
+            float da = hypotf(P.front().x - np.x, P.front().z - np.z), db = hypotf(P.back().x - np.x, P.back().z - np.z);
+            if (std::min(da, db) > 0.2f && std::min(da, db) < 30) { if (da < db) P.insert(P.begin(), np); else P.push_back(np); } }
+        int val = 0, votes = 0;
+        for (size_t i = 0; i < jobs.size(); ++i) {
+            const InstantJob& j = jobs[i]; if (j.kind != 1 || !j.oneWay || j.mgr) continue;
+            float ta, tb; if (onPoly(P, j.a, ta) > 3 || onPoly(P, j.b, tb) > 3 || fabsf(tb - ta) < 1) continue;
+            int vj = (tb > ta) == (j.oneWay == 1) ? 1 : 2;
+            if (val && vj != val) { val = -1; break; }   // two directions on one piece: left as it is
+            val = vj; ++votes; used[i] = 1;
+        }
+        if (val > 0) { *(int*)(e + 0x1bc) = val; ++pieces; set += votes; }
+    }
+    int miss = 0; for (size_t i = 0; i < jobs.size(); ++i) if (jobs[i].kind == 1 && jobs[i].oneWay && !jobs[i].mgr && !used[i]) ++miss;
+    Log("one-way: %d game pieces set from %d jobs, %d jobs found on no piece", pieces, set, miss);
+    return pieces;
+}
 static std::vector<InstantJob> g_inst; static std::vector<int> g_instRes; static size_t g_instAt = 0; static std::mutex g_instMx;
 // refused street / footpath pieces are tried once more at the end, in reverse order and drawn from the far end:
 // one blocked piece made every following piece of the street start from a loose end, and the game refused them all
@@ -1782,7 +1826,8 @@ static void GameThreadTick() {
                 }
                 Log("instant build: retrying %zu refused street / footpath pieces from the far end", g_instOrig.size());
             }
-            if (g_instAt >= g_inst.size()) { g_instBusy = false; Log("instant build: done (%d probes so far, game %.2f GB)", gx::g_probeCount, GameMemGB()); return; } at = g_instAt++; j = g_inst[at]; }
+            if (g_instAt >= g_inst.size()) { int ow = ApplyOneWays(g_inst); if (ow) Log("instant build: %d road pieces made one-way", ow);
+                g_instBusy = false; Log("instant build: done (%d probes so far, game %.2f GB)", gx::g_probeCount, GameMemGB()); return; } at = g_instAt++; j = g_inst[at]; }
         if (at % 200 == 0 || (j.kind >= 3 && at % 10 == 0)) {   // memory of the game while the build goes on (user, 2026-11-30: a big district froze the PC)
             PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof(pm);
             GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm));
@@ -2565,6 +2610,22 @@ void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<Net
             if (std::min(da, db) > 0.2f && std::min(da, db) < 30) { if (da < db) P.pts.insert(P.pts.begin(), np); else P.pts.push_back(np); }
         }
         pieces.push_back(std::move(P));
+    }
+}
+void RoadFields(V3 c, float r, int setOff, int setVal) {
+    if (!gx::Supported()) return;
+    BYTE* m = *(BYTE**)(gx::Game() + gx::F(0xf7a0)); if (!m) return;
+    BYTE* v[2]; if (!ReadMem(m + 0x2b0, v, 16) || !v[0] || v[1] <= v[0]) return;
+    for (BYTE* it = v[0]; it < v[1]; it += 8) {
+        BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
+        std::vector<V3> pts; if (!ReadPiece(e, pts) || pts.size() < 2) continue;
+        bool nearP = false; for (auto& q : pts) if (hypotf(q.x - c.x, q.z - c.z) < r) nearP = true;
+        if (!nearP) continue;
+        int w[64]; if (!ReadMem(e + 0xf0, w, sizeof(w))) continue;
+        std::string s; char b[24];
+        for (int k = 0; k < 64; ++k) { if (k % 16 == 0) { snprintf(b, sizeof(b), "\n  +%03x:", 0xf0 + k * 4); s += b; } snprintf(b, sizeof(b), " %x", w[k]); s += b; }
+        Log("roadfield piece %.0f,%.0f -> %.0f,%.0f:%s", pts.front().x, pts.front().z, pts.back().x, pts.back().z, s.c_str());
+        if (setOff >= 0) { DWORD old; if (VirtualProtect(e + setOff, 4, PAGE_READWRITE, &old)) *(int*)(e + setOff) = setVal; Log("roadfield: +%x set to %d", setOff, setVal); }
     }
 }
 // A building's road exit not joined to a road (connection kind 0, +0x28 null): the game itself is asked (probe) for a
