@@ -213,7 +213,7 @@ static void IcGenerate() {
     if (g_icRail) { IcGenerateRail(); return; }
     const float th = g_icAngle * kPi / 180, a0 = g_icDir * kPi / 180;
     IcV C{ g_icC.x, g_icC.z }, m{ cosf(a0), sinf(a0) }, s{ cosf(a0 + th), sinf(a0 + th) };
-    const float H = g_icHeight, Bh = g_icBh > 0 ? g_icBh : 45, Lr = H / 0.07f;            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
+    const float H = g_icHeight, Bh = g_icBh > 0 ? g_icBh : 45, Lr = H / 0.09f;            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
     const float r = g_icRadius, g = 16, st = g_icStretch;   // g: loop to road axis gap (road 12 m + ramp 8 m)
     auto hS = [&](float q) { float d = fabsf(q); return d <= Bh ? H : d < Bh + Lr ? H * (1 - (d - Bh) / Lr) : 0.0f; };
     auto zero = [](float) { return 0.0f; };
@@ -267,13 +267,13 @@ static void IcGenerate() {
             cutMAt(A2); cutSAt(sd, B2);
             IcRamp({ { A2, { -e1.x, -e1.z } }, { B2, e2 } }, 0, hS(D2), ramps); ++nRamps;
         }
-        mainExt = std::max(g_icReach + 60, Lr + 60 + D);
+        mainExt = std::max(g_icReach + 30, Lr + 30 + D);
         for (int sd : sides) {
-            float ext = std::max(g_icReach, Bh + Lr) + 40;
+            float ext = std::max(g_icReach, Bh + Lr) + 20;
             IcLine(Cs(sd), s, g_icType == IC_PARCLO ? -(Bh + Lr + 40) : -ext, ext, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
         }
     } else if (g_icType == IC_DIAMOND) {
-        float Dm = 160 * st + D, Ds = Bh + Lr + 60 * st;   // the ramp keeps clear of the second road's embankment
+        float Dm = 100 * st + D, Ds = Bh + Lr + 30 * st;   // compact (user 2026-12-02: "too huge, stretched over the whole field")   // the ramp keeps clear of the second road's embankment
         float DmMax = Dm;
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
             IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1);
@@ -284,8 +284,8 @@ static void IcGenerate() {
             // then sets which side the ramp leaves and meets them (a chord direction crossed the second road)
             IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps); ++nRamps;
         }
-        mainExt = DmMax + 60;
-        for (int sd : sides) IcLine(Cs(sd), s, -(Ds + 60), Ds + 60, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
+        mainExt = DmMax + 30;
+        for (int sd : sides) IcLine(Cs(sd), s, -(Ds + 30), Ds + 30, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
     } else if (g_icType == IC_T) {
         float Dm = 80 * st + D, Ds = 80 * st;   // 55 m: the ramps' arcs touched the corner of the T - refused
         for (int i = -1; i <= 1; i += 2) {
