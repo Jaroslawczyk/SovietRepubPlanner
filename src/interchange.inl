@@ -750,9 +750,12 @@ void IcPicking() {
 void IcDraw() {
     if (!g_icOpen || g_icPieces.empty()) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };
     for (auto& p : g_icPieces) {
+        const bool cont = hypotf(p.a.x - endPrev.x, p.a.z - endPrev.z) < 0.5f;
+        std::vector<V3> shape; V3 tEnd; PieceShape(p.a, p.b, p.curve && cont, tPrev, 6, shape, tEnd); tPrev = tEnd; endPrev = p.b;   // arcs as built
         std::vector<V3> seg;
-        for (int k = 0; k <= 4; ++k) { V3 w{ p.a.x + (p.b.x - p.a.x) * k / 4, 0, p.a.z + (p.b.z - p.a.z) * k / 4 }; w.y = eng::TerrainHeight(w.x, w.z) + p.ha + (p.hb - p.ha) * k / 4 + 0.5f; seg.push_back(w); }
+        for (int k = 0; k <= 6; ++k) { V3 w = shape[k]; w.y = eng::TerrainHeight(w.x, w.z) + p.ha + (p.hb - p.ha) * k / 6 + 0.5f; seg.push_back(w); }
         ImU32 col = p.bridge ? IM_COL32(70, 140, 230, 220) : p.road == 2 ? IM_COL32(255, 200, 60, 200) : p.ha > 1 || p.hb > 1 ? IM_COL32(240, 150, 40, 200) : IM_COL32(255, 140, 30, 175);
         DrawBand(dl, seg, g_icRail ? 5.0f : RoadDrawW(kInfRoads[g_infKind].type) * (p.road == 2 ? 0.75f : 1.0f), col);
     }
