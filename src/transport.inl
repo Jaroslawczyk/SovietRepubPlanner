@@ -1247,6 +1247,100 @@ static void InfMakeRoute() {
             if (bridges2) Log("infrastructure: parallel line - %d bridges of its own over the water", bridges2);
             g_infRoute2.swap(nr);
         }
+        {   // The two bridges of a crossing side by side, of one length and parallel (user 2026-12-04: "make the bridges
+            // the same length and parallel to each other" - each line found its own banks: 117 and 163 m, at 8 deg):
+            // both span the union of the two wet stretches measured along the main bridge, the parallel one on the main
+            // one's line moved sideways; the pieces next to them are moved onto the new ends.
+            int aligned = 0;
+            for (size_t mi = 0; mi < g_infRoute.size(); ++mi) {
+                InfPiece& M = g_infRoute[mi]; if (!M.bridge) continue;
+                const float Lm = hypotf(M.b.x - M.a.x, M.b.z - M.a.z); if (Lm < 5) continue;
+                const float dx = (M.b.x - M.a.x) / Lm, dz = (M.b.z - M.a.z) / Lm, nx = -dz, nz = dx;
+                const float mx = (M.a.x + M.b.x) / 2, mz = (M.a.z + M.b.z) / 2;
+                size_t pi = SIZE_MAX; float bd = g_infParallelDist * 2 + 30;
+                for (size_t k = 0; k < g_infRoute2.size(); ++k) if (g_infRoute2[k].bridge) {
+                    const InfPiece& P = g_infRoute2[k]; float d = hypotf((P.a.x + P.b.x) / 2 - mx, (P.a.z + P.b.z) / 2 - mz); if (d < bd) { bd = d; pi = k; } }
+                if (pi == SIZE_MAX) continue;
+                InfPiece& P = g_infRoute2[pi];
+                const float off = ((P.a.x + P.b.x) / 2 - mx) * nx + ((P.a.z + P.b.z) / 2 - mz) * nz;
+                if (fabsf(off) < g_infParallelDist * 0.5f) continue;
+                auto par = [&](const V3& q) { return (q.x - M.a.x) * dx + (q.z - M.a.z) * dz; };
+                const float pa = par(P.a), pb = par(P.b), u0 = std::min(0.0f, std::min(pa, pb)), u1 = std::max(Lm, std::max(pa, pb));
+                auto at = [&](float t, float o) { V3 q{ M.a.x + dx * t + nx * o, 0, M.a.z + dz * t + nz * o }; q.y = eng::TerrainHeight(q.x, q.z); return q; };
+                // the span: the main bridge's own if the moved copy has dry ends, else the union of both, widened by up to
+                // 20 m a side until all four ends are dry
+                const bool pRev = pb < pa;
+                float t0 = 0, t1 = 0; V3 M0{}, M1{}, PA{}, PB{}; bool okSpan = false; const char* why = "an end in the water";
+                const float cand[][2] = { { 0, Lm }, { u0, u1 }, { u0 - 10, u1 + 10 }, { u0 - 20, u1 + 20 } };
+                for (auto& c : cand) {
+                    t0 = c[0]; t1 = c[1];
+                    M0 = at(t0, 0); M1 = at(t1, 0); const V3 P0 = at(t0, off), P1 = at(t1, off);
+                    if (M0.y < kInfWater || M1.y < kInfWater || P0.y < kInfWater || P1.y < kInfWater) continue;
+                    // (the copy must still cross all the parallel line's water)
+                    if (std::min(t0, t1) > std::min(pa, pb) + 1 || std::max(t0, t1) < std::max(pa, pb) - 1) { why = "the copy misses water of the parallel line"; continue; }
+                    PA = pRev ? P1 : P0; PB = pRev ? P0 : P1; okSpan = true; break;
+                }
+                if (!okSpan) { Log("infrastructure: bridges at %.0f %.0f left as they are - %s", mx, mz, why); continue; }
+                // a straight piece on the bridge's line left under 15 m beside it is taken into the bridge (its far end
+                // becomes the bridge's end - the 45 m lead is in two pieces, the wider span left 0..5 m of the first)
+                for (int side = 0; side < 2; ++side) for (int it = 0; it < 3; ++it) {
+                    for (auto* L : { &g_infRoute, &g_infRoute2 }) {
+                        const bool isM = L == &g_infRoute; const InfPiece& B = isM ? M : P; const float o = isM ? 0.0f : off;
+                        const bool startSide = (side == 0) != (!isM && pRev);   // the end at t0 is B.a unless the parallel runs reversed
+                        const V3 endOld = startSide ? B.a : B.b;
+                        for (size_t q = 0; q < L->size(); ++q) {
+                            InfPiece& Q = (*L)[q]; if (Q.bridge) continue;
+                            const bool before = hypotf(Q.b.x - endOld.x, Q.b.z - endOld.z) < 0.5f, after = hypotf(Q.a.x - endOld.x, Q.a.z - endOld.z) < 0.5f;
+                            if (!(startSide ? before : after)) continue;
+                            const V3 farE = startSide ? Q.a : Q.b;
+                            const float tf = par(farE), lat = (farE.x - M.a.x) * nx + (farE.z - M.a.z) * nz - o;
+                            const float tEnd = side == 0 ? t0 : t1, rest = side == 0 ? tEnd - tf : tf - tEnd;
+                            if (rest >= 15 || fabsf(lat) > 2) continue;
+                            if (side == 0) t0 = std::min(t0, tf); else t1 = std::max(t1, tf);
+                        }
+                    }
+                }
+                M0 = at(t0, 0); M1 = at(t1, 0); { const V3 P0 = at(t0, off), P1 = at(t1, off); PA = pRev ? P1 : P0; PB = pRev ? P0 : P1; }
+                // pieces now lying wholly inside the span go (their ends between the old and the new bridge end)
+                auto inside = [&](const InfPiece& Q, float o) { if (Q.bridge) return false; const float ta = par(Q.a), tb = par(Q.b);
+                    const float la = (Q.a.x - M.a.x) * nx + (Q.a.z - M.a.z) * nz - o, lb = (Q.b.x - M.a.x) * nx + (Q.b.z - M.a.z) * nz - o;
+                    return fabsf(la) < 2 && fabsf(lb) < 2 && std::min(ta, tb) >= t0 - 0.5f && std::max(ta, tb) <= t1 + 0.5f; };
+                // the neighbours must keep 15 m at least
+                auto nb = [&](std::vector<InfPiece>& L, const V3& oldA, const V3& oldB, const V3& newA, const V3& newB, bool apply) {
+                    for (auto& q : L) {
+                        if (q.bridge || inside(q, &L == &g_infRoute ? 0.0f : off)) continue;   // (taken into the bridge)
+                        const bool mA = hypotf(newA.x - oldA.x, newA.z - oldA.z) > 0.5f, mB = hypotf(newB.x - oldB.x, newB.z - oldB.z) > 0.5f;   // (an end left in place: nothing to check)
+                        if (mA && hypotf(q.b.x - oldA.x, q.b.z - oldA.z) < 0.5f) { if (hypotf(newA.x - q.a.x, newA.z - q.a.z) < 15) return false; if (apply) { q.b = newA; q.curve = false; } }
+                        if (mB && hypotf(q.a.x - oldB.x, q.a.z - oldB.z) < 0.5f) { if (hypotf(q.b.x - newB.x, q.b.z - newB.z) < 15) return false; if (apply) { q.a = newB; q.curve = false; } }
+                    }
+                    return true; };
+                {   const bool okM = nb(g_infRoute, M.a, M.b, M0, M1, false), okP = nb(g_infRoute2, P.a, P.b, PA, PB, false);
+                    if (!okM || !okP) { Log("infrastructure: bridges at %.0f %.0f left as they are - a piece next to the %s bridge would be under 15 m (span %.0f..%.0f)", mx, mz, okM ? "parallel" : "main", t0, t1); continue; } }
+                const V3 oMa = M.a, oMb = M.b, oPa = P.a, oPb = P.b;
+                // the absorbed pieces out first; the old bridge ends then lie on the next pieces' ends - those move
+                std::vector<std::pair<V3, V3>> gone;   // removed piece ends: whoever met them now meets the new bridge end
+                for (auto* L : { &g_infRoute, &g_infRoute2 }) { const float o = L == &g_infRoute ? 0.0f : off;
+                    for (size_t q = 0; q < L->size();) { if (inside((*L)[q], o)) { gone.push_back({ (*L)[q].a, (*L)[q].b }); L->erase(L->begin() + q); } else ++q; } }
+                // (indices moved: find the two bridges again)
+                InfPiece* Mp = nullptr; InfPiece* Pp = nullptr;
+                for (auto& q : g_infRoute) if (q.bridge && hypotf(q.a.x - oMa.x, q.a.z - oMa.z) < 0.5f && hypotf(q.b.x - oMb.x, q.b.z - oMb.z) < 0.5f) Mp = &q;
+                for (auto& q : g_infRoute2) if (q.bridge && hypotf(q.a.x - oPa.x, q.a.z - oPa.z) < 0.5f && hypotf(q.b.x - oPb.x, q.b.z - oPb.z) < 0.5f) Pp = &q;
+                if (!Mp || !Pp) continue;
+                // every free end that met a removed piece or an old bridge end: onto the new end on that side
+                auto snapEnds = [&](std::vector<InfPiece>& L, const V3& nA, const V3& nB, const V3& oA, const V3& oB) {
+                    for (auto& q : L) { if (q.bridge) continue;
+                        for (V3* e : { &q.a, &q.b }) {
+                            bool hitA = hypotf(e->x - oA.x, e->z - oA.z) < 0.5f, hitB = hypotf(e->x - oB.x, e->z - oB.z) < 0.5f;
+                            for (auto& g : gone) for (const V3* ge : { &g.first, &g.second }) if (hypotf(e->x - ge->x, e->z - ge->z) < 0.5f) {
+                                if (hypotf(ge->x - nA.x, ge->z - nA.z) < hypotf(ge->x - nB.x, ge->z - nB.z)) hitA = true; else hitB = true; }
+                            if (hitA) { *e = nA; q.curve = false; } else if (hitB) { *e = nB; q.curve = false; }
+                        } } };
+                snapEnds(g_infRoute, M0, M1, oMa, oMb); snapEnds(g_infRoute2, PA, PB, oPa, oPb);
+                Mp->a = M0; Mp->b = M1; Pp->a = PA; Pp->b = PB; ++aligned;
+                Log("infrastructure: bridges side by side: %.0f m each, %.0f m apart (were %.0f and %.0f m)", t1 - t0, fabsf(off), Lm, hypotf(oPb.x - oPa.x, oPb.z - oPa.z));
+            }
+            (void)aligned;
+        }
         int kinks2 = 0; float worst2 = 0;
         for (size_t k = 1; k < g_infRoute2.size(); ++k) {
             const InfPiece &p0 = g_infRoute2[k - 1], &p1 = g_infRoute2[k];
@@ -1423,7 +1517,9 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
     int merged = 0;
     for (auto* L : lists) for (size_t k = 0; k < L->size();) {
         InfPiece& p = (*L)[k];
-        if (p.bridge || p.tunnel || p.join || hypotf(p.b.x - p.a.x, p.b.z - p.a.z) >= 14) { ++k; continue; }   // (a 10.1 m one was refused too)
+        // (a 10.1 m one was refused too; one-lane roads: 12..14 m pieces refused in every round, 2026-12-04 - 20 m)
+        const float minLen = g_infOneWay && g_infOneWayKind == 0 ? 20.0f : 14.0f;
+        if (p.bridge || p.tunnel || p.join || hypotf(p.b.x - p.a.x, p.b.z - p.a.z) >= minLen) { ++k; continue; }
         auto isJoint = [&](const V3& q) { for (auto& j : g_infJoints) if (hypotf(j.x - q.x, j.z - q.z) < 1) return true; return false; };
         bool prevOk = k > 0 && hypotf((*L)[k - 1].b.x - p.a.x, (*L)[k - 1].b.z - p.a.z) < 0.5f && !(*L)[k - 1].bridge && !(*L)[k - 1].tunnel;
         bool nextOk = k + 1 < L->size() && hypotf((*L)[k + 1].a.x - p.b.x, (*L)[k + 1].a.z - p.b.z) < 0.5f && !(*L)[k + 1].bridge && !(*L)[k + 1].tunnel;
@@ -1438,7 +1534,7 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         else { ++k; continue; }
         L->erase(L->begin() + k); ++merged;
     }
-    if (merged) Log("infrastructure: %d pieces under 14 m merged into their neighbours", merged);
+    if (merged) Log("infrastructure: %d short pieces merged into their neighbours", merged);
     // an arc whose start direction (the piece before it) is far off its chord turns round in a loop (a ring drawn by
     // the parallel line, replay 2026-12-01): an arc turning more than 70 deg in one piece is built straight
     int loops = 0;
@@ -1482,6 +1578,41 @@ static void LateRetryTick() {
 static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0);
 static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     std::vector<V3> lv; int raised = 0;
+    // One-lane roads (type 8) take no arcs of ours: their start direction (+0x328) points back or across the road
+    // (logged 2026-12-04), and with any radius, a planned direction or a zeroed one the line ran in wiggles and hooks.
+    // Each planned arc is built as straight chords of ~20 m along it (a piece up to 30 m: one straight).
+    {   std::vector<eng::InstantJob> out; V3 tP{ 0, 0, 0 }, eP{ 1e9f, 0, 1e9f }; int split = 0;
+        for (auto& j : jobs) {
+            if (j.kind != 1) { out.push_back(j); continue; }
+            const bool cont = !j.mgr && hypotf(j.a.x - eP.x, j.a.z - eP.z) < 0.5f;
+            const float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z);
+            std::vector<V3> sh; V3 tE;
+            const int k = j.lineType == 8 && j.curve && cont && L > 30 ? std::max(2, (int)ceilf(L / 20)) : 1;
+            PieceShape(j.a, j.b, j.curve && cont, tP, std::max(k, 2), sh, tE, 0);
+            if (j.lineType == 8 && j.curve) {
+                if (k == 1) { eng::InstantJob c = j; c.curve = false; out.push_back(c); }
+                else for (int q = 0; q < k; ++q) {
+                    eng::InstantJob c = j; c.curve = false;
+                    c.a = sh[q]; c.b = sh[q + 1]; c.a.y = eng::TerrainHeight(c.a.x, c.a.z); c.b.y = eng::TerrainHeight(c.b.x, c.b.z);
+                    c.ha = j.ha + (j.hb - j.ha) * q / k; c.hb = j.ha + (j.hb - j.ha) * (q + 1) / k;
+                    c.noSnap = (q == 0 ? (j.noSnap & 1) : 0) | (q == k - 1 ? (j.noSnap & 2) : 0);
+                    out.push_back(c);
+                }
+                if (k > 1) ++split;
+            } else out.push_back(j);
+            tP = tE; eP = j.b;
+        }
+        // and each one-lane piece is built from its far end back onto the node it continues: started on a node it took
+        // that piece's direction and bent (a straight 35 m piece ran in an S, the line's end in a hook); started free it
+        // is straight (traffic direction swapped with it)
+        int rev = 0;
+        for (auto& c : out) if (c.kind == 1 && c.lineType == 8) {
+            std::swap(c.a, c.b); std::swap(c.ha, c.hb); c.noSnap = ((c.noSnap & 1) << 1) | ((c.noSnap & 2) >> 1);
+            if (c.oneWay == 1) c.oneWay = 2; else if (c.oneWay == 2) c.oneWay = 1;
+            ++rev; }
+        if (split || rev) Log("embankments: %d one-lane arcs built as straight chords, %d one-lane pieces built from their far end", split, rev);
+        jobs.swap(out);
+    }
     // the other roads of this build: a soft side stops 15 m short of them (a slope reaching under the parallel line 22 m
     // off left a step beside it - its pieces were refused)
     std::vector<std::pair<V3, V3>> segs; for (auto& j : jobs) if (j.kind == 1) segs.push_back({ j.a, j.b });
@@ -1823,6 +1954,10 @@ void InfPanel() {
         ImGui::EndCombo();
     }
     ImGui::TextWrapped("%s", T(kInfModes[g_infMode].tip));
+    {   // the route's choices kept between games (user 2026-12-04: a wooden bridge chosen - the settings file had none of it)
+        static int last = -1; const int h = g_infKind * 7919 + g_infBridgeKind * 104729 + g_infMode * 31 + g_infTunnelKind * 131 + (int)g_infOneWay * 3 + g_infOneWayKind * 5 + (int)g_infBridgeOn * 11 + (int)g_infTunnelOn * 13 + (int)g_infJoin * 17;
+        if (last >= 0 && h != last) SettingsSave();
+        last = h; }
     ImGui::Text(T("Точек: %d"), (int)g_infPts.size());
     ImGui::BeginDisabled(g_infPts.size() < 2);
     if (ImGui::Button(T("Проложить путь"))) InfMakeRoute();
@@ -1947,4 +2082,23 @@ static void UiTestTick() {
     else if (c == "inf") g_infOpen = true; else if (c == "ictab") g_icOpenReq = true; else if (c == "set") g_setOpen = true; else if (c == "park") g_parkOpen = true;
     else if (c == "off") { g_trOpen = g_infOpen = g_setOpen = false; g_icCloseReq = true; }
     Log("uitest: %s", w);
+}
+
+static void InfSettingsWrite(FILE* f) {
+    fprintf(f, "infKind %d\ninfBridgeKind %d\ninfMode %d\ninfTunnelKind %d\ninfOneWay %d\ninfOneWayKind %d\ninfBridgeOn %d\ninfTunnelOn %d\ninfJoin %d\n",
+        g_infKind, g_infBridgeKind, g_infMode, g_infTunnelKind, (int)g_infOneWay, g_infOneWayKind, (int)g_infBridgeOn, (int)g_infTunnelOn, (int)g_infJoin);
+}
+static bool InfSettingsRead(const std::string& key, float v) {
+    const int i = (int)v;
+    if (key == "infKind") g_infKind = std::clamp(i, 0, (int)INF_N(kInfRoads) - 1);
+    else if (key == "infBridgeKind") g_infBridgeKind = std::clamp(i, 0, (int)INF_N(kInfBridgeKinds) - 1);
+    else if (key == "infMode") g_infMode = std::clamp(i, 0, 3);
+    else if (key == "infTunnelKind") g_infTunnelKind = std::clamp(i, 0, (int)INF_N(kInfRoadTunnels) - 1);
+    else if (key == "infOneWay") g_infOneWay = i != 0;
+    else if (key == "infOneWayKind") g_infOneWayKind = std::clamp(i, 0, 1);
+    else if (key == "infBridgeOn") g_infBridgeOn = i != 0;
+    else if (key == "infTunnelOn") g_infTunnelOn = i != 0;
+    else if (key == "infJoin") g_infJoin = i != 0;
+    else return false;
+    return true;
 }

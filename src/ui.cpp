@@ -372,6 +372,7 @@ bool SportModeCombo() {
 }
 
 // Player choices kept between game sessions: DistrictPlanner.settings.txt, "key value" lines.
+static void InfSettingsWrite(FILE* f); static bool InfSettingsRead(const std::string& key, float v);   // (transport.inl: the route's kinds and switches)
 void SettingsSave() {
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.settings.txt").c_str(), L"w");
     if (!f) return;
@@ -381,6 +382,7 @@ void SettingsSave() {
     fprintf(f, "zoneTrees %d\n", (g_zoneLayers >> 11) & 1);   // the trees layer (bit 11) apart: older settings files have no such bit
     fprintf(f, "english %d\n", (int)i18n::en);
     fprintf(f, "popmode %d\n", g_popMode);
+    InfSettingsWrite(f);
     fclose(f);
 }
 void SettingsLoad() {
@@ -394,6 +396,7 @@ void SettingsLoad() {
         else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 10.0f, 200.0f);
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
+        else if (InfSettingsRead(key, v)) {}
         else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
         else if (key == "zoneLayers") g_zoneLayers = ((int)v & ~(1 << 11)) | (g_zoneLayers & (1 << 11));
         else if (key == "zoneTrees") g_zoneLayers = v != 0 ? g_zoneLayers | (1 << 11) : g_zoneLayers & ~(1 << 11);
