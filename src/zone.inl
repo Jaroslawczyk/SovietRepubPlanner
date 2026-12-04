@@ -176,6 +176,11 @@ void ZonePanel() {
         bool active = g_pick && g_pickZone && g_drawTool == t;
         if (ImGui::Button(active ? T("Отмена") : names[t], ImVec2(118, 0))) { g_pick = !active; g_pickZone = !active; g_pickPark = g_pickInd = false; g_drawTool = t; g_draft.clear(); g_brushCells.clear(); }
     }
+    // reset (user 2026-12-04: "the zone card has no reset button"): the drawn zone and everything counted for it
+    FlowSameLine(BtnW(T("Сбросить"), false));
+    ImGui::BeginDisabled(!g_zone.ok && g_draft.empty() && g_brushCells.empty());
+    if (ImGui::Button(T("Сбросить"))) { g_zone.ok = false; g_zone.pts.clear(); g_draft.clear(); g_brushCells.clear(); if (g_pickZone) { g_pick = false; g_pickZone = false; } }
+    ImGui::EndDisabled();
     if (g_drawTool == 2 && g_pickZone) {
         ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(NL(T("радиус кисти, м")), &g_brushR, 10, 300, "%.0f");
         if (g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }

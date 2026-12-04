@@ -1366,7 +1366,18 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
                 const V3 P = shape[k], Q = shape[std::min(k + 1, n)], Pm = shape[std::max(k - 1, 0)];
                 float dx = Q.x - Pm.x, dz = Q.z - Pm.z, dl = std::max(0.01f, hypotf(dx, dz)); const float nx = -dz / dl, nz = dx / dl;
                 const float y = ya + (yb - ya) * k / std::max(1, n);
-                for (float o : { -5.0f, 0.0f, 5.0f }) lv.push_back({ P.x + nx * o, y, P.z + nz * o }); }
+                for (float o : { -5.0f, 0.0f, 5.0f }) lv.push_back({ P.x + nx * o, y, P.z + nz * o });
+                // soft sides (user 2026-12-04: "the edges are cliffs - make them gentle"): beyond the road the ground
+                // eases back to its own height over twice the height difference (a 1:2 slope), at least 8 m
+                for (float sd : { -1.0f, 1.0f }) {
+                    const float g0 = eng::TerrainHeight(P.x + nx * sd * 7, P.z + nz * sd * 7), dh = y - g0;
+                    const float w = std::max(8.0f, fabsf(dh) * 2);
+                    for (float o = 7; o < 5 + w; o += 3) {
+                        const float f = 1 - (o - 5) / w, px = P.x + nx * sd * o, pz = P.z + nz * sd * o;
+                        const float gh = eng::TerrainHeight(px, pz);
+                        lv.push_back({ px, gh + (y - gh) * f * f * (3 - 2 * f), pz });   // smoothstep: no kink at the top or bottom
+                    }
+                } }
             ++raised;
             j.ha = ya; j.hb = yb; j.absH = true;
         } else if (bridge) { j.ha = ya; j.hb = yb; j.absH = true; }
