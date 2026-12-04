@@ -878,6 +878,7 @@ static void IcAutoSelf(std::vector<InfPiece>& route, std::vector<InfPiece>* rout
                 ok = lineCut(r1, 0, par ? (int)-p1 : 0) && lineCut(r1, 1, par ? (int)-p2 : 0) && (!par || (lineCut(r2, 0, (int)p1) && lineCut(r2, 1, (int)p2)));
                 if (!ok) { g_infJoints.resize(nj); continue; }
                 route.swap(r1); if (par) route2->swap(r2);
+                for (auto& pc : g_icPieces) Log("icpiece road %d%s%s %.0f %.0f -> %.0f %.0f h %.1f %.1f", pc.road, pc.bridge ? " bridge" : "", pc.curve ? " arc" : "", pc.a.x, pc.a.z, pc.b.x, pc.b.z, pc.ha, pc.hb);
                 IcJobs(g_icPieces, g_icC, extra); ++made; found = true;
                 Log("interchange self: type %d size %d at %.0f %.0f, crossing %.0f deg%s, %d pieces", g_icType, g_icSize, C.x, C.z, th * 180 / kPi, par ? ", both roads dual" : "", (int)g_icPieces.size());
             }
