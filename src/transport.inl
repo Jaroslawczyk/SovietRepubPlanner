@@ -1345,17 +1345,28 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
 // stood 10 m up at its end, a wall between. Now the ground itself is raised (lowered for a cutting) along every such
 // piece, the full road width, rising evenly, before the pieces are built; every piece then carries absolute heights.
 static std::vector<eng::InstantJob> g_embJobs; static bool g_embWait = false; static DWORD g_embT = 0;
+static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0);
 static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     std::vector<V3> lv; int raised = 0;
+    V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };   // the road as built: an arc piece continues the one before it
     for (auto& j : jobs) {
         if (j.kind != 1) continue;
+        std::vector<V3> shape; V3 tEnd;
+        {   const bool cont = !j.mgr && hypotf(j.a.x - endPrev.x, j.a.z - endPrev.z) < 0.5f;
+            const int ns = std::max(2, (int)(hypotf(j.b.x - j.a.x, j.b.z - j.a.z) / 3));
+            PieceShape(j.a, j.b, j.curve && cont, tPrev, ns, shape, tEnd, 0); tPrev = tEnd; endPrev = j.b; }
         float ya = eng::TerrainHeight(j.a.x, j.a.z) + j.ha, yb = eng::TerrainHeight(j.b.x, j.b.z) + j.hb;
         const bool bridge = j.lineType == 10, tunnel = j.type.find("tunnel") != std::string::npos;
         if (!bridge && !tunnel && (fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f)) {
             float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z); if (L < 1) continue;
-            float nx = -(j.b.z - j.a.z) / L, nz = (j.b.x - j.a.x) / L; int n = std::max(2, (int)(L / 3));
-            for (int k = 0; k <= n; ++k) { float t = (float)k / n, x = j.a.x + (j.b.x - j.a.x) * t, z = j.a.z + (j.b.z - j.a.z) * t, y = ya + (yb - ya) * t;
-                for (float o : { -5.0f, 0.0f, 5.0f }) lv.push_back({ x + nx * o, y, z + nz * o }); }
+            // along the piece's own curve (an arc of a loop ran 8 m off its chord: the road stood beside the raised
+            // ground - refused, 69 deg cloverleaf 2026-12-04)
+            const int n = (int)shape.size() - 1;
+            for (int k = 0; k <= n; ++k) {
+                const V3 P = shape[k], Q = shape[std::min(k + 1, n)], Pm = shape[std::max(k - 1, 0)];
+                float dx = Q.x - Pm.x, dz = Q.z - Pm.z, dl = std::max(0.01f, hypotf(dx, dz)); const float nx = -dz / dl, nz = dx / dl;
+                const float y = ya + (yb - ya) * k / std::max(1, n);
+                for (float o : { -5.0f, 0.0f, 5.0f }) lv.push_back({ P.x + nx * o, y, P.z + nz * o }); }
             ++raised;
             j.ha = ya; j.hb = yb; j.absH = true;
         } else if (bridge) { j.ha = ya; j.hb = yb; j.absH = true; }
@@ -1481,7 +1492,7 @@ static void InfBuild() {
 // The plan drawn as the game builds it (user 2026-12-02: "your plan is crooked against what is built, the zone layer
 // shows the road right"): an arc piece continues the direction the piece before it ends with - the circle from a, tangent
 // t there, through b; its end direction is t mirrored on the chord. Points from a to b (n + 1), the end direction in tEnd.
-static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0) {
+static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR) {
     out.clear();
     // bendR > 0: the game's own arc piece - an arc of that radius from a until it heads for b, then straight (ramps: 25 m)
     if (arc && bendR > 0) {
