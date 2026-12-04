@@ -455,6 +455,7 @@ static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<en
         const InfKind& k = p.bridge ? bk : ow && g_icOneWayKind == 0 ? kInfRoads[7] : rk;
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub;
         j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.curve = p.curve;
+        if (p.road == 2) j.arcR = -1;   // ramps: the 25 m bend and straight they were laid out for (exact arcs: 15 of 92 refused)
         if (ow) j.oneWay = (p.b.x - p.a.x) * p.flow.x + (p.b.z - p.a.z) * p.flow.z > 0 ? 1 : 2;
         jobs.push_back(j);
     }
@@ -799,7 +800,7 @@ void IcDraw() {
     V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };
     for (auto& p : g_icPieces) {
         const bool cont = hypotf(p.a.x - endPrev.x, p.a.z - endPrev.z) < 0.5f;
-        std::vector<V3> shape; V3 tEnd; PieceShape(p.a, p.b, p.curve && cont, tPrev, 6, shape, tEnd); tPrev = tEnd; endPrev = p.b;   // arcs as built
+        std::vector<V3> shape; V3 tEnd; PieceShape(p.a, p.b, p.curve && cont, tPrev, 6, shape, tEnd, p.road == 2 ? 25.0f : 0.0f); tPrev = tEnd; endPrev = p.b;   // arcs as built (ramps: the 25 m bend)
         std::vector<V3> seg;
         for (int k = 0; k <= 6; ++k) { V3 w = shape[k]; w.y = eng::TerrainHeight(w.x, w.z) + p.ha + (p.hb - p.ha) * k / 6 + 0.5f; seg.push_back(w); }
         ImU32 col = p.bridge ? IM_COL32(70, 140, 230, 220) : p.road == 2 ? IM_COL32(255, 200, 60, 200) : p.ha > 1 || p.hb > 1 ? IM_COL32(240, 150, 40, 200) : IM_COL32(255, 140, 30, 175);
@@ -967,6 +968,31 @@ static void AutoIcTest() {
 // road type in the piece struct (with DistrictPlanner.piecedump "f7a0 -N" afterwards)
 // test: DistrictPlanner.roadfield "build" - an asphalt road and a one-lane road at the view centre (along x, 30 m apart);
 // "dump [off val]" - the fields of the road pieces within 80 m of the view centre logged (and one int set)
+// test: DistrictPlanner.mgrdump "tag" - the road construction manager dumped (eng::DumpRoadMgr)
+static void MgrDumpTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.mgrdump";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    char t[32] = "x"; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%31s", t); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    eng::DumpRoadMgr(t);
+}
+// test: DistrictPlanner.arcrtest "R1 R2 ..." - at the view centre, for each radius a straight piece east 60 m and then
+// an arc piece (curve) to a point 80 m east, 80 m north of its end; R 0 leaves the game's value; rows 120 m apart
+static void ArcRTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.arcrtest";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    V3 c; if (!ViewCentre(c)) return;
+    std::vector<float> rs; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { float r; while (fscanf(f, "%f", &r) == 1) rs.push_back(r); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    std::vector<eng::InstantJob> jobs; const InfKind& rk = kInfRoads[2];
+    for (size_t k = 0; k < rs.size(); ++k) {
+        float x0 = c.x - 120 + 130.0f * k, z0 = c.z - 60;
+        auto P = [&](float x, float z) { V3 p{ x, 0, z }; p.y = eng::TerrainHeight(x, z); return p; };
+        eng::InstantJob s; s.kind = 1; s.type = rk.tool; s.lineType = rk.type; s.sub = rk.sub; s.a = P(x0, z0); s.b = P(x0, z0 + 60); jobs.push_back(s);
+        eng::InstantJob a = s; a.a = s.b; a.b = P(x0 + 80, z0 + 140); a.curve = true; a.arcR = rs[k]; jobs.push_back(a);
+    }
+    eng::QueueInstant(jobs); Log("arcrtest: %zu radii at %.0f %.0f", rs.size(), c.x, c.z);
+}
 static void RoadFieldTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.roadfield";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
@@ -1105,4 +1131,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
