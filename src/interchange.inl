@@ -51,8 +51,10 @@ static bool g_icRail = false;
 static int g_icRType = IR_BRANCH, g_icSize = 1;
 static float g_icRRadius = 250;
 // sizes: loop radius / stretch for roads, curve radius for rail (small / medium / large)
-static const float kIcSizeR[3] = { 25, 40, 60 }, kIcSizeSt[3] = { 0.6f, 1.0f, 1.4f }, kIcSizeGrade[3] = { 0.11f, 0.09f, 0.07f }, kIcSizeRail[3] = { 150, 250, 400 };
-static const char* kIcSizeName[3] = { "малая", "средняя", "большая" };
+// four sizes (user 2026-12-04: "make the small ones smaller; the small become medium, the medium large, the large huge")
+static const int kIcSizeN = 4;
+static const float kIcSizeR[4] = { 20, 25, 40, 60 }, kIcSizeSt[4] = { 0.45f, 0.6f, 1.0f, 1.4f }, kIcSizeGrade[4] = { 0.12f, 0.11f, 0.09f, 0.07f }, kIcSizeRail[4] = { 120, 150, 250, 400 };
+static const char* kIcSizeName[4] = { "малая", "средняя", "большая", "огромная" };
 static void IcSetSize(int k) { g_icSize = k; g_icRadius = kIcSizeR[k]; g_icStretch = kIcSizeSt[k]; g_icRRadius = kIcSizeRail[k]; }
 static std::vector<IcPiece> g_icPieces;
 static float g_icReach = 0;
@@ -331,7 +333,7 @@ static void IcGenerate() {
             // a short stub off the road at an obtuse angle (45 deg to it), one arc of one radius, the same stub into the
             // other road - symmetric, the arc's centre on the bisector; its radius follows from the stubs (R = the point
             // where the stub's normal meets the bisector), the stubs start where the radius is the loop's or wider.
-            const float bmin = std::max(24.0f, Bh + 40), stub = 35, th = 55 * kPi / 180;   // (20 m stubs: the arc ran 14 m from the second road's embankment - refused)
+            const float bmin = std::max(24.0f, Bh + 25 + 15 * st), stub = 35, th = 55 * kPi / 180;   // (20 m stubs: the arc ran 14 m from the second road's embankment - refused)
             const IcV d0 = rot(e1, sT * th), d1 = rot({ -e2.x, -e2.z }, -sT * th);
             const IcV n0{ -d0.z * sT, d0.x * sT };                       // toward the arc's centre
             float q = bmin, Rl = R;
@@ -858,7 +860,7 @@ static void IcAutoSelf(std::vector<InfPiece>& route, std::vector<InfPiece>* rout
             if (par) { float a = p2 * D / 2 / icDot(m, nS), b = p1 * D / 2 / icDot(sd, nM); C = icAdd(icAdd(C, m, a), sd, b); }
             bool ok = false;
             for (int variant = 0; variant < 3 && !ok; ++variant) {
-                g_icType = variant < 2 ? IC_CLOVER : IC_DIAMOND; IcSetSize(variant == 0 ? 1 : 0);
+                g_icType = variant < 2 ? IC_CLOVER : IC_DIAMOND; IcSetSize(variant == 0 ? 1 : 0);   // (sizes: 0 small, 1 medium = the former small)
                 g_icMainDual = g_icDual = par; g_icDualD = D; g_icExisting = false; g_icPlaced = true;
                 g_icC = { C.x, 0, C.z }; g_icDir = atan2f(m.z, m.x) * 180 / kPi; g_icAngle = th * 180 / kPi;
                 IcGenerate();
@@ -965,7 +967,7 @@ void IcBody() {
         ImGui::TextWrapped("%s", T(kIrTip[g_icRType]));
     }
     ImGui::TextUnformatted(T("размер:"));
-    for (int k = 0; k < 3; ++k) { ImGui::SameLine(); if (ImGui::RadioButton(T(kIcSizeName[k]), g_icSize == k)) { IcSetSize(k); re = true; } }
+    for (int k = 0; k < kIcSizeN; ++k) { ImGui::SameLine(); if (ImGui::RadioButton(T(kIcSizeName[k]), g_icSize == k)) { IcSetSize(k); re = true; } }
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("угол пересечения, °")), &g_icAngle, 30, 90, "%.0f");
     if (!g_icRail) {
         ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("растянуть")), &g_icStretch, 0.6f, 2.0f, "%.2f");
@@ -1042,7 +1044,7 @@ static void IcTest() {
     if (!DeleteFileW(fn.c_str())) return;
     g_icType = std::clamp(type, 0, IC_N - 1); g_icAngle = ang; g_icStretch = stc; g_icRadius = rad; g_icDir = dir; g_icOpen = true;
     if (g_icRail) { g_icRType = std::clamp(type - 100, 0, IR_N - 1); g_icRRadius = rad; }
-    if (size >= 0 && size < 3) IcSetSize(size);
+    if (size >= 0 && size < kIcSizeN) IcSetSize(size);
     g_icC = c; g_icPlaced = true; g_icExisting = false;
     IcGenerate();
     Log("ictest: type %d", g_icType);

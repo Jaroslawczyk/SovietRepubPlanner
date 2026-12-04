@@ -679,6 +679,7 @@ static const char* const kPairs[][2] = {
     { "главная дорога двойная (две параллельные)", "the main road is dual (two parallel roads)" },
     { "полуклеверный лист (петли с другой стороны)", "partial cloverleaf (loops on the other side)" },
     { "полуромб", "half diamond" },
+    { "огромная", "huge" },
     { "кольцо с путепроводом, 5 сторон", "ring with a flyover, 5 sides" },
     { "кольцо с путепроводом, 6 сторон", "ring with a flyover, 6 sides" },
     { "Пять дорог: главная идёт по мосту над кольцом, три другие примыкают к кольцу; четыре съезда с главной на кольцо.", "Five roads: the main one on a bridge over a ring, three others join the ring; four ramps from the main road to the ring." },
