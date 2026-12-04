@@ -40,8 +40,8 @@ struct IcV { float x, z; };
 // the built main road (user 2026-12-04: the plan stood straight beside a built curved dual road - "adapt to what is
 // already built"): its axis traced from the centre either way (arc length 0 at the centre), and the distance between
 // its two lines when it is a pair (0: not detected - the slider's distance)
-static std::vector<IcV> g_icAxis; static std::vector<float> g_icAxisS; static float g_icMainD = 0;
-struct IcPiece { V3 a, b; float ha = 0, hb = 0; bool bridge = false, curve = false; int road = 0; IcV flow{ 0, 0 }; };   // flow: traffic direction of a one-way piece (0: both ways)   // road: 0 main, 1 second, 2 ramp, 3 ring
+static std::vector<IcV> g_icAxis; static std::vector<float> g_icAxisS; static float g_icMainD = 0; static bool g_icMainOneLane = false;   // the built main road is one-lane (type 8)
+struct IcPiece { V3 a, b; float ha = 0, hb = 0; bool bridge = false, curve = false; int road = 0; IcV flow{ 0, 0 }; int mainEnd = 0; };   // mainEnd: 1 a, 2 b on a built main road   // flow: traffic direction of a one-way piece (0: both ways)   // road: 0 main, 1 second, 2 ramp, 3 ring
 // Rail junctions (user, 2026-12-01: "the same for rail - the ones rail has"): a flyover (one line over the other on a
 // rail bridge, no track between them), a branch (one switch off the main line) and a triangle (wye: two switches,
 // both directions of the main line into the branch)
@@ -574,9 +574,10 @@ static void IcGenerate() {
             if (pairBuilt) for (auto& p : g_icPieces) for (V3* w : { &p.a, &p.b }) { w->x += nM.x * off0; w->z += nM.z * off0; }
             struct Anchor { IcV p, d; int road; IcV farP; float u, v; }; std::vector<Anchor> an;
             auto onMain = [&](float v) { return mdual ? fabsf(fabsf(v) - DM / 2) < 1.5f : fabsf(v - off0) < 1.5f; };
-            for (auto& p : g_icPieces) if (p.road == 2 || (p.road == 1 && !mdual)) for (const V3* w : { &p.a, &p.b }) {
+            for (auto& p : g_icPieces) if (p.road == 2 || (p.road == 1 && !mdual)) for (int e = 0; e < 2; ++e) { const V3* w = e ? &p.b : &p.a;
                 const IcV P{ w->x, w->z }, d = icAdd(P, C, -1); const float u = icDot(d, m), v = icDot(d, nM);
                 if (!onMain(v)) continue;
+                p.mainEnd |= e ? 2 : 1;
                 const float v2 = v;
                 IcV A, n; axisAt(u, A, n);
                 an.push_back({ P, icAdd(icAdd(A, n, v2), P, -1), p.road, icAdd(A, n, -v2), u, v2 });
@@ -617,7 +618,7 @@ static void IcGenerate() {
                 nextAnchor:;
             }
             if (slid) { static int nl2 = 0; if (nl2++ < 20) Log("interchange: %d ramp starts slid along the built road to meet it at 65 deg", slid); }
-            if (pairBuilt) for (auto& a : an) if (a.road == 1) { IcPiece lk; lk.a = icW(icAdd(a.p, a.d)); lk.b = icW(a.farP); lk.road = 2; g_icPieces.push_back(lk); }   // (road 2: built after the second road leading into it - built first, the line into its node was refused)
+            if (pairBuilt) for (auto& a : an) if (a.road == 1) { IcPiece lk; lk.a = icW(icAdd(a.p, a.d)); lk.b = icW(a.farP); lk.road = 2; lk.mainEnd = 3; g_icPieces.push_back(lk); }   // (road 2: built after the second road leading into it - built first, the line into its node was refused)
             static int nl = 0; if (nl++ < 20) Log("interchange: ramps fitted to the built road (axis %d points, %.0f m): %d ramp ends on it, moved up to %.1f m", (int)g_icAxis.size(), g_icAxisS.back() - g_icAxisS.front(), (int)an.size(), worst);
         }
     }
@@ -666,10 +667,13 @@ static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<en
     for (int pass = 0; pass < 2; ++pass) for (auto& p : order) {
         if ((p.road == 2) != (pass == 1)) continue;
         const bool ow = !rail && g_icOneWay && (p.flow.x != 0 || p.flow.z != 0) && (g_icOneWayKind == 0 || p.bridge || InfAsphalt(rk));
-        const InfKind& k = p.bridge ? bk : ow && g_icOneWayKind == 0 ? kInfRoads[7] : rk;
+        // a built one-lane main road takes no other kind of road in the middle of a piece, a one-lane one it does (in
+        // game 2026-12-05): the piece of a ramp / second road touching it is one-lane, the rest joins at its node
+        const bool olJoin = !rail && g_icExisting && g_icMainOneLane && p.mainEnd && !p.bridge;
+        const InfKind& k = p.bridge ? bk : (ow && g_icOneWayKind == 0) || olJoin ? kInfRoads[7] : rk;
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub;
         j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.curve = p.curve;
-        if (ow) j.oneWay = (p.b.x - p.a.x) * p.flow.x + (p.b.z - p.a.z) * p.flow.z > 0 ? 1 : 2;
+        if (ow || (olJoin && (p.flow.x != 0 || p.flow.z != 0))) j.oneWay = (p.b.x - p.a.x) * p.flow.x + (p.b.z - p.a.z) * p.flow.z > 0 ? 1 : 2;
         jobs.push_back(j);
     }
 }
@@ -1022,10 +1026,12 @@ static void IcAlignToRoad() {
     if (g_icAxis.size() < 2) { g_icAxis.clear(); g_icAxisS.clear(); }
     const IcV C = icAdd(q1, n1, off / 2);
     g_icC.x = C.x; g_icC.z = C.z; g_icDir = atan2f(d1.z, d1.x) * 180 / kPi;
+    {   std::vector<eng::NetPiece> NP; std::vector<eng::NetNode> NN; eng::ListNetPieces(0xf7a0, NP, NN); float bt = 1e9f; g_icMainOneLane = false;
+        for (auto& np : NP) for (auto& q : np.pts) { float d = hypotf(q.x - q1.x, q.z - q1.z); if (d < bt) { bt = d; g_icMainOneLane = np.type == 8; } } }
     if (off != 0) { g_icMainDual = true; g_icMainD = fabsf(off); }
     else g_icMainDual = false;
     Log("interchange: main road = the built road %.1f m away, direction %.0f deg, %s, axis traced %.0f m back / %.0f m on",
-        bd, g_icDir, off != 0 ? "a pair" : "single", g_icAxis.empty() ? 0.0f : -g_icAxisS.front(), g_icAxis.empty() ? 0.0f : g_icAxisS.back());
+        bd, g_icDir, off != 0 ? (g_icMainOneLane ? "a one-lane pair" : "a pair") : (g_icMainOneLane ? "single one-lane" : "single"), g_icAxis.empty() ? 0.0f : -g_icAxisS.front(), g_icAxis.empty() ? 0.0f : g_icAxisS.back());
     if (off != 0) Log("interchange: its lines %.1f m apart", fabsf(off));
     g_icExisting = true;
 }
@@ -1249,7 +1255,8 @@ static void OnePieceTest() {
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
     float v[4] = {}; int cv = 0; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %f %f %d", &v[0], &v[1], &v[2], &v[3], &cv); fclose(f); } }
     if (!DeleteFileW(fn.c_str())) return;
-    const InfKind& rk = kInfRoads[2]; eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub; j.curve = cv != 0;
+    const InfKind& rk = kInfRoads[cv >= 10 ? std::clamp(cv / 10, 0, (int)INF_N(kInfRoads) - 1) : 2]; cv %= 10;   // (5th number: 10 * road kind + curve flag)
+    eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub; j.curve = cv != 0;
     j.a = { v[0], 0, v[1] }; j.b = { v[2], 0, v[3] }; j.a.y = eng::TerrainHeight(j.a.x, j.a.z); j.b.y = eng::TerrainHeight(j.b.x, j.b.z);
     {   std::string pr; char t[24]; for (int k = 0; k <= 20; ++k) { float x = v[0] + (v[2] - v[0]) * k / 20, z = v[1] + (v[3] - v[1]) * k / 20; snprintf(t, sizeof(t), " %.2f", eng::TerrainHeight(x, z)); pr += t; }
         Log("onepiece ground every 1/20:%s", pr.c_str()); }
