@@ -2382,8 +2382,8 @@ static void GameThreadTick() {
                     // a reversed variant: the ends' snap rules go with them (its end on the node was left unsnapped)
                     const bool swapped = hypotf(v.first.x - a.x, v.first.z - a.z) > hypotf(v.first.x - b.x, v.first.z - b.z);
                     gx::g_noSnapA = swapped ? nsB : nsA; gx::g_noSnapB = swapped ? nsA : nsB;
-                    if (!gx::LineProbe(0xf7a0, j.lineType, 0, -20, tn, v.first, v.second)) continue;
-                    code = gx::LineRaw(0xf7a0, j.lineType, 0, -20, tn, v.first, v.second);
+                    if (!gx::LineProbe(0xf7a0, j.lineType, j.lineType == 10 ? j.sub : 0, -20, tn, v.first, v.second)) continue;   // (a bridge keeps its kind: sub 0 built a wooden one as steel, 2026-12-04)
+                    code = gx::LineRaw(0xf7a0, j.lineType, j.lineType == 10 ? j.sub : 0, -20, tn, v.first, v.second);
                     Log("street piece %.0f %.0f -> %.0f %.0f: variant %.0f %.0f -> %.0f %.0f %s", a.x, a.z, b.x, b.z, v.first.x, v.first.z, v.second.x, v.second.z, code == 1 ? "built" : "passed the probe, refused");
                     if (code == 1) break;
                 }
