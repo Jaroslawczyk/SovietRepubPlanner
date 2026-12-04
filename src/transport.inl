@@ -777,7 +777,7 @@ static void InfMakeRoute() {
         q.push_back(pts.back()); fx.push_back(1); qt.push_back(tunTo.back()); qs.push_back(skipTo.back());
         if (joinEnd && q.size() >= 2) fx[q.size() - 2] = 1;
         const std::vector<V3> q0 = q; int moved = 0;
-        for (int it = 0; it < 40; ++it) {   // (40: still wavy - user 2026-12-04 "crooked, askew"; 120 / 120 m: the parallel line fell into 10 m pieces - refused)
+        for (int it = 0; it < 40; ++it) {   // (55..120 passes / 75..120 m: smoother, but a parallel arc ran round a 50 m circle and blocked the line - see docs/lessons.md)   // (40: still wavy - user 2026-12-04 "crooked, askew"; 120 / 120 m: the parallel line fell into 10 m pieces - refused)
             for (size_t i = 1; i + 1 < q.size(); ++i) {
                 if (fx[i]) continue;
                 V3 m{ (q[i - 1].x + q[i + 1].x) / 2, 0, (q[i - 1].z + q[i + 1].z) / 2 };
@@ -1348,6 +1348,17 @@ static std::vector<eng::InstantJob> g_embJobs; static bool g_embWait = false; st
 static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0);
 static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     std::vector<V3> lv; int raised = 0;
+    // the other roads of this build: a soft side stops 15 m short of them (a slope reaching under the parallel line 22 m
+    // off left a step beside it - its pieces were refused)
+    std::vector<std::pair<V3, V3>> segs; for (auto& j : jobs) if (j.kind == 1) segs.push_back({ j.a, j.b });
+    auto nearOther = [&](float x, float z, const eng::InstantJob& self) {
+        for (auto& sg : segs) {
+            if (hypotf(sg.first.x - self.a.x, sg.first.z - self.a.z) < 0.5f && hypotf(sg.second.x - self.b.x, sg.second.z - self.b.z) < 0.5f) continue;
+            const float dx = sg.second.x - sg.first.x, dz = sg.second.z - sg.first.z, l2 = dx * dx + dz * dz;
+            const float t = l2 > 1e-6f ? std::clamp(((x - sg.first.x) * dx + (z - sg.first.z) * dz) / l2, 0.0f, 1.0f) : 0;
+            if (hypotf(sg.first.x + dx * t - x, sg.first.z + dz * t - z) < 15) return true;
+        }
+        return false; };
     V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };   // the road as built: an arc piece continues the one before it
     for (auto& j : jobs) {
         if (j.kind != 1) continue;
@@ -1374,6 +1385,7 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
                     const float w = std::max(8.0f, fabsf(dh) * 2);
                     for (float o = 7; o < 5 + w; o += 3) {
                         const float f = 1 - (o - 5) / w, px = P.x + nx * sd * o, pz = P.z + nz * sd * o;
+                        if (nearOther(px, pz, j)) break;
                         const float gh = eng::TerrainHeight(px, pz);
                         lv.push_back({ px, gh + (y - gh) * f * f * (3 - 2 * f), pz });   // smoothstep: no kink at the top or bottom
                     }
