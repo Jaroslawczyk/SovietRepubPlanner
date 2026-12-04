@@ -1392,7 +1392,9 @@ static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
     std::vector<eng::InstantJob> icJobs;
     g_infJoints.clear();
-    if (g_infAutoIc && g_infNet == 0) IcAutoSelf(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, icJobs);
+    std::vector<eng::InstantJob> selfIc;                // interchanges at the route's own crossings: built first, the route's
+    // biarc joins then continue their line ends (the game takes an arc's start direction from the piece built there)
+    if (g_infAutoIc && g_infNet == 0) IcAutoSelf(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, selfIc);
     if (g_infAutoIc && g_infNet == 0) IcAutoForRoute(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, icJobs);
     if (g_infNet == 0) InfSplitCrossings(g_infRoute, g_infRoute2);
     for (auto& st : g_infStationList) {                  // stations first: the track pieces then join their track ends
@@ -1400,6 +1402,7 @@ static void InfBuild() {
         jobs.push_back(j);
     }
     const size_t nSt = jobs.size();
+    jobs.insert(jobs.end(), selfIc.begin(), selfIc.end());
     // joining pieces first, drawn from the existing line: a rail piece then takes the track's tangent and bends off it
     // as a switch; a road piece starting on the middle of a road is split into a T (a piece ending there was refused)
     for (auto& p : g_infRoute) if (p.join) {

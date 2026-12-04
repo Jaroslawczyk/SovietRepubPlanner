@@ -603,11 +603,40 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
     if (made || skipped) Log("interchange auto: %d diamonds, %d crossings skipped", made, skipped);
 }
 
+// pieces from A (the road there runs in direction t, the piece before ends so) to B: an arc of the circle tangent to t, in
+// pieces of 60 m at most along it (a 200 m arc piece was refused), each continuing the one before
+static void IcArcPieces(V3 A, IcV t, V3 B, const InfPiece& tmpl, std::vector<InfPiece>& out) {
+    std::vector<V3> sh; V3 te; PieceShape(A, B, true, { t.x, 0, t.z }, 64, sh, te);
+    float len = 0; for (size_t k = 1; k < sh.size(); ++k) len += hypotf(sh[k].x - sh[k - 1].x, sh[k].z - sh[k - 1].z);
+    const int n = std::max(1, (int)ceilf(len / 60));
+    V3 prev = A;
+    for (int q = 1; q <= n; ++q) {
+        V3 P = q == n ? B : sh[64 * q / n]; if (q < n) P.y = eng::TerrainHeight(P.x, P.z);
+        InfPiece c = tmpl; c.a = prev; c.b = P; c.ha = c.hb = 0; c.curve = true; c.bridge = c.tunnel = false; c.join = 0; c.rev = false;
+        out.push_back(c); prev = P;
+    }
+}
+// from P (direction t0) to Q arriving in direction t1: a biarc - two arcs meeting at J, the second ending exactly in t1 -
+// when both arcs are Rmin or wider; else one straight piece
+static void IcBiarc(V3 P, IcV t0, V3 Q, IcV t1, float Rmin, const InfPiece& tmpl, std::vector<InfPiece>& out) {
+    IcV v{ Q.x - P.x, Q.z - P.z }; const float vv = icDot(v, v);
+    IcV ts{ t0.x + t1.x, t0.z + t1.z }; const float b = icDot(v, ts), a = 2 * (icDot(t0, t1) - 1);
+    const float d = fabsf(a) < 1e-5f ? (b > 1e-4f ? vv / (2 * b) : -1) : (b - sqrtf(std::max(0.0f, b * b - a * vv))) / a;
+    auto rad = [](V3 A, IcV t, V3 B) { float cx = B.x - A.x, cz = B.z - A.z, cr = t.x * cz - t.z * cx; return fabsf(cr) < 1e-4f ? 1e9f : fabsf((cx * cx + cz * cz) / (2 * cr)); };
+    if (vv > 1 && d > 0.5f && d < sqrtf(vv)) {
+        IcV Q0 = icAdd({ P.x, P.z }, t0, d), Q1 = icAdd({ Q.x, Q.z }, t1, -d);
+        V3 J{ (Q0.x + Q1.x) / 2, 0, (Q0.z + Q1.z) / 2 }; J.y = eng::TerrainHeight(J.x, J.z);
+        IcV tJ = icNorm({ Q1.x - Q0.x, Q1.z - Q0.z });
+        if (rad(P, t0, J) >= Rmin && rad(J, tJ, Q) >= Rmin) { IcArcPieces(P, t0, J, tmpl, out); IcArcPieces(J, tJ, Q, tmpl, out); return; }
+    }
+    InfPiece c = tmpl; c.a = P; c.b = Q; c.ha = c.hb = 0; c.curve = false; c.bridge = c.tunnel = false; c.join = 0; c.rev = false; out.push_back(c);
+}
 // cut a route line round the interchange line o + dir * [lo, hi]: the run of pieces next to it (the one lying along it
-// nearest o, and its neighbours while they stay within its half length + 25 m of o) is dropped; the piece leaving that
-// circle is trimmed at it and joined to the nearer line end by a straight piece. The route need not run straight there.
+// nearest o, and its neighbours while they stay within its half length + 70 m of o) is dropped; where the route leaves
+// and re-enters that circle it is cut on its own curve and joined to the nearer line end by a biarc - tangent to the route
+// and to the line (user 2026-12-02: "sharp angles"; the straight joins left kinks). The route need not run straight there.
 static bool IcCutRouteLine(std::vector<InfPiece>& L, IcV o, IcV dir, float lo, float hi, V3& Lm, V3& Lp) {
-    const float rho = std::max(fabsf(lo), fabsf(hi)) + 25;
+    const float rho = std::max(fabsf(lo), fabsf(hi)) + 70;
     auto w = [](IcV p) { V3 v{ p.x, 0, p.z }; v.y = eng::TerrainHeight(v.x, v.z); return v; };
     Lm = w(icAdd(o, dir, lo)); Lp = w(icAdd(o, dir, hi));
     auto dist = [&](const V3& p) { return hypotf(p.x - o.x, p.z - o.z); };
@@ -616,7 +645,6 @@ static bool IcCutRouteLine(std::vector<InfPiece>& L, IcV o, IcV dir, float lo, f
         const InfPiece& r = L[i]; if (r.join) continue;
         IcV t{ r.b.x - r.a.x, r.b.z - r.a.z }; float l = icLen(t); if (l < 1) continue;
         if (fabsf(icDot(t, dir)) / l < 0.7f) continue;
-        // distance from o to the segment
         float u = std::clamp(((o.x - r.a.x) * t.x + (o.z - r.a.z) * t.z) / (l * l), 0.0f, 1.0f);
         float d = hypotf(r.a.x + t.x * u - o.x, r.a.z + t.z * u - o.z);
         if (d < bd) { bd = d; seed = (int)i; }
@@ -627,23 +655,41 @@ static bool IcCutRouteLine(std::vector<InfPiece>& L, IcV o, IcV dir, float lo, f
     while (i1 + 1 < (int)L.size() && dist(L[i1].b) < rho && hypotf(L[i1 + 1].a.x - L[i1].b.x, L[i1 + 1].a.z - L[i1].b.z) < 0.5f) ++i1;
     if (dist(L[i0].a) < rho || dist(L[i1].b) < rho) return false;   // the route starts / ends inside the interchange
     for (int i = i0; i <= i1; ++i) if (L[i].bridge || L[i].tunnel) return false;
-    auto cross = [&](const V3& a, const V3& b) {                       // the point of a -> b at rho from o (a outside, b inside)
-        float lo2 = 0, hi2 = 1;
-        for (int it = 0; it < 30; ++it) { float m = (lo2 + hi2) / 2; V3 q{ a.x + (b.x - a.x) * m, 0, a.z + (b.z - a.z) * m }; (dist(q) > rho ? lo2 : hi2) = m; }
-        V3 q{ a.x + (b.x - a.x) * lo2, 0, a.z + (b.z - a.z) * lo2 }; q.y = eng::TerrainHeight(q.x, q.z); return q; };
+    // each piece's start direction, as the game builds it (an arc continues the piece before)
+    std::vector<V3> tStart(L.size());
+    {   V3 t{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };
+        for (size_t k = 0; k < L.size(); ++k) {
+            const bool cont = hypotf(L[k].a.x - endPrev.x, L[k].a.z - endPrev.z) < 0.5f;
+            V3 ch{ L[k].b.x - L[k].a.x, 0, L[k].b.z - L[k].a.z }; float cl = std::max(0.01f, hypotf(ch.x, ch.z));
+            tStart[k] = cont && hypotf(t.x, t.z) > 0.5f ? t : V3{ ch.x / cl, 0, ch.z / cl };
+            std::vector<V3> sh; V3 te; PieceShape(L[k].a, L[k].b, L[k].curve && !L[k].rev && cont, tStart[k], 4, sh, te); t = te; endPrev = L[k].b;
+        }
+    }
+    // the point where piece k's own curve crosses the circle, and the road's direction there
+    auto crossOn = [&](int k, bool fromA, V3& X, IcV& tX) {
+        const InfPiece& r = L[k]; std::vector<V3> sh; V3 te;
+        PieceShape(r.a, r.b, r.curve && !r.rev, tStart[k], 96, sh, te);
+        int at = -1;
+        for (int q = 0; q + 1 < (int)sh.size(); ++q) { bool in0 = dist(sh[q]) < rho, in1 = dist(sh[q + 1]) < rho; if (in0 != in1) { at = q; if (fromA) break; } }
+        if (at < 0) at = fromA ? 95 : 0;
+        X = sh[at + (fromA ? 0 : 1)]; X.y = eng::TerrainHeight(X.x, X.z);
+        tX = icNorm({ sh[at + 1].x - sh[at].x, sh[at + 1].z - sh[at].z });
+    };
     auto nearer = [&](const V3& p) { return hypotf(p.x - Lm.x, p.z - Lm.z) < hypotf(p.x - Lp.x, p.z - Lp.z) ? Lm : Lp; };
+    auto inward = [&](const V3& e) { return hypotf(e.x - Lm.x, e.z - Lm.z) < 1 ? dir : IcV{ -dir.x, -dir.z }; };   // along the line into the interchange
+    const float Rmin = 30;
     std::vector<InfPiece> mid;
-    {   InfPiece r = L[i0]; V3 P = cross(r.a, r.b);
-        InfPiece keep = r; keep.b = P; keep.hb = 0; keep.curve = false;
-        InfPiece c = r; c.a = hypotf(P.x - r.a.x, P.z - r.a.z) >= 12 ? P : r.a; c.b = nearer(c.a); c.ha = c.hb = 0; c.curve = false;
-        if (hypotf(P.x - r.a.x, P.z - r.a.z) >= 12) mid.push_back(keep);
-        if (hypotf(c.b.x - c.a.x, c.b.z - c.a.z) > 0.5f) mid.push_back(c); }
-    {   InfPiece r = L[i1]; V3 Q = cross(r.b, r.a);
-        InfPiece keep = r; keep.a = Q; keep.ha = 0; keep.curve = false;
-        InfPiece c = r; c.b = hypotf(r.b.x - Q.x, r.b.z - Q.z) >= 12 ? Q : r.b; c.a = nearer(c.b); c.ha = c.hb = 0; c.curve = false;
-        if (hypotf(c.b.x - c.a.x, c.b.z - c.a.z) > 0.5f) mid.push_back(c);
-        if (hypotf(r.b.x - Q.x, r.b.z - Q.z) >= 12) mid.push_back(keep); }
-    if (i1 + 1 < (int)L.size()) L[i1 + 1].curve = false;              // (its start direction changed)
+    {   InfPiece r = L[i0]; V3 P; IcV tP; crossOn(i0, true, P, tP);
+        InfPiece keep = r; keep.b = P; keep.hb = 0;                     // the same curve up to P
+        if (hypotf(P.x - r.a.x, P.z - r.a.z) >= 12) mid.push_back(keep); else { P = r.a; tP = { tStart[i0].x, tStart[i0].z }; }
+        V3 E = nearer(P); IcBiarc(P, tP, E, inward(E), Rmin, r, mid); }
+    {   InfPiece r = L[i1]; V3 Q; IcV tQ; crossOn(i1, false, Q, tQ);
+        const bool keepIt = hypotf(r.b.x - Q.x, r.b.z - Q.z) >= 12;
+        if (!keepIt) { Q = r.b; std::vector<V3> sh; V3 te; PieceShape(r.a, r.b, r.curve && !r.rev, tStart[i1], 4, sh, te); tQ = { te.x, te.z }; }
+        V3 E = nearer(Q); IcV out = inward(E); out = { -out.x, -out.z };
+        IcBiarc(E, out, Q, tQ, Rmin, r, mid);
+        InfPiece keep = r; keep.a = Q; keep.ha = 0;                     // the same curve on from Q
+        if (keepIt) mid.push_back(keep); }
     L.erase(L.begin() + i0, L.begin() + i1 + 1);
     L.insert(L.begin() + i0, mid.begin(), mid.end());
     return true;
