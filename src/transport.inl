@@ -763,11 +763,48 @@ static void InfMakeRoute() {
     // at nice angles"): the path every 25 m, each point pulled half way to the middle of its neighbours, 40 times, like a
     // rope pulled tight - zigzags and sharp bends become even, gentle curves, straights stay straight. A point moves only
     // onto free, dry ground and at most 60 m from the path found; the ends, bridge ends, tunnel portals and stations stay.
+    // straight approaches to bridges (user 2026-12-04: "before the bridge a crooked bend - many extra points; lead the
+    // road straight, then turn smoothly"): each bridge's line (bank to bank) is carried on 45 m beyond both banks as a
+    // fixed point; points nearer the bank on that side are dropped; the smoothing then turns the road before it
+    std::vector<V3> leadIn;
+    if (false && g_infSmooth && !railNet && !g_infFillets && pts.size() >= 4) {   // (off: with them a stretch of the parallel line was refused, 2026-12-04)
+        auto dryFree = [&](const V3& A, const V3& B) { float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 5));
+            for (int k = 0; k <= n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n; if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) return false; } return true; };
+        int added = 0;
+        for (size_t w0 = 1; w0 + 1 < pts.size(); ++w0) {
+            if (!(pts[w0].y < kInfWater && pts[w0 - 1].y >= kInfWater)) continue;
+            size_t w1 = w0; while (w1 + 1 < pts.size() && pts[w1 + 1].y < kInfWater) ++w1;
+            if (w1 + 1 >= pts.size() || tunTo[w0] || skipTo[w0]) continue;
+            const size_t ib0 = w0 - 1, ib1 = w1 + 1;
+            const V3 B0 = pts[ib0], B1 = pts[ib1]; float dx = B1.x - B0.x, dz = B1.z - B0.z, dl = hypotf(dx, dz); if (dl < 1) continue; dx /= dl; dz /= dl;
+            V3 L1{ B1.x + dx * 45, 0, B1.z + dz * 45 }; L1.y = eng::TerrainHeight(L1.x, L1.z);
+            V3 L0{ B0.x - dx * 45, 0, B0.z - dz * 45 }; L0.y = eng::TerrainHeight(L0.x, L0.z);
+            // after the bridge: drop the points within 45 m of the far bank, then the lead-out
+            if (ib1 + 1 < pts.size() && dryFree(B1, L1)) {
+                size_t e = ib1 + 1; while (e + 1 < pts.size() && hypotf(pts[e].x - B1.x, pts[e].z - B1.z) < 50 && pts[e].y >= kInfWater && !tunTo[e] && !skipTo[e]) ++e;
+                pts.erase(pts.begin() + ib1 + 1, pts.begin() + e); tunTo.erase(tunTo.begin() + ib1 + 1, tunTo.begin() + e); skipTo.erase(skipTo.begin() + ib1 + 1, skipTo.begin() + e);
+                pts.insert(pts.begin() + ib1 + 1, L1); tunTo.insert(tunTo.begin() + ib1 + 1, 0); skipTo.insert(skipTo.begin() + ib1 + 1, 0);
+                leadIn.push_back(L1); ++added;
+            }
+            // before it: the lead-in, the points within 45 m of the near bank dropped
+            if (ib0 >= 1 && dryFree(L0, B0)) {
+                size_t s0 = ib0; while (s0 > 1 && hypotf(pts[s0 - 1].x - B0.x, pts[s0 - 1].z - B0.z) < 50 && pts[s0 - 1].y >= kInfWater && !tunTo[s0 - 1] && !skipTo[s0 - 1]) --s0;
+                pts.erase(pts.begin() + s0, pts.begin() + ib0); tunTo.erase(tunTo.begin() + s0, tunTo.begin() + ib0); skipTo.erase(skipTo.begin() + s0, skipTo.begin() + ib0);
+                pts.insert(pts.begin() + s0, L0); tunTo.insert(tunTo.begin() + s0, 0); skipTo.insert(skipTo.begin() + s0, 0);
+                leadIn.push_back(L0); ++added;
+                w0 = s0 + 1;   // (indices moved)
+            }
+            while (w0 + 1 < pts.size() && !(pts[w0].y < kInfWater)) ++w0;
+            while (w0 + 1 < pts.size() && pts[w0 + 1].y < kInfWater) ++w0;
+        }
+        if (added) Log("infrastructure: %d straight bridge approaches (45 m on the bridge's line)", added);
+    }
+    auto isLead = [&](const V3& p) { for (auto& l : leadIn) if (hypotf(l.x - p.x, l.z - p.z) < 0.5f) return true; return false; };
     if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 3) {
         std::vector<V3> q; std::vector<char> fx, qt, qs;
         for (size_t i = 0; i + 1 < pts.size(); ++i) {
             const V3 &A = pts[i], &B = pts[i + 1];
-            bool fixA = i == 0 || tunTo[i] || skipTo[i] || (i + 1 < pts.size() && (tunTo[i + 1] || skipTo[i + 1])) || A.y < kInfWater || (i > 0 && pts[i - 1].y < kInfWater) || B.y < kInfWater || (i == 1 && joinStart);
+            bool fixA = i == 0 || isLead(A) || tunTo[i] || skipTo[i] || (i + 1 < pts.size() && (tunTo[i + 1] || skipTo[i + 1])) || A.y < kInfWater || (i > 0 && pts[i - 1].y < kInfWater) || B.y < kInfWater || (i == 1 && joinStart);
             q.push_back(A); fx.push_back(fixA); qt.push_back(tunTo[i]); qs.push_back(skipTo[i]);
             bool plain = !tunTo[i + 1] && !skipTo[i + 1] && A.y >= kInfWater && B.y >= kInfWater;
             float L = hypotf(B.x - A.x, B.z - A.z); int n = plain ? (int)(L / 25) : 0;
@@ -933,6 +970,7 @@ static void InfMakeRoute() {
             else if (pts[i].y >= kInfWater && pts[i + 1].y < kInfWater && !tunTo[i + 1] && !skipTo[i + 1]) {   // a bridge's near end
                 size_t k = i + 1; while (k + 1 < n && pts[k].y < kInfWater) ++k; tg[i] = dirOf(i, k);
             }
+            else if (isLead(pts[i])) tg[i] = i + 2 < n && pts[i + 2].y < kInfWater ? dirOf(i, i + 1) : dirOf(i - 1, i);   // a bridge approach: on the bridge's line
             else if (rigid(i)) tg[i] = dirOf(i - 1, i);
             else if (rigid(i + 1)) tg[i] = dirOf(i, i + 1);
             else if (i == 1) tg[i] = dirOf(0, 1);              // the first piece starts on nothing: it stays straight
@@ -1319,8 +1357,10 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         auto isJoint = [&](const V3& q) { for (auto& j : g_infJoints) if (hypotf(j.x - q.x, j.z - q.z) < 1) return true; return false; };
         bool prevOk = k > 0 && hypotf((*L)[k - 1].b.x - p.a.x, (*L)[k - 1].b.z - p.a.z) < 0.5f && !(*L)[k - 1].bridge && !(*L)[k - 1].tunnel;
         bool nextOk = k + 1 < L->size() && hypotf((*L)[k + 1].a.x - p.b.x, (*L)[k + 1].a.z - p.b.z) < 0.5f && !(*L)[k + 1].bridge && !(*L)[k + 1].tunnel;
-        if (prevOk && !isJoint(p.a)) { (*L)[k - 1].b = p.b; (*L)[k - 1].hb = p.hb; (*L)[k - 1].curve = false; }
-        else if (nextOk && !isJoint(p.b)) { (*L)[k + 1].a = p.a; (*L)[k + 1].ha = p.ha; (*L)[k + 1].curve = false; }
+        // two arcs of one circle merged stay an arc (the inner parallel line's short arcs were all merged into straights:
+        // the line ran in chords beside a smooth main line, user 2026-12-04)
+        if (prevOk && !isJoint(p.a)) { (*L)[k - 1].b = p.b; (*L)[k - 1].hb = p.hb; (*L)[k - 1].curve = (*L)[k - 1].curve && p.curve; }
+        else if (nextOk && !isJoint(p.b)) { (*L)[k + 1].a = p.a; (*L)[k + 1].ha = p.ha; (*L)[k + 1].curve = (*L)[k + 1].curve && p.curve; }
         else { ++k; continue; }
         L->erase(L->begin() + k); ++merged;
     }
@@ -1345,6 +1385,20 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
 // stood 10 m up at its end, a wall between. Now the ground itself is raised (lowered for a cutting) along every such
 // piece, the full road width, rising evenly, before the pieces are built; every piece then carries absolute heights.
 static std::vector<eng::InstantJob> g_embJobs; static bool g_embWait = false; static DWORD g_embT = 0;
+// a late retry (user's route 2026-12-04: a parallel piece refused in the build was accepted alone a while later - the
+// game was still busy round the roads just built): 15 s after the queue ends its refused road pieces are queued once more
+static std::vector<eng::InstantJob> g_lateQueued, g_lateJobs; static int g_lateState = 0; static DWORD g_lateT = 0;
+static void QueueWithLateRetry(const std::vector<eng::InstantJob>& jobs) { eng::QueueInstant(jobs); g_lateQueued = jobs; g_lateState = 1; }
+static void LateRetryTick() {
+    if (g_lateState == 1 && !eng::InstantBusy()) {
+        std::vector<int> codes; eng::InstantResults(codes); g_lateJobs.clear();
+        for (size_t i = 0; i < g_lateQueued.size() && i < codes.size(); ++i) if (g_lateQueued[i].kind == 1 && codes[i] != 1) g_lateJobs.push_back(g_lateQueued[i]);
+        g_lateState = g_lateJobs.empty() ? 0 : 2; g_lateT = GetTickCount();
+        if (g_lateState == 2) Log("late retry: %d refused road pieces again in 15 s", (int)g_lateJobs.size());
+    } else if (g_lateState == 2 && GetTickCount() - g_lateT > 15000 && !eng::InstantBusy()) {
+        g_lateState = 0; eng::QueueInstant(g_lateJobs); Log("late retry: %d pieces queued", (int)g_lateJobs.size());
+    }
+}
 static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0);
 static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     std::vector<V3> lv; int raised = 0;
@@ -1394,7 +1448,7 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
             j.ha = ya; j.hb = yb; j.absH = true;
         } else if (bridge) { j.ha = ya; j.hb = yb; j.absH = true; }
     }
-    if (lv.empty()) { eng::QueueInstant(jobs); return; }
+    if (lv.empty()) { QueueWithLateRetry(jobs); return; }
     // the ground under the roads beside them held where it is: the levelling sets the game's 10 m ground cells, so a
     // cutting of the route tilted the ground under the parallel line 22 m away - 2 of its pieces were refused (replay
     // 2026-12-01); every other road piece within 30 m of a raised / lowered one keeps its own ground as a target too
@@ -1418,8 +1472,9 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     Log("embankments: ground raised along %d pieces (%d points) before the build", raised, (int)lv.size());
 }
 static void EmbankmentTick() {
+    LateRetryTick();
     if (!g_embWait || eng::LevelPending()) return;
-    g_embWait = false; eng::QueueInstant(g_embJobs);
+    g_embWait = false; QueueWithLateRetry(g_embJobs);
     Log("embankments: ground ready after %lu ms, %d pieces queued", GetTickCount() - g_embT, (int)g_embJobs.size()); g_embJobs.clear();
 }
 static void InfBuild() {
