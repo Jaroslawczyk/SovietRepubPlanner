@@ -1850,6 +1850,14 @@ static void GameThreadTick() {
             Log("instant build: job %zu of %zu (kind %d), game %.2f GB, free RAM %.2f GB", at, g_inst.size(), j.kind, pm.PrivateUsage / 1073741824.0, ms.ullAvailPhys / 1073741824.0);
         }
         int code;
+        if (j.kind == 18) {     // plan check: would the game take this piece on the ground as it is now (probe, nothing built)
+            V3 A = j.a, B = j.b; A.y = TerrainHeight(A.x, A.z) + j.ha; B.y = TerrainHeight(B.x, B.z) + j.hb;
+            gx::g_noSnapA = (j.noSnap & 1) != 0; gx::g_noSnapB = (j.noSnap & 2) != 0; gx::g_curveNow = false;
+            const bool ok = gx::LineProbe(j.mgr ? j.mgr : 0xf7a0, j.lineType, j.sub, -20, j.type.c_str(), A, B);
+            gx::g_noSnapA = gx::g_noSnapB = false;
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = ok ? 1 : 0; }
+            continue;
+        }
         if (j.kind == 17) {     // RE: which variants of the asphalt road piece j.a -> j.b would the game take (probes only)
             auto pr = [&](V3 p, V3 q) { p.y = TerrainHeight(p.x, p.z); q.y = TerrainHeight(q.x, q.z);
                 return (j.mgr == 0xf968 ? gx::LineProbe(0xf968, 0, 0, -20, "pedestrianway", p, q) : gx::LineProbe(0xf7a0, 1, 0, -20, "road_asphalt", p, q)) ? '1' : '0'; };

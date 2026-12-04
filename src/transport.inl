@@ -1705,19 +1705,79 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     g_embJobs = jobs; g_embWait = true; g_embT = GetTickCount();
     Log("embankments: ground raised along %d pieces (%d points) before the build", raised, (int)lv.size());
 }
+// Plan check (user 2026-12-05: "red roads in the plan where, on this ground, they will not be built - otherwise it is
+// not clear what it will build"): a while after a plan stops changing, each of its pieces is put to the game's own
+// test on the ground as it is (nothing built); the ones it would refuse are drawn bright red with a cross. Pieces on a
+// raised / lowered bed and tunnels are not tested (the ground under them changes first); arcs as their chord.
+static std::vector<std::pair<V3, V3>> g_planBad, g_planSegs; static int g_planState = 0; static size_t g_planHash = 0, g_planHashDone = 1; static DWORD g_planT = 0;
+static int g_planChecked = 0;
+static bool PlanBad(const V3& a, const V3& b) {
+    for (auto& s : g_planBad) if ((hypotf(s.first.x - a.x, s.first.z - a.z) < 1 && hypotf(s.second.x - b.x, s.second.z - b.z) < 1) ||
+                                  (hypotf(s.first.x - b.x, s.first.z - b.z) < 1 && hypotf(s.second.x - a.x, s.second.z - a.z) < 1)) return true;
+    return false; }
+struct IcPiece;
+static void PlanJobsIc(std::vector<eng::InstantJob>& out);   // (interchange.inl)
+static size_t PlanJobs(std::vector<eng::InstantJob>& jobs) {
+    if (g_infOpen && !g_infRoute.empty() && g_infNet == 0) {
+        const float sg = InfOwSign();
+        for (int li = 0; li < 2; ++li) {
+            const auto& L = li ? g_infRoute2 : g_infRoute; V3 prevEnd{ 1e9f, 0, 1e9f };
+            for (auto& p : L) {
+                if (p.join) continue;
+                eng::InstantJob j; j.kind = 18;
+                const InfKind& k = p.tunnel ? kInfRoadTunnels[g_infTunnelKind] : p.bridge ? kInfBridgeKinds[g_infBridgeKind] : kInfRoads[g_infKind];
+                j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.bridge ? p.ha : 0; j.hb = p.bridge ? p.hb : 0;
+                if (!p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, li ? &g_infRoute2 : &g_infRoute);
+                prevEnd = j.b; InfOneWayJob(j, p, sg); j.oneWay = 0;
+                if (p.tunnel || (!p.bridge && (fabsf(p.ha) > 0.5f || fabsf(p.hb) > 0.5f))) j.kind = 0;   // (not tested)
+                jobs.push_back(j);
+            }
+        }
+    }
+    if (g_icOpen) PlanJobsIc(jobs);
+    size_t h = jobs.size();
+    for (auto& j : jobs) h = h * 1000003u + (size_t)(j.a.x * 10) * 31 + (size_t)(j.a.z * 10) * 17 + (size_t)(j.b.x * 10) * 7 + (size_t)(j.b.z * 10) + j.lineType;
+    return h;
+}
+// a plan just built is not checked (its pieces stand there now - all would look refused)
+static void PlanMarkBuilt() { std::vector<eng::InstantJob> jobs; g_planHash = g_planHashDone = PlanJobs(jobs); g_planBad.clear(); g_planChecked = 0; }
+static void PlanProbeTick() {
+    if (g_planState == 1) {
+        if (eng::InstantBusy()) return;
+        std::vector<int> codes; eng::InstantResults(codes); g_planBad.clear(); int bad = 0;
+        for (size_t i = 0; i < g_planSegs.size() && i < codes.size(); ++i) if (codes[i] != 1) { g_planBad.push_back(g_planSegs[i]); ++bad; }
+        g_planChecked = (int)g_planSegs.size(); g_planState = 0; g_planHashDone = g_planHash;
+        Log("plan check: %d of %d pieces the game would refuse on this ground", bad, (int)g_planSegs.size());
+        return;
+    }
+    if (g_lateState != 0 || g_embWait || eng::InstantBusy()) return;
+    std::vector<eng::InstantJob> jobs; const size_t h = PlanJobs(jobs);
+    if (jobs.empty()) { g_planBad.clear(); g_planHash = g_planHashDone = 0; return; }
+    if (h != g_planHash) { g_planHash = h; g_planT = GetTickCount(); return; }       // changed: wait till it stays
+    if (h == g_planHashDone || GetTickCount() - g_planT < 1200) return;
+    g_planSegs.clear(); std::vector<eng::InstantJob> q;
+    for (auto& j : jobs) if (j.kind == 18) { q.push_back(j); g_planSegs.push_back({ j.a, j.b }); }
+    if (q.empty()) { g_planHashDone = h; g_planBad.clear(); return; }
+    eng::QueueInstant(q); g_planState = 1;
+}
 static void EmbankmentTick() {
+    PlanProbeTick();
     LateRetryTick();
     if (!g_embWait || eng::LevelPending()) return;
     g_embWait = false; QueueWithLateRetry(g_embJobs);
     Log("embankments: ground ready after %lu ms, %d pieces queued", GetTickCount() - g_embT, (int)g_embJobs.size()); g_embJobs.clear();
 }
 static void InfBuild() {
+    PlanMarkBuilt();
     std::vector<eng::InstantJob> jobs;
     std::vector<eng::InstantJob> icJobs;
     g_infJoints.clear();
     std::vector<eng::InstantJob> selfIc;                // interchanges at the route's own crossings: built first, the route's
     // biarc joins then continue their line ends (the game takes an arc's start direction from the piece built there)
-    if (g_infAutoIc && g_infNet == 0) IcAutoSelf(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, selfIc);
+    // one-lane lines crossing themselves get an interchange even with the switch off: at grade the short links between
+    // the crossings were refused in every round (user 2026-12-05: "auto interchange")
+    const bool oneLane = g_infOneWay && g_infOneWayKind == 0 && g_infParallel;
+    if ((g_infAutoIc || oneLane) && g_infNet == 0) IcAutoSelf(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, selfIc);
     if (g_infAutoIc && g_infNet == 0) IcAutoForRoute(g_infRoute, g_infParallel ? &g_infRoute2 : nullptr, icJobs);
     if (g_infNet == 0) InfSplitCrossings(g_infRoute, g_infRoute2);
     for (auto& st : g_infStationList) {                  // stations first: the track pieces then join their track ends
@@ -1854,11 +1914,14 @@ void InfDraw() {
         const bool cont = hypotf(pc.a.x - endPrev.x, pc.a.z - endPrev.z) < 0.5f;
         std::vector<V3> shape; V3 tEnd; PieceShape(pc.a, pc.b, pc.curve && !pc.rev && cont, tPrev, 8, shape, tEnd); tPrev = tEnd; endPrev = pc.b;
         float g = fabsf((pc.b.y + pc.hb) - (pc.a.y + pc.ha)) / std::max(1.0f, hypotf(pc.b.x - pc.a.x, pc.b.z - pc.a.z));
-        ImU32 col = pc.tunnel ? IM_COL32(150, 80, 200, 240) : pc.bridge ? IM_COL32(70, 140, 230, 240) : pc.ha < -1 || pc.hb < -1 ? IM_COL32(150, 110, 70, 240) : pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(220, 60, 50, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
+        ImU32 col = pc.tunnel ? IM_COL32(150, 80, 200, 240) : pc.bridge ? IM_COL32(70, 140, 230, 240) : pc.ha < -1 || pc.hb < -1 ? IM_COL32(150, 110, 70, 240) : pc.ha > 1 || pc.hb > 1 ? IM_COL32(240, 150, 40, 240) : g > 0.08f ? IM_COL32(235, 120, 40, 240) : g > 0.04f ? IM_COL32(230, 210, 60, 240) : IM_COL32(70, 190, 80, 240);
+        const bool refused = PlanBad(pc.a, pc.b); if (refused) col = IM_COL32(255, 20, 20, 255);   // the game would not take it
         std::vector<V3> seg;
         for (int k = 0; k <= 8; ++k) { V3 w = shape[k]; w.y = std::max(eng::TerrainHeight(w.x, w.z), pc.a.y + pc.ha + (pc.b.y + pc.hb - pc.a.y - pc.ha) * k / 8) + 1; seg.push_back(w); }
         DrawBand(dl, seg, g_infNet == 1 ? 4.5f : RoadDrawW(kInfRoads[g_infKind].type), (col & 0x00ffffff) | 0xc8000000);
         ImVec2 sp; V3 e = pc.b; e.y += pc.hb + 1; if (Proj(e, sp)) dl->AddCircleFilled(sp, 2.5f, IM_COL32(40, 40, 40, 255));
+        if (refused) { V3 mw = shape[4]; mw.y = eng::TerrainHeight(mw.x, mw.z) + 2; ImVec2 c; if (Proj(mw, c)) {
+            dl->AddCircleFilled(c, 9, IM_COL32(255, 255, 255, 230)); dl->AddLine({ c.x - 5, c.y - 5 }, { c.x + 5, c.y + 5 }, IM_COL32(220, 0, 0, 255), 3); dl->AddLine({ c.x - 5, c.y + 5 }, { c.x + 5, c.y - 5 }, IM_COL32(220, 0, 0, 255), 3); } }
     }
     for (auto& st : g_infStationList) {                  // station footprints
         const BuildingType& t = catalog::All()[st.type];
@@ -1970,7 +2033,10 @@ void InfPanel() {
     ImGui::EndDisabled();
     if (!g_infNote.empty()) ImGui::TextWrapped("%s", g_infNote.c_str());
     ImGui::Separator();
-    ImGui::TextWrapped("%s", T("Цвет: зелёный — ровно, жёлтый — до 8 %, красный — круче, оранжевый — насыпь, коричневый — выемка, синий — мост, фиолетовый — тоннель."));
+    ImGui::TextWrapped("%s", T("Цвет: зелёный — ровно, жёлтый — до 8 %, рыжий — круче, оранжевый — насыпь, коричневый — выемка, синий — мост, фиолетовый — тоннель, ярко-красный с крестиком — игра на этой земле не построит."));
+    if (g_planState == 1) ImGui::TextDisabled("%s", T("Проверка плана в игре…"));
+    else if (g_planChecked > 0) { char t[160]; snprintf(t, sizeof(t), T("Проверено в игре: %d кусков, не построит: %d"), g_planChecked, (int)g_planBad.size());
+        if (g_planBad.empty()) ImGui::TextDisabled("%s", t); else ImGui::TextColored(ImVec4(0.85f, 0.1f, 0.1f, 1), "%s", t); }
     ImGui::End();
 }
 
