@@ -327,18 +327,23 @@ static void IcGenerate() {
             // symmetric (user 2026-12-04: "one loop a sausage, the other a circle"): both stubs start the same distance
             // from the corner, the circle's centre on the bisector, each stub a tangent from its road point to the circle -
             // the centre moves out only until the stubs meet the roads at 50 deg or more (the game's junctions)
-            const float bmin = std::max(24.0f, Bh + 40), q = bmin;
-            float qA = q, qB = q;
-            IcV A = icAdd(Cq, e1, q), Bn = icAdd(Cq, e2, q), Oc = O, T0 = A, T1 = Bn;
-            for (float dcc = dc; dcc < dc + 400; dcc += 4) {
-                Oc = icAdd(Cq, bis, dcc);
-                IcV va{ Oc.x - A.x, Oc.z - A.z }, vb{ Oc.x - Bn.x, Oc.z - Bn.z }; const float la = icLen(va), lb = icLen(vb);
-                if (la <= R + 5 || lb <= R + 5) continue;
-                const float aa = asinf(R / la), ab = asinf(R / lb);
-                const IcV d0 = rot(icNorm(va), -sT * aa), r1 = rot(icNorm(vb), sT * ab);
-                T0 = icAdd(A, d0, sqrtf(la * la - R * R)); T1 = icAdd(Bn, r1, sqrtf(lb * lb - R * R));
-                if (fabsf(crs(e1, d0)) >= sinf(50 * kPi / 180) && fabsf(crs(e2, r1)) >= sinf(50 * kPi / 180)) break;
+            // The user's way (2026-12-04, measured in game: a piece meets a road's node at 35 deg or more, 20-30 refused):
+            // a short stub off the road at an obtuse angle (45 deg to it), one arc of one radius, the same stub into the
+            // other road - symmetric, the arc's centre on the bisector; its radius follows from the stubs (R = the point
+            // where the stub's normal meets the bisector), the stubs start where the radius is the loop's or wider.
+            const float bmin = std::max(24.0f, Bh + 40), stub = 35, th = 55 * kPi / 180;   // (20 m stubs: the arc ran 14 m from the second road's embankment - refused)
+            const IcV d0 = rot(e1, sT * th), d1 = rot({ -e2.x, -e2.z }, -sT * th);
+            const IcV n0{ -d0.z * sT, d0.x * sT };                       // toward the arc's centre
+            float q = bmin, Rl = R;
+            IcV A = icAdd(Cq, e1, q), Bn = icAdd(Cq, e2, q), T0 = A, T1 = Bn, Oc = O;
+            for (q = bmin; q < bmin + 400; q += 5) {
+                A = icAdd(Cq, e1, q); Bn = icAdd(Cq, e2, q); T0 = icAdd(A, d0, stub); T1 = icAdd(Bn, d1, -stub);
+                const float den = crs(bis, n0); if (fabsf(den) < 1e-4f) break;
+                Rl = -crs(bis, { T0.x - Cq.x, T0.z - Cq.z }) / den;
+                if (Rl >= std::max(R, 30.0f)) break;
             }
+            Oc = icAdd(T0, n0, Rl); R = Rl;
+            float qA = q, qB = q;
             const bool obtuse = false; (void)tM;
             cutMAt(A, sm); cutSAt(sd, Bn);
             Log("interchange loop %d %d: phi %.0f stubs from %.0f m, centre %.0f m out on the bisector", i, j, phi * 180 / kPi, q, icDot({ Oc.x - Cq.x, Oc.z - Cq.z }, bis));
@@ -384,7 +389,7 @@ static void IcGenerate() {
             auto crs2 = [](IcV a, IcV b) { return a.x * b.z - a.z * b.x; };
             auto rot2 = [](IcV t, float a) { return IcV{ t.x * cosf(a) - t.z * sinf(a), t.x * sinf(a) + t.z * cosf(a) }; };
             const float sT2 = icDot({ -e1.z, e1.x }, e2) >= 0 ? 1.0f : -1.0f;
-            const float rIn = std::max(R + 30, icLen({ icAdd(Cq, e1, qBo).x - Ol.x, icAdd(Cq, e1, qBo).z - Ol.z }) + 15);
+            const float rIn = std::max(R + 30, icLen({ icAdd(Cq, e1, qBo).x - Ol.x, icAdd(Cq, e1, qBo).z - Ol.z }) + 30);
             float qo = qBo + 40, Ro2 = rIn; IcV A2 = icAdd(Cq, e1, qo), B2 = icAdd(Cq, e2, qo), U0 = A2, U1 = B2; bool okO = false;
             for (float qq = qBo + 40; qq < qBo + 400 && !okO; qq += 5) {
                 A2 = icAdd(Cq, e1, qq); B2 = icAdd(Cq, e2, qq);
@@ -392,7 +397,7 @@ static void IcGenerate() {
                 for (float rr = std::min(la, lb) - 25; rr >= rIn && !okO; rr -= 5) {
                     const float aa = asinf(rr / la), ab = asinf(rr / lb);
                     const IcV d0 = rot2(icNorm(va), -sT2 * aa), r1 = rot2(icNorm(vb), sT2 * ab);
-                    if (fabsf(crs2(e1, d0)) < sinf(60 * kPi / 180) || fabsf(crs2(e2, r1)) < sinf(60 * kPi / 180)) continue;   // (50 deg: a stub into the second road refused at a 69 deg crossing)
+                    if (fabsf(crs2(e1, d0)) < sinf(45 * kPi / 180) || fabsf(crs2(e2, r1)) < sinf(45 * kPi / 180)) continue;   // (the game takes 35 deg at a node; 45 kept)
                     U0 = icAdd(A2, d0, sqrtf(la * la - rr * rr)); U1 = icAdd(B2, r1, sqrtf(lb * lb - rr * rr)); Ro2 = rr; qo = qq; okO = true;
                 }
             }
@@ -1126,6 +1131,24 @@ static void OnePieceTest() {
         Log("onepiece ground every 1/20:%s", pr.c_str()); }
     eng::QueueInstant({ j }); Log("onepiece %.0f %.0f -> %.0f %.0f", v[0], v[1], v[2], v[3]);
 }
+// test: DistrictPlanner.angletest - a road along x through the view centre, then pieces leaving its middle at 20..60 deg
+// (to +z) and pieces ending on its middle at the same angles (from -z), 40 m long, 60 m apart: the smallest junction angle
+static void AngleTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.angletest";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    V3 c; if (!ViewCentre(c)) return;
+    if (!DeleteFileW(fn.c_str())) return;
+    const InfKind& rk = kInfRoads[2];
+    auto P = [&](float x, float z) { V3 p{ c.x + x, 0, c.z + z }; p.y = eng::TerrainHeight(p.x, p.z); return p; };
+    auto J = [&](V3 a, V3 b) { eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub; j.a = a; j.b = b; return j; };
+    std::vector<eng::InstantJob> jobs;
+    const float angs[] = { 20, 25, 30, 35, 40, 45, 50, 60 };
+    for (int k = 0; k < 8; ++k) { float z = -280 + 80.0f * k, a = angs[k] * kPi / 180;   // a road of its own for each angle
+        jobs.push_back(J(P(-200, z), P(-80, z))); jobs.push_back(J(P(-80, z), P(80, z))); jobs.push_back(J(P(80, z), P(200, z)));   // nodes at -80 and 80
+        jobs.push_back(J(P(-80, z), P(-80 + 40 * cosf(a), z + 40 * sinf(a))));              // leaving the road
+        jobs.push_back(J(P(80 - 40 * cosf(a), z + 40 * sinf(a)), P(80, z))); }              // ending on the road
+    eng::QueueInstant(jobs); Log("angletest at %.0f %.0f: pieces 1.. = leave/end at 20 25 30 35 40 45 50 60 deg", c.x, c.z);
+}
 static void RoadFieldTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.roadfield";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
@@ -1264,4 +1287,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
