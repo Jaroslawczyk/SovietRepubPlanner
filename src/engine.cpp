@@ -881,6 +881,7 @@ typedef void (*Snap_t)(void*, void*, int, int);
 // r8b = 1 when it links an entrance to a nearby footpath, which also catches the middle of a footpath piece
 typedef void (*PathSnap_t)(void*, int, unsigned char, UINT64, unsigned char, unsigned char);
 int g_pathSnapMode = 1;
+float g_arcRNow = 0;           // the current arc piece's radius (mgr+0x48, set by the mouse wheel in the game's tool; 0: left as it is)
 bool g_curveNow = false;       // the current line job is an arc: keep the start direction the game copies from the piece it attaches to
 bool g_straightLines = true;   // set the start direction of every line piece (debug flag DistrictPlanner.straight 0/1)     // 0 = like the area paste (ends only), 1 = like the building tool (middle of pieces too)
 // road snap itself (the dispatcher calls it with r8b = 0 and 1.0 at [rsp+0x38]); the building tool calls it with
@@ -1005,6 +1006,20 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
             b = b0;
             *(void**)(G + F(0xf648)) = nullptr; *(void**)(G + F(0xf650)) = nullptr; *(void**)(G + F(0xf680)) = nullptr;
             *(void**)(G + F(0xf690)) = nullptr; *(void**)(G + F(0xf6a0)) = nullptr;
+        }
+        {   static int nr = 0; if (g_curveNow && nr++ < 20) Log("arc radius: mgr+0x48 %.2f +0x4c %.3f, wanted %.1f", *(float*)((BYTE*)m + 0x48), *(float*)((BYTE*)m + 0x4c), g_arcRNow); }
+        // The game's arc piece is an arc of the wheel radius (mgr+0x48, 25 m by default, each wheel step x1.41) from the
+        // start direction (+0x328), then straight on to b (in game 2026-12-04: pieces planned as one wide arc came out as a
+        // 25 m bend and a straight - the user's "sharp corners"). The radius that makes the arc itself end in b:
+        // R = |b - a|^2 / (2 |t x (b - a)|); an explicit job radius wins.
+        if (g_curveNow) {
+            float R = g_arcRNow < 0 ? 25.0f : g_arcRNow;   // -1: the game's own 25 m bend and straight (interchange ramps were laid out for it)
+            if (R == 0) { V3 t = *(V3*)((BYTE*)m + 0x328); float tl = hypotf(t.x, t.z), cx = b.x - a.x, cz = b.z - a.z, cr = tl > 1e-3f ? fabsf(t.x * cz - t.z * cx) / tl : 0;
+                R = cr > 1e-3f ? (cx * cx + cz * cz) / (2 * cr) : 0; }
+            // (tighter than the game's own 25 m: left at 25 m and straight on - 15 of 92 cloverleaf pieces needing a
+            // tighter exact arc were refused)
+            if (g_arcRNow <= 0 && R > 0) R = std::max(R, 25.0f);
+            if (R > 0) *(float*)((BYTE*)m + 0x48) = std::min(R, 20000.0f);
         }
         stage = 3; ((PUpdate_t)(Base() + R(0x4fca80)))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
         void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
@@ -2079,7 +2094,7 @@ static void GameThreadTick() {
                     j.curve = false; Log("arc piece %.0f %.0f -> %.0f %.0f: the piece before was not built - straight", a.x, a.z, b.x, b.z); }
                 g_lastJobB = &lastB; g_lastJobCode = &lastCode; g_lastJobAt = &lastAt;
             }
-            gx::g_curveNow = j.curve;
+            gx::g_curveNow = j.curve; gx::g_arcRNow = j.curve ? j.arcR : 0;
             gx::g_noSnapA = j.noSnap & 1; gx::g_noSnapB = (j.noSnap & 2) != 0; gx::g_noHalves = j.retry;
             if (j.kind == 3 && j.chain >= 0 && (j.mgr == 0xfa20 || j.mgr == 0xfa18) && j.lineType == 10) {
                 // Overhead wire: built like a player does it (user, 2026-11-18). The whole chain from the plan is one
@@ -2612,6 +2627,16 @@ void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<Net
         pieces.push_back(std::move(P));
     }
 }
+void DumpRoadMgr(const char* tag) {
+    if (!gx::Supported()) return;
+    BYTE* G = gx::Game(); BYTE* m = *(BYTE**)(G + gx::F(0xf7a0)); if (!m) return;
+    static BYTE buf[0x1000 + 0x1000];
+    if (!ReadMem(m, buf, 0x1000) || !ReadMem(G + gx::F(0xf000), buf + 0x1000, 0x1000)) return;
+    char fn[64]; snprintf(fn, sizeof(fn), "DistrictPlanner.mgr_%s.bin", tag);
+    std::wstring w = GameDir(); for (const char* c = fn; *c; ++c) w += (wchar_t)*c;
+    if (FILE* f = _wfopen(w.c_str(), L"wb")) { fwrite(buf, 1, sizeof(buf), f); fclose(f); }
+    Log("mgrdump %s: mgr %p", tag, m);
+}
 void RoadFields(V3 c, float r, int setOff, int setVal) {
     if (!gx::Supported()) return;
     BYTE* m = *(BYTE**)(gx::Game() + gx::F(0xf7a0)); if (!m) return;
@@ -2621,9 +2646,9 @@ void RoadFields(V3 c, float r, int setOff, int setVal) {
         std::vector<V3> pts; if (!ReadPiece(e, pts) || pts.size() < 2) continue;
         bool nearP = false; for (auto& q : pts) if (hypotf(q.x - c.x, q.z - c.z) < r) nearP = true;
         if (!nearP) continue;
-        int w[64]; if (!ReadMem(e + 0xf0, w, sizeof(w))) continue;
+        int w[256]; if (!ReadMem(e, w, sizeof(w))) continue;
         std::string s; char b[24];
-        for (int k = 0; k < 64; ++k) { if (k % 16 == 0) { snprintf(b, sizeof(b), "\n  +%03x:", 0xf0 + k * 4); s += b; } snprintf(b, sizeof(b), " %x", w[k]); s += b; }
+        for (int k = 0; k < 256; ++k) { if (k % 16 == 0) { snprintf(b, sizeof(b), "\n  +%03x:", k * 4); s += b; } snprintf(b, sizeof(b), " %x", w[k]); s += b; }
         Log("roadfield piece %.0f,%.0f -> %.0f,%.0f:%s", pts.front().x, pts.front().z, pts.back().x, pts.back().z, s.c_str());
         if (setOff >= 0) { DWORD old; if (VirtualProtect(e + setOff, 4, PAGE_READWRITE, &old)) *(int*)(e + setOff) = setVal; Log("roadfield: +%x set to %d", setOff, setVal); }
     }

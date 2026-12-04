@@ -1481,8 +1481,28 @@ static void InfBuild() {
 // The plan drawn as the game builds it (user 2026-12-02: "your plan is crooked against what is built, the zone layer
 // shows the road right"): an arc piece continues the direction the piece before it ends with - the circle from a, tangent
 // t there, through b; its end direction is t mirrored on the chord. Points from a to b (n + 1), the end direction in tEnd.
-static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd) {
+static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0) {
     out.clear();
+    // bendR > 0: the game's own arc piece - an arc of that radius from a until it heads for b, then straight (ramps: 25 m)
+    if (arc && bendR > 0) {
+        const float tl = hypotf(t.x, t.z), cx = b.x - a.x, cz = b.z - a.z;
+        if (tl > 0.5f && hypotf(cx, cz) > 1) {
+            const V3 tn{ t.x / tl, 0, t.z / tl }; const float side = tn.x * cz - tn.z * cx >= 0 ? 1.0f : -1.0f;   // +1: turns left
+            const float ox = a.x - tn.z * bendR * side, oz = a.z + tn.x * bendR * side;   // centre
+            const float dx = b.x - ox, dz = b.z - oz, d = hypotf(dx, dz);
+            if (d > bendR + 0.5f) {
+                // the tangent point: from the centre, (b - O) turned back by acos(R / d) against the turn
+                const float al = atan2f(dz, dx) - side * acosf(bendR / d), a0 = atan2f(a.z - oz, a.x - ox);
+                float da = al - a0; if (side > 0) { while (da < 0) da += 2 * kPi; } else { while (da > 0) da -= 2 * kPi; }
+                const int na = std::max(1, n * 2 / 3), ns = std::max(1, n - na);
+                for (int k = 0; k <= na; ++k) { float q = a0 + da * k / na; out.push_back({ ox + cosf(q) * bendR, 0, oz + sinf(q) * bendR }); }
+                const V3 T = out.back();
+                for (int k = 1; k <= ns; ++k) out.push_back({ T.x + (b.x - T.x) * k / ns, 0, T.z + (b.z - T.z) * k / ns });
+                const float sl = std::max(0.01f, hypotf(b.x - T.x, b.z - T.z)); tEnd = { (b.x - T.x) / sl, 0, (b.z - T.z) / sl };
+                return;
+            }
+        }
+    }
     const float cx = b.x - a.x, cz = b.z - a.z, cl2 = cx * cx + cz * cz, cl = sqrtf(cl2);
     const float tl = hypotf(t.x, t.z), cr = tl > 0.5f ? (t.x * cz - t.z * cx) / tl : 0;
     if (!arc || cl < 1 || fabsf(cr) < 1e-3f * cl) {
