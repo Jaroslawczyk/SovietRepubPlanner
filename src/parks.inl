@@ -98,6 +98,7 @@ float SegDist(const PathSeg& s, float u, float v, float* pu = nullptr, float* pv
 }
 
 #include "plants.inl"
+#include "plantbrush.inl"
 
 void GenPark() {
     Park& p = g_park;
@@ -828,6 +829,7 @@ void GenPark() {
 }
 
 void SetParkArea(const std::vector<V3>& pts) {
+    if (g_plTab) { PlantsSetArea(pts); return; }   // (the Plants tab: the zone is for planting)
     Park& p = g_park;
     p = Park(); p.ok = true; p.outline = pts;
     Area& a = p.a; a.ok = true; a.pts = pts;
@@ -1020,6 +1022,7 @@ void ParkTick() {
 }
 
 void DrawPark() {
+    PlantsDraw();
     if (!g_park.ok) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     DrawPolyline(dl, [&] { auto o = g_park.a.pts; if (!o.empty()) o.push_back(o[0]); for (auto& q : o) q.y = eng::TerrainHeight(q.x, q.z) + 0.3f; return o; }(), IM_COL32(120, 220, 120, 200), 2.0f);
@@ -1066,16 +1069,36 @@ void ParkPanel() {
     ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x, hh + 8));
     // the content scrolls in its own region under the drawn header (it slid over the header and the close cross)
     ImGui::BeginChild("##pbody", ImVec2(0, 0)); WrapText();
-    bool textTab = false, readyTab = false;
+    bool textTab = false, readyTab = false, plantTab = false;
     // the text mode set from outside (test flag) opens its tab instead of being reset by the tab shown last
     static bool s_lastText = false; const bool forceText = g_parkTextMode && !s_lastText;
     if (ImGui::BeginTabBar("##ptabs")) {
         if (ImGui::BeginTabItem(T("Парк"))) ImGui::EndTabItem();
         if (ImGui::BeginTabItem(T("Надпись из растений"), nullptr, forceText ? ImGuiTabItemFlags_SetSelected : 0)) { textTab = true; ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem(T("Готовые парки"))) { readyTab = true; ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem(T("Растения"), nullptr, g_plForceTab ? ImGuiTabItemFlags_SetSelected : 0)) { plantTab = true; ImGui::EndTabItem(); }
+        g_plForceTab = false;
         ImGui::EndTabBar();
     }
     if (readyTab) { ReadyParksUi(); ImGui::EndChild(); ImGui::End(); return; }
+    g_plTab = plantTab;
+    if (plantTab) {   // the Plants tab: the same picking buttons, then its own settings
+        ImGui::TextWrapped("%s", T("Отметьте зону или линию — растения посадятся полосой, по периметру или по площади с выбранным расстоянием."));
+        ImGui::BeginDisabled(!eng::Ready());
+        const char* nm[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
+        for (int t = 0; t < 3; ++t) {
+            if (t) FlowSameLine(118 + 4);
+            bool active = g_pick && g_pickPark && g_drawTool == t;
+            if (ImGui::Button(active ? T("Отмена") : nm[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = !active; g_drawTool = t; g_pickZone = false; g_draft.clear(); g_brushCells.clear(); }
+        }
+        if (g_drawTool == 2 && g_pickPark) {
+            ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(NL(T("радиус кисти, м")), &g_brushR, 10, 150, "%.0f");
+            if (g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
+        }
+        ImGui::EndDisabled();
+        PlantsTabUI();
+        ImGui::EndChild(); ImGui::End(); return;
+    }
     if (forceText) textTab = true;
     if (textTab != g_parkTextMode) { g_parkTextMode = textTab; if (g_park.ok) g_parkDirty = true; }
     s_lastText = g_parkTextMode;
