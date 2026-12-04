@@ -3468,7 +3468,7 @@ void Draw() {
     if (eng::Ready()) {
         if (g_area.ok && g_open) { DrawWorld(); if (!g_pick) StopsInteraction(); }
         else g_hoverStop = g_dragStop = -1;
-        if (g_parkOpen || g_parkRun) DrawPark();
+        if (g_parkOpen || g_parkRun || GetFileAttributesW((GameDir() + L"DistrictPlanner.planttest").c_str()) != INVALID_FILE_ATTRIBUTES) DrawPark();
         DrawZone(); DrawDelete();
         DrawIndustry();
         if (g_pick) Picking();
