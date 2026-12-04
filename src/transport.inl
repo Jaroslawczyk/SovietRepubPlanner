@@ -777,7 +777,7 @@ static void InfMakeRoute() {
         q.push_back(pts.back()); fx.push_back(1); qt.push_back(tunTo.back()); qs.push_back(skipTo.back());
         if (joinEnd && q.size() >= 2) fx[q.size() - 2] = 1;
         const std::vector<V3> q0 = q; int moved = 0;
-        for (int it = 0; it < 40; ++it) {
+        for (int it = 0; it < 40; ++it) {   // (40: still wavy - user 2026-12-04 "crooked, askew"; 120 / 120 m: the parallel line fell into 10 m pieces - refused)
             for (size_t i = 1; i + 1 < q.size(); ++i) {
                 if (fx[i]) continue;
                 V3 m{ (q[i - 1].x + q[i + 1].x) / 2, 0, (q[i - 1].z + q[i + 1].z) / 2 };
