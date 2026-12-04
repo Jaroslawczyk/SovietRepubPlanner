@@ -296,48 +296,117 @@ static void IcGenerate() {
     float mainExt = 0;
     if (g_icType == IC_CLOVER || g_icType == IC_PARCLO || g_icType == IC_PARCLO_B || g_icType == IC_CLOVERDIAG) {
         const float DmD = 100 * st + D, DsD = Bh + Lr + 30 * st + 45;   // (+45: off the outer clover ramp ending on the same side - refused)   // diagonal clover: the diamond ramps
-        for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
+        // all loops first, then the outer ramps - each kept clear of every loop (one met a later quadrant's loop - refused)
+        float loopOutQ[4] = {}, qBQ[4] = {};
+        for (int pass = 0; pass < 2; ++pass) for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
             if (g_icType == IC_PARCLO && j < 0) continue;
             if (g_icType == IC_PARCLO_B && j > 0) continue;
             IcV e1{ m.x * i, m.z * i }, e2{ s.x * j, s.z * j };
             const int sd = sideOf(e1), sm = sideM(e2); const IcV Cq = Cq2(sm, sd);
             if (g_icType == IC_CLOVERDIAG && i * j < 0) {   // the other two quadrants: diamond ramps
+                if (pass == 1) continue;
                 IcV A = onM(icAdd(C, m, i * DmD), sm), B = icAdd(Cs(sd), s, j * DsD); cutMAt(A, sm); cutSAt(sd, B);
                 { size_t r0 = ramps.size(); IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps, false, true, std::max(30.0f, 50 * st)); rampFlow(r0, { -m.x * i, -m.z * i }, { s.x * j, s.z * j }); } ++nRamps;
                 g_icReach = std::max(g_icReach, std::max(DmD, DsD)); continue; }          // the quadrant's corner on the near line
             float phi = acosf(std::clamp(icDot(e1, e2), -1.0f, 1.0f));     // the quadrant's angle
-            float R = std::max(25.0f, r * st), dc = (R + g) / sinf(phi / 2);   // (the game's arc piece is 25 m at least)
+            // (an obtuse quadrant's loop 12 m further off the roads: 16 m from the second road's high embankment by the
+            // bridge, their slopes met - 1 refused at a 69 deg crossing)
+            const float gq = phi > 100 * kPi / 180 ? g + 12 : g;
+            float R = std::max(25.0f, r * st), dc = (R + gq) / sinf(phi / 2);   // (the game's arc piece is 25 m at least)
             IcV bis = icNorm(icAdd(e1, e2)), O = icAdd(Cq, bis, dc);
-            float tM = (R + g) / tanf(phi / 2);                              // foot of the circle's centre on each road
-            IcV nM = icNorm({ O.x - (Cq.x + e1.x * tM), O.z - (Cq.z + e1.z * tM) }), nSq = icNorm({ O.x - (Cq.x + e2.x * tM), O.z - (Cq.z + e2.z * tM) });
-            IcV PM = icAdd(O, nM, -R), PS = icAdd(O, nSq, -R);
-            float al0 = atan2f(PM.z - O.z, PM.x - O.x), al1 = atan2f(PS.z - O.z, PS.x - O.x);
-            float ccw = (-sinf(al0)) * e1.x + cosf(al0) * e1.z > 0 ? 1.0f : -1.0f;
-            float sweep = ccw > 0 ? al1 - al0 : al0 - al1; while (sweep <= 0) sweep += 2 * kPi;
-            std::vector<IcWay> way;
-            float L1 = std::min(std::max(30.0f, 3 * g), tM - 24);   // the loop leaves the main road 24 m from the corner at least (not under the bridge)
-            IcV A = icAdd(Cq, e1, tM - L1); cutMAt(A, sm);
-            way.push_back({ A, e1 });           // (the circle's points next to the roads are left out: after the 50 deg
-                                                // turn off the road there was no room to turn back to them - refused)
-            int nSeg = std::max(2, (int)ceilf(sweep / (kPi / 3)));
-            // (the last circle point left out: room for the 50 deg straight into the road)
-            // near a right angle no points on the loop circle: one arc - straight - arc from road to road, as the user draws
-            // it (2026-12-04: the points made the loop wavy); at a skew crossing the teardrop ran along the second road's
-            // embankment (69 deg: 2 refused), there the loop keeps its circle
-            if (fabsf(phi - kPi / 2) > 12 * kPi / 180)
+            float tM = (R + gq) / tanf(phi / 2);                              // foot of the circle's centre on each road
+            // The loop as on a real cloverleaf (user 2026-12-04, a photo: "even, neat, compact"): one circle of radius R
+            // in the quadrant, touched by the two straight stubs - off the main road at 50 deg, into the second road at
+            // 50 deg - so it is a straight, a single arc and a straight. The circle sits on the bisector, clear of both
+            // roads; it moves along a road only as far as the stubs need (A 24 m from the corner, B past the bridge).
+            const int qi = (i > 0) * 2 + (j > 0); float loopOut = loopOutQ[qi]; const float qBo = qBQ[qi];
+            if (pass == 0) {
+            const float sT = icDot({ -e1.z, e1.x }, e2) >= 0 ? 1.0f : -1.0f;   // the loop turns toward e2: +1 left
+            auto rot = [](IcV t, float a) { return IcV{ t.x * cosf(a) - t.z * sinf(a), t.x * sinf(a) + t.z * cosf(a) }; };
+            auto crs = [](IcV a, IcV b) { return a.x * b.z - a.z * b.x; };
+            const float kOff = std::max(50 * kPi / 180, phi / 2 + 5 * kPi / 180);   // (an obtuse quadrant: the stubs leave wider, symmetric)
+            const IcV d0 = rot(e1, sT * kOff), d1 = rot({ -e2.x, -e2.z }, -sT * kOff);
+            const float amin = 24, bmin = Bh + 40, stubMin = 18;
+            IcV Oc = O; float qA = 0, qB = 0;
+            auto qOf = [&](IcV Oq) { qA = (crs(d0, { Oq.x - Cq.x, Oq.z - Cq.z }) - sT * R) / crs(d0, e1); qB = (crs(d1, { Oq.x - Cq.x, Oq.z - Cq.z }) - sT * R) / crs(d1, e2); };
+            qOf(Oc);
+            {   // qA, qB move with the centre O = O + u e1 + v e2 as qA + u + kA v, qB + kB u + v: solved for both at once (stepping
+                // one road at a time diverged in an obtuse quadrant - the loop ran 300 m off)
+                const float kA = crs(d0, e2) / crs(d0, e1), kB = crs(d1, e1) / crs(d1, e2), det = 1 - kA * kB;
+                const float tA = amin, tB = bmin;
+                const float ra = tA - qA, rb = tB - qB;
+                if (qA < amin - 0.01f || qB < bmin - 0.01f) {
+                    // the smallest move that gives both: along one road only if the other still fits, else both at once
+                    std::vector<std::pair<float, float>> cand{ { 0.0f, rb }, { ra, 0.0f } };
+                    if (fabsf(det) > 0.05f) cand.push_back({ (ra - kA * rb) / det, (rb - kB * ra) / det });
+                    {   // the least move with both at their minimum or more (each road in turn; it converges near a right angle)
+                        float u = 0, v = 0;
+                        for (int it = 0; it < 40; ++it) { u = std::max(0.0f, tA - qA - kA * v); v = std::max(0.0f, tB - qB - kB * u); }
+                        cand.push_back({ u, v }); }
+                    float bestN = 1e9f; IcV bestO = Oc;
+                    for (auto& c : cand) {
+                        const float u = c.first, v = c.second;
+                        if (qA + u + kA * v < tA - 0.5f || qB + kB * u + v < tB - 0.5f) continue;
+                        IcV On = icAdd(icAdd(Oc, e1, u), e2, v);
+                        const float cM = fabsf(crs(e1, { On.x - Cq.x, On.z - Cq.z })), cS = fabsf(crs(e2, { On.x - Cq.x, On.z - Cq.z }));
+                        const bool inside = crs(e1, { On.x - Cq.x, On.z - Cq.z }) * sT > 0 && crs(e2, { On.x - Cq.x, On.z - Cq.z }) * sT < 0;
+                        if (!inside || cM < R + gq - 0.5f || cS < R + gq - 0.5f) continue;
+                        const float nrm = hypotf(u, v); if (nrm < bestN) { bestN = nrm; bestO = On; }
+                    }
+                    if (bestN < 1e8f) Oc = bestO; else Log("interchange loop %d %d: no centre fits - kept on the bisector", i, j);
+                }
+                qOf(Oc);
+                const IcV Ai = icAdd(Cq, e1, qA), Bi = icAdd(Cq, e2, qB);
+                const float s0 = icDot({ Oc.x - Ai.x, Oc.z - Ai.z }, d0), s1 = icDot({ Bi.x - Oc.x, Bi.z - Oc.z }, d1);
+                (void)stubMin; (void)s0; (void)s1;
+            }
+            const bool obtuse = phi > 100 * kPi / 180;   // (there the tangent circle ran 300 m out: the loop keeps its circle points)
+            if (obtuse) { const float L1 = std::min(std::max(30.0f, 3 * g), tM - 24); qA = tM - L1; qB = std::max(tM - L1, Bh + 40); Oc = O; }
+            IcV A = icAdd(Cq, e1, qA), Bn = icAdd(Cq, e2, qB);
+            cutMAt(A, sm); cutSAt(sd, Bn);
+            Log("interchange loop %d %d: phi %.0f qA %.0f qB %.0f centre %.0f %.0f from the corner (bmin %.0f)", i, j, phi * 180 / kPi, qA, qB, icDot({ Oc.x - Cq.x, Oc.z - Cq.z }, e1), icDot({ Oc.x - Cq.x, Oc.z - Cq.z }, e2), bmin);
+            const IcV T0 = icAdd(A, d0, icDot({ Oc.x - A.x, Oc.z - A.z }, d0)), T1 = icAdd(Bn, d1, -icDot({ Bn.x - Oc.x, Bn.z - Oc.z }, d1));
+            std::vector<std::pair<IcV, char>> lp{ { A, 0 }, { T0, 0 } };
+            {   float b0 = atan2f(T0.z - Oc.z, T0.x - Oc.x), b1 = atan2f(T1.z - Oc.z, T1.x - Oc.x), da = sT * (b1 - b0);
+                while (da <= 0) da += 2 * kPi; while (da > 2 * kPi) da -= 2 * kPi;
+                const int n = std::max(1, (int)ceilf(da * R / 60));
+                for (int q = 1; q <= n; ++q) { float b = b0 + sT * da * q / n; lp.push_back({ q == n ? T1 : IcV{ Oc.x + cosf(b) * R, Oc.z + sinf(b) * R }, 1 }); } }
+            lp.push_back({ Bn, 0 });
+            loopOut = 0;   // how far the loop reaches out along the bisector (the outer ramp keeps clear of it)
+            if (obtuse) {   // the circle through its points, biarcs between them (as before 2026-12-04)
+                IcV nM2 = icNorm({ O.x - (Cq.x + e1.x * tM), O.z - (Cq.z + e1.z * tM) }), nS2 = icNorm({ O.x - (Cq.x + e2.x * tM), O.z - (Cq.z + e2.z * tM) });
+                IcV PM = icAdd(O, nM2, -R), PS = icAdd(O, nS2, -R);
+                float al0 = atan2f(PM.z - O.z, PM.x - O.x), al1 = atan2f(PS.z - O.z, PS.x - O.x);
+                float ccw = (-sinf(al0)) * e1.x + cosf(al0) * e1.z > 0 ? 1.0f : -1.0f;
+                float sweep = ccw > 0 ? al1 - al0 : al0 - al1; while (sweep <= 0) sweep += 2 * kPi;
+                std::vector<IcWay> way{ { A, e1 } };
+                int nSeg = std::max(2, (int)ceilf(sweep / (kPi / 3)));
                 for (int k = 1; k < nSeg - 1; ++k) { float al = al0 + ccw * sweep * k / nSeg; IcV P = icAdd(O, { cosf(al), sinf(al) }, R); way.push_back({ P, { -sinf(al) * ccw, cosf(al) * ccw } }); }
-            float qB = std::max(tM - L1, Bh + 40);                            // joins the second road off its bridge
-            IcV Bn = icAdd(Cq, e2, qB); cutSAt(sd, Bn);
-            way.push_back({ Bn, { -e2.x, -e2.z } });
-            float loopOut = 0;   // how far the loop reaches out along the bisector (the outer ramp keeps clear of it)
-            { size_t r0 = ramps.size(); IcRamp(way, 0, hS(qB), ramps, false, true, R, 40, way.size() == 2);   // (a skew loop on its circle: biarcs, as before) rampFlow(r0, e1, e2);
-              for (size_t k = r0; k < ramps.size(); ++k) loopOut = std::max(loopOut, icDot({ ramps[k].b.x - Cq.x, ramps[k].b.z - Cq.z }, bis)); } ++nRamps;
+                way.push_back({ Bn, { -e2.x, -e2.z } });
+                size_t r0 = ramps.size(); IcRamp(way, 0, hS(qB), ramps, false, true, R, 40, false); rampFlow(r0, e1, e2);
+                for (size_t k = r0; k < ramps.size(); ++k) loopOut = std::max(loopOut, icDot({ ramps[k].b.x - Cq.x, ramps[k].b.z - Cq.z }, bis));
+            } else
+            {   size_t r0 = ramps.size(); float tot = 0; std::vector<float> at{ 0 };
+                for (size_t k = 1; k < lp.size(); ++k) { tot += icLen({ lp[k].first.x - lp[k - 1].first.x, lp[k].first.z - lp[k - 1].first.z }); at.push_back(tot); }
+                const float hB = hS(qB);
+                for (size_t k = 1; k < lp.size(); ++k) {
+                    IcPiece pc; pc.a = icW(lp[k - 1].first); pc.b = icW(lp[k].first); pc.curve = lp[k].second != 0; pc.road = 2;
+                    pc.ha = hB * at[k - 1] / std::max(1.0f, tot); pc.hb = hB * at[k] / std::max(1.0f, tot); ramps.push_back(pc);
+                }
+                rampFlow(r0, e1, e2);
+                for (size_t k = r0; k < ramps.size(); ++k) loopOut = std::max(loopOut, icDot({ ramps[k].b.x - Cq.x, ramps[k].b.z - Cq.z }, bis));
+                loopOut = std::max(loopOut, icDot({ Oc.x - Cq.x, Oc.z - Cq.z }, bis) + R);
+            }
+            ++nRamps;
+            loopOutQ[qi] = loopOut; qBQ[qi] = qB;
+            }
+            if (pass == 0) continue;
             // the outer ramp outside the loop: its arc touches both roads at D2 from the corner; its point nearest the
             // corner stays outside the loop (in game 2026-11-30 a closer one ran through the loops)
             // compact (user 2026-12-02): it bends round the loop through a point just outside it on the bisector,
             // instead of one arc touching both roads (that reached 330 m out at 90 deg)
             const float Ro = std::max(R, 35.0f);   // the outer ramp keeps a 35 m bend even round a small loop (15 m: refused)
-            float D2m = tM + Ro + 60, D2s = std::max(D2m, std::max(qB + 50, Bh + Lr + 30 + DM));   // onto the second road where its embankment ends (on the slope the last piece was refused)
+            float D2m = tM + Ro + 60, D2s = std::max(D2m, std::max(qBo + 50, Bh + Lr + 30 + DM));   // onto the second road where its embankment ends (on the slope the last piece was refused)
             g_icReach = std::max(g_icReach, std::max(D2m, D2s) + D);
             // the outer ramp 20 m clear of every ramp already laid out (at a 69 deg crossing the loops reached it - 4
             // refused): moved out 20 m at a time
@@ -354,8 +423,9 @@ static void IcGenerate() {
                 IcRamp({ { A2, { -e1.x, -e1.z } }, { W, icNorm({ e2.x - e1.x, e2.z - e1.z }) }, { B2, e2 } }, 0, hS(D2s), ramps, false, true, Ro);
                 float clr = 1e9f;
                 for (size_t k = nBefore; k < ramps.size(); ++k) for (size_t q = 0; q < nBefore; ++q) clr = std::min(clr, segD(ramps[k].a, ramps[k].b, ramps[q].a, ramps[q].b));
-                if (clr >= 20 || tryK == 5) { if (tryK) Log("interchange: outer ramp moved out %d m (clear of the loops by %.0f m)", 20 * tryK, clr); break; }
+                if (clr >= 25 || tryK == 5) { if (tryK) Log("interchange: outer ramp moved out %d m (clear of the loops by %.0f m)", 20 * tryK, clr); break; }
             }
+            Log("interchange outer %d %d: D2m %.0f D2s %.0f loopOut %.0f", i, j, D2m, D2s, loopOut);
             g_icReach = std::max(g_icReach, std::max(D2m, D2s) + D);
             cutMAt(icAdd(Cq, e1, D2m), sm); cutSAt(sd, icAdd(Cq, e2, D2s));
             rampFlow(nBefore, { -e1.x, -e1.z }, e2); ++nRamps;

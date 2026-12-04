@@ -65,7 +65,11 @@ static void ZoneMarker(ImDrawList* dl, ImVec2 s, int kind, bool att, float r) {
             if (fill) dl->AddTriangleFilled(p1, p2, p3, c); else dl->AddTriangle(p1, p2, p3, c, th); }
     };
     if (att) { poly(true); if (shape == 1) dl->AddText(ImVec2(s.x - 4, s.y - 7), IM_COL32(255, 255, 255, 255), ">"); }
-    else { dl->AddCircleFilled(s, r * 1.2f, IM_COL32(255, 255, 255, 140), 16); poly(false); dl->AddCircleFilled(s, r * 0.35f, IM_COL32(230, 30, 30, 255), 8); }
+    else {   // free: a red cross like a dead end (user 2026-12-04: "mark the unconnected points of the houses with crosses too")
+        dl->AddCircleFilled(s, r * 1.2f, IM_COL32(255, 255, 255, 170), 16); poly(false);
+        const float k = r * 0.8f;
+        dl->AddLine(ImVec2(s.x - k, s.y - k), ImVec2(s.x + k, s.y + k), IM_COL32(220, 20, 20, 255), 3.5f);
+        dl->AddLine(ImVec2(s.x - k, s.y + k), ImVec2(s.x + k, s.y - k), IM_COL32(220, 20, 20, 255), 3.5f); }
     if (col == IM_COL32(150, 150, 150, 255) && kind != 2) { char t[8]; snprintf(t, sizeof(t), "%d", kind); dl->AddText(ImVec2(s.x + r, s.y - r), IM_COL32(255, 255, 255, 255), t); }
 }
 static std::vector<std::pair<std::string, std::array<float, 4>>> g_zonePrices; static bool g_zoneLogDue = false;
