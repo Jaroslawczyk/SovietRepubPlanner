@@ -767,28 +767,52 @@ static void InfMakeRoute() {
     // road straight, then turn smoothly"): each bridge's line (bank to bank) is carried on 45 m beyond both banks as a
     // fixed point; points nearer the bank on that side are dropped; the smoothing then turns the road before it
     std::vector<V3> leadIn;
-    if (false && g_infSmooth && !railNet && !g_infFillets && pts.size() >= 4) {   // (off: with them a stretch of the parallel line was refused, 2026-12-04)
+    if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 4) {
         auto dryFree = [&](const V3& A, const V3& B) { float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 5));
             for (int k = 0; k <= n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n; if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) return false; } return true; };
-        int added = 0;
+        int added = 0, found = 0;
+        // a straight leg over water with both ends dry has no points in the water yet (they come with the smoothing):
+        // its banks and one water point are put in, so the bridge is seen here
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            const V3 A = pts[i], B = pts[i + 1]; if (A.y < kInfWater || B.y < kInfWater || tunTo[i + 1] || skipTo[i + 1]) continue;
+            const float L = hypotf(B.x - A.x, B.z - A.z); if (L < 30) continue;
+            const int n = (int)(L / 2); float t0 = -1, t1 = -1;
+            for (int k = 1; k < n; ++k) { float t = (float)k / n; if (eng::TerrainHeight(A.x + (B.x - A.x) * t, A.z + (B.z - A.z) * t) < kInfWater) { if (t0 < 0) t0 = t; t1 = t; } }
+            if (t0 < 0) continue;
+            auto at = [&](float t) { V3 P{ A.x + (B.x - A.x) * t, 0, A.z + (B.z - A.z) * t }; P.y = eng::TerrainHeight(P.x, P.z); return P; };
+            const float e = 3.0f / L;
+            V3 E0 = at(std::max(0.0f, t0 - e)), W = at((t0 + t1) / 2), E1 = at(std::min(1.0f, t1 + e));
+            if (W.y >= kInfWater || E0.y < kInfWater || E1.y < kInfWater) continue;
+            pts.insert(pts.begin() + i + 1, { E0, W, E1 }); tunTo.insert(tunTo.begin() + i + 1, 3, 0); skipTo.insert(skipTo.begin() + i + 1, 3, 0);
+            ++found; i += 3;
+        }
+        if (found) Log("infrastructure: %d straight legs over water given their banks", found);
         for (size_t w0 = 1; w0 + 1 < pts.size(); ++w0) {
             if (!(pts[w0].y < kInfWater && pts[w0 - 1].y >= kInfWater)) continue;
             size_t w1 = w0; while (w1 + 1 < pts.size() && pts[w1 + 1].y < kInfWater) ++w1;
             if (w1 + 1 >= pts.size() || tunTo[w0] || skipTo[w0]) continue;
             const size_t ib0 = w0 - 1, ib1 = w1 + 1;
             const V3 B0 = pts[ib0], B1 = pts[ib1]; float dx = B1.x - B0.x, dz = B1.z - B0.z, dl = hypotf(dx, dz); if (dl < 1) continue; dx /= dl; dz /= dl;
-            V3 L1{ B1.x + dx * 45, 0, B1.z + dz * 45 }; L1.y = eng::TerrainHeight(L1.x, L1.z);
-            V3 L0{ B0.x - dx * 45, 0, B0.z - dz * 45 }; L0.y = eng::TerrainHeight(L0.x, L0.z);
+            // the lead is 45 m, shorter where the land to the next water (or the route's end) is short: a quarter of it,
+            // 15 m at least (two bridges 150 m apart, each with 45 m leads: the turn between them was left so tight that
+            // the parallel line's arc fell under 25 m and became a corner, in game 2026-12-04)
+            auto landGap = [&](size_t i, int dir) { float g = 0; for (size_t k = i; ; k += dir) { size_t q = k + dir; if (q >= pts.size()) break;
+                g += hypotf(pts[q].x - pts[k].x, pts[q].z - pts[k].z); if (pts[q].y < kInfWater || tunTo[q] || skipTo[q]) break; } return g; };
+            const float lead1 = std::clamp(landGap(ib1, 1) * 0.25f, 15.0f, 45.0f), lead0 = std::clamp(landGap(ib0, -1) * 0.25f, 15.0f, 45.0f);
+            V3 L1{ B1.x + dx * lead1, 0, B1.z + dz * lead1 }; L1.y = eng::TerrainHeight(L1.x, L1.z);
+            V3 L0{ B0.x - dx * lead0, 0, B0.z - dz * lead0 }; L0.y = eng::TerrainHeight(L0.x, L0.z);
+            auto isLeadPt = [&](const V3& p) { for (auto& l : leadIn) if (hypotf(l.x - p.x, l.z - p.z) < 0.5f) return true; return false; };
+            Log("infrastructure: bridge %.0f %.0f -> %.0f %.0f: leads %.0f / %.0f m, approach before %s, after %s", B0.x, B0.z, B1.x, B1.z, lead0, lead1, ib0 >= 1 && dryFree(L0, B0) ? "free" : "blocked", ib1 + 1 < pts.size() && dryFree(B1, L1) ? "free" : "blocked");
             // after the bridge: drop the points within 45 m of the far bank, then the lead-out
             if (ib1 + 1 < pts.size() && dryFree(B1, L1)) {
-                size_t e = ib1 + 1; while (e + 1 < pts.size() && hypotf(pts[e].x - B1.x, pts[e].z - B1.z) < 50 && pts[e].y >= kInfWater && !tunTo[e] && !skipTo[e]) ++e;
+                size_t e = ib1 + 1; while (e + 1 < pts.size() && (pts[e].x - B1.x) * dx + (pts[e].z - B1.z) * dz < lead1 + 25 && pts[e].y >= kInfWater && !tunTo[e] && !skipTo[e]) ++e;
                 pts.erase(pts.begin() + ib1 + 1, pts.begin() + e); tunTo.erase(tunTo.begin() + ib1 + 1, tunTo.begin() + e); skipTo.erase(skipTo.begin() + ib1 + 1, skipTo.begin() + e);
                 pts.insert(pts.begin() + ib1 + 1, L1); tunTo.insert(tunTo.begin() + ib1 + 1, 0); skipTo.insert(skipTo.begin() + ib1 + 1, 0);
                 leadIn.push_back(L1); ++added;
             }
             // before it: the lead-in, the points within 45 m of the near bank dropped
             if (ib0 >= 1 && dryFree(L0, B0)) {
-                size_t s0 = ib0; while (s0 > 1 && hypotf(pts[s0 - 1].x - B0.x, pts[s0 - 1].z - B0.z) < 50 && pts[s0 - 1].y >= kInfWater && !tunTo[s0 - 1] && !skipTo[s0 - 1]) --s0;
+                size_t s0 = ib0; while (s0 > 1 && (B0.x - pts[s0 - 1].x) * dx + (B0.z - pts[s0 - 1].z) * dz < lead0 + 25 && pts[s0 - 1].y >= kInfWater && !isLeadPt(pts[s0 - 1]) && !tunTo[s0 - 1] && !skipTo[s0 - 1]) --s0;
                 pts.erase(pts.begin() + s0, pts.begin() + ib0); tunTo.erase(tunTo.begin() + s0, tunTo.begin() + ib0); skipTo.erase(skipTo.begin() + s0, skipTo.begin() + ib0);
                 pts.insert(pts.begin() + s0, L0); tunTo.insert(tunTo.begin() + s0, 0); skipTo.insert(skipTo.begin() + s0, 0);
                 leadIn.push_back(L0); ++added;
@@ -797,7 +821,7 @@ static void InfMakeRoute() {
             while (w0 + 1 < pts.size() && !(pts[w0].y < kInfWater)) ++w0;
             while (w0 + 1 < pts.size() && pts[w0 + 1].y < kInfWater) ++w0;
         }
-        if (added) Log("infrastructure: %d straight bridge approaches (45 m on the bridge's line)", added);
+        if (added) Log("infrastructure: %d straight bridge approaches (15..45 m on the bridge's line)", added);
     }
     auto isLead = [&](const V3& p) { for (auto& l : leadIn) if (hypotf(l.x - p.x, l.z - p.z) < 0.5f) return true; return false; };
     if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 3) {
@@ -837,6 +861,47 @@ static void InfMakeRoute() {
         np.push_back(q.back()); nt.push_back(qt.back()); ns.push_back(qs.back());
         Log("infrastructure: line smoothed - %zu -> %zu points (every 25 m, pulled tight 40 times), %zu after the straights", pts.size(), q.size(), np.size());
         pts.swap(np); tunTo.swap(nt); skipTo.swap(ns);
+        // Between a bridge's lead-out and the next bridge's lead-in the smoothing came into the lead at the wrong heading
+        // (-52 deg against the bridge's -115): a 63 deg corner at the lead point (in game 2026-12-04). There the line is
+        // laid out as the user draws it: straight on along the first bridge, one arc, straight on into the second -
+        // the arc tangent to both bridge lines, as wide as the shorter tangent allows.
+        int fillets = 0;
+        for (size_t i = 1; i + 2 < pts.size(); ++i) {
+            if (!isLead(pts[i])) continue;
+            size_t j = i + 1; while (j + 1 < pts.size() && !isLead(pts[j]) && !tunTo[j] && !skipTo[j] && pts[j].y >= kInfWater) ++j;
+            if (j + 1 >= pts.size() || !isLead(pts[j]) || j == i) continue;
+            const V3 A = pts[i], B = pts[j];
+            float ux = A.x - pts[i - 1].x, uz = A.z - pts[i - 1].z, ul = hypotf(ux, uz), vx = pts[j + 1].x - B.x, vz = pts[j + 1].z - B.z, vl = hypotf(vx, vz);
+            if (ul < 1 || vl < 1) continue; ux /= ul; uz /= ul; vx /= vl; vz /= vl;
+            const float den = ux * vz - uz * vx;   // A + u t = B - v w
+            if (fabsf(den) < 0.05f) continue;
+            const float bx = B.x - A.x, bz = B.z - A.z, t = (bx * vz - bz * vx) / den, w = (ux * bz - uz * bx) / den;
+            const float th = acosf(std::clamp(ux * vx + uz * vz, -1.0f, 1.0f)), T = std::min(t, w), R = T / tanf(th / 2);
+            Log("infrastructure: leads %.0f %.0f -> %.0f %.0f: tangents %.0f / %.0f m, turn %.0f deg, arc R %.0f m", A.x, A.z, B.x, B.z, t, w, th * 57.3f, R);
+            if (t <= 0 || w <= 0) continue;
+            if (R < 40 + (g_infParallel ? g_infParallelDist : 0.0f)) continue;
+            const V3 C{ A.x + ux * t, 0, A.z + uz * t };
+            const V3 S{ C.x - ux * T, 0, C.z - uz * T }, E{ C.x + vx * T, 0, C.z + vz * T };
+            const float sg = den > 0 ? 1.0f : -1.0f;   // turning left (+) or right
+            const V3 O{ S.x - uz * R * sg, 0, S.z + ux * R * sg };
+            std::vector<V3> np2;
+            if (hypotf(S.x - A.x, S.z - A.z) > 2) np2.push_back(S);
+            const float a0 = atan2f(S.z - O.z, S.x - O.x); const int na = std::max(2, (int)ceilf(th * R / 45));   // (pieces over 28 m: the biarc split leaves them over 14 m)
+            for (int k = 1; k <= na; ++k) { float an = a0 + sg * th * k / na; np2.push_back({ O.x + cosf(an) * R, 0, O.z + sinf(an) * R }); }
+            if (hypotf(E.x - B.x, E.z - B.z) <= 2) np2.pop_back();
+            bool ok = true;
+            std::vector<V3> chk{ A }; chk.insert(chk.end(), np2.begin(), np2.end()); chk.push_back(B);
+            for (size_t k = 0; k + 1 < chk.size() && ok; ++k) for (int s2 = 0; s2 <= 8 && ok; ++s2) {
+                float x = chk[k].x + (chk[k + 1].x - chk[k].x) * s2 / 8, z = chk[k].z + (chk[k + 1].z - chk[k].z) * s2 / 8;
+                ok = eng::Occupied(x, z) != 1 && eng::TerrainHeight(x, z) >= kInfWater; }
+            if (!ok) continue;
+            for (auto& P : np2) P.y = eng::TerrainHeight(P.x, P.z);
+            pts.erase(pts.begin() + i + 1, pts.begin() + j); tunTo.erase(tunTo.begin() + i + 1, tunTo.begin() + j); skipTo.erase(skipTo.begin() + i + 1, skipTo.begin() + j);
+            pts.insert(pts.begin() + i + 1, np2.begin(), np2.end()); tunTo.insert(tunTo.begin() + i + 1, np2.size(), 0); skipTo.insert(skipTo.begin() + i + 1, np2.size(), 0);
+            Log("infrastructure: between bridges %.0f %.0f -> %.0f %.0f: straight, one arc of R %.0f m (%.0f deg), straight", A.x, A.z, B.x, B.z, R, th * 57.3f);
+            ++fillets; i += np2.size();
+        }
+        (void)fillets;
     }
     std::vector<char> curveTo(pts.size(), 0);                // curveTo[i]: the piece ending at point i is an arc
     // Roads are smoothed like the rail below since 2026-12-01 (user: "crooked, in little pieces, the softness / angle /
@@ -1285,9 +1350,14 @@ static void InfMoveJoint(std::vector<InfPiece>& L, size_t k, int e, const V3& X)
 static std::vector<V3> g_infJoints;      // crossings made junctions (their ends must snap onto the node there)
 // which ends of a route piece are snapped: the start when it continues the piece before (or lies on a crossing), the end
 // only on a crossing - a free end beside the other line was attached to it by the snap and refused
-static int InfSnapMask(const V3& a, const V3& b, const V3& prevEnd) {
+static int InfSnapMask(const V3& a, const V3& b, const V3& prevEnd, const std::vector<InfPiece>* line = nullptr) {
     auto onJoint = [&](const V3& p) { for (auto& q : g_infJoints) if (hypotf(q.x - p.x, q.z - p.z) < 1.0f) return true; return false; };
-    bool snapA = hypotf(prevEnd.x - a.x, prevEnd.z - a.z) < 0.5f || onJoint(a), snapB = onJoint(b);
+    // a start on the line's own node (the end of another of its pieces) is snapped too: the parallel line near a bridge
+    // lead-in started unsnapped on its own node and every piece after it was refused (in game 2026-12-04)
+    // and so is an end on the start of another of its pieces: a retried piece between two built ones, its end left
+    // unsnapped on the next piece's node, was refused six rounds running
+    auto ownNode = [&](const V3& p, bool atStart) { if (line) for (auto& q : *line) { const V3& e = atStart ? q.a : q.b; if (hypotf(e.x - p.x, e.z - p.z) < 0.5f) return true; } return false; };
+    bool snapA = hypotf(prevEnd.x - a.x, prevEnd.z - a.z) < 0.5f || onJoint(a) || ownNode(a, false), snapB = onJoint(b) || ownNode(b, true);
     return (snapA ? 0 : 1) | (snapB ? 0 : 2);
 }
 static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& r2) {
@@ -1359,6 +1429,10 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         bool nextOk = k + 1 < L->size() && hypotf((*L)[k + 1].a.x - p.b.x, (*L)[k + 1].a.z - p.b.z) < 0.5f && !(*L)[k + 1].bridge && !(*L)[k + 1].tunnel;
         // two arcs of one circle merged stay an arc (the inner parallel line's short arcs were all merged into straights:
         // the line ran in chords beside a smooth main line, user 2026-12-04)
+        // (a piece takes in one short neighbour at most 40 m long in all: merged on and on, five arc pieces of a 98 deg
+        // bend became one piece - built straight, a corner on the line, in game 2026-12-04)
+        auto len2 = [](const V3& a, const V3& b) { return hypotf(b.x - a.x, b.z - a.z); };
+        prevOk = prevOk && len2((*L)[k - 1].a, p.b) <= 40; nextOk = nextOk && len2(p.a, (*L)[k + 1].b) <= 40;
         if (prevOk && !isJoint(p.a)) { (*L)[k - 1].b = p.b; (*L)[k - 1].hb = p.hb; (*L)[k - 1].curve = (*L)[k - 1].curve && p.curve; }
         else if (nextOk && !isJoint(p.b)) { (*L)[k + 1].a = p.a; (*L)[k + 1].ha = p.ha; (*L)[k + 1].curve = (*L)[k + 1].curve && p.curve; }
         else { ++k; continue; }
@@ -1387,16 +1461,22 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
 static std::vector<eng::InstantJob> g_embJobs; static bool g_embWait = false; static DWORD g_embT = 0;
 // a late retry (user's route 2026-12-04: a parallel piece refused in the build was accepted alone a while later - the
 // game was still busy round the roads just built): 15 s after the queue ends its refused road pieces are queued once more
-static std::vector<eng::InstantJob> g_lateQueued, g_lateJobs; static int g_lateState = 0; static DWORD g_lateT = 0;
-static void QueueWithLateRetry(const std::vector<eng::InstantJob>& jobs) { eng::QueueInstant(jobs); g_lateQueued = jobs; g_lateState = 1; }
+static std::vector<eng::InstantJob> g_lateQueued, g_lateJobs; static int g_lateState = 0, g_lateRound = 0; static DWORD g_lateT = 0;
+// Refused route pieces are tried again after the build, up to six rounds (10 s .. 60 s apart). A stretch of the parallel
+// line was refused during the build and 15 s after it; each later round built one or two more of it (5 -> 3 -> 1 in
+// three rounds) and the rest built minutes later (in game 2026-12-04).
+static const int kLateRounds = 6; static const DWORD kLateDelay[kLateRounds] = { 10000, 15000, 20000, 30000, 45000, 60000 };
+static void QueueWithLateRetry(const std::vector<eng::InstantJob>& jobs) { eng::QueueInstant(jobs); g_lateQueued = jobs; g_lateState = 1; g_lateRound = 0; }
 static void LateRetryTick() {
     if (g_lateState == 1 && !eng::InstantBusy()) {
         std::vector<int> codes; eng::InstantResults(codes); g_lateJobs.clear();
         for (size_t i = 0; i < g_lateQueued.size() && i < codes.size(); ++i) if (g_lateQueued[i].kind == 1 && codes[i] != 1) g_lateJobs.push_back(g_lateQueued[i]);
-        g_lateState = g_lateJobs.empty() ? 0 : 2; g_lateT = GetTickCount();
-        if (g_lateState == 2) Log("late retry: %d refused road pieces again in 15 s", (int)g_lateJobs.size());
-    } else if (g_lateState == 2 && GetTickCount() - g_lateT > 15000 && !eng::InstantBusy()) {
-        g_lateState = 0; eng::QueueInstant(g_lateJobs); Log("late retry: %d pieces queued", (int)g_lateJobs.size());
+        g_lateState = g_lateJobs.empty() || g_lateRound >= kLateRounds ? 0 : 2; g_lateT = GetTickCount();
+        if (g_lateState == 2) Log("late retry %d: %d refused road pieces again in %d s", g_lateRound + 1, (int)g_lateJobs.size(), (int)(kLateDelay[g_lateRound] / 1000));
+        else if (!g_lateJobs.empty()) Log("late retry: %d road pieces still refused", (int)g_lateJobs.size());
+    } else if (g_lateState == 2 && GetTickCount() - g_lateT > kLateDelay[g_lateRound] && !eng::InstantBusy()) {
+        eng::QueueInstant(g_lateJobs); Log("late retry: %d pieces queued", (int)g_lateJobs.size());
+        g_lateQueued = g_lateJobs; ++g_lateRound; g_lateState = 1;
     }
 }
 static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0);
@@ -1512,7 +1592,7 @@ static void InfBuild() {
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
         j.curve = rail ? jobs.size() > nSt : p.curve;        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
-        if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
+        if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, &g_infRoute);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
         InfOneWayJob(j, p, owSign);
         jobs.push_back(j);
@@ -1557,7 +1637,7 @@ static void InfBuild() {
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
         j.curve = rail ? q > 0 : p.curve;
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
-        if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
+        if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, &g_infRoute2);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
         InfOneWayJob(j, p, owSign);
         jobs.push_back(j);
