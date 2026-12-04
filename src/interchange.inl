@@ -110,7 +110,7 @@ static void IcRamp(std::vector<IcWay> way, float h0, float h1, std::vector<IcPie
     // it, one at 20 deg was refused too (the game takes a junction at 45 deg or more - in game 2026-11-30)
     auto rot = [](IcV t, float a) { return IcV{ t.x * cosf(a) - t.z * sinf(a), t.x * sinf(a) + t.z * cosf(a) }; };
     auto cross = [](IcV a, IcV b) { return a.x * b.z - a.z * b.x; };
-    const float kOff = 50 * kPi / 180;
+    const float kOff = 55 * kPi / 180;   // (user 2026-12-04: obtuse stubs; a node takes 35 deg, a 7 m embankment 55)
     {   IcV t0 = icNorm(way[0].t), nx{ way[1].p.x - way[0].p.x, way[1].p.z - way[0].p.z };
         if (turnStart) way[0].t = rot(t0, cross(t0, nx) >= 0 ? kOff : -kOff);   // (not when the ramp continues a road's end)
         IcV& L = way.back().p; IcV t1 = icNorm(way.back().t), pv{ way[way.size() - 2].p.x - L.x, way[way.size() - 2].p.z - L.z };
@@ -118,7 +118,7 @@ static void IcRamp(std::vector<IcWay> way, float h0, float h1, std::vector<IcPie
     std::vector<std::pair<IcV, char>> pts;              // point, curve flag of the piece ending there
     pts.push_back({ way[0].p, 0 });
     if (turnStart) {   // (a ramp continuing a road's end needs no straight: the trumpet loop's 25 m straight left a 15 m radius to its bottom - refused)
-        IcV s1 = icAdd(way[0].p, way[0].t, 25); pts.push_back({ s1, 0 });
+        IcV s1 = icAdd(way[0].p, way[0].t, 35); pts.push_back({ s1, 0 });
         way[0].p = s1; }
     // and a 25 m straight into the other road at the same angle (a curve meeting it there made a sharp bend - refused)
     IcWay endW = way.back(); way.back().p = icAdd(endW.p, endW.t, -endStub);   // 25 m: the arc before it ended 19 m off the road axis - refused
@@ -401,7 +401,10 @@ static void IcGenerate() {
                     U0 = icAdd(A2, d0, sqrtf(la * la - rr * rr)); U1 = icAdd(B2, r1, sqrtf(lb * lb - rr * rr)); Ro2 = rr; qo = qq; okO = true;
                 }
             }
-            float D2m = qo, D2s = qo;
+            // (two outer ramps of a single road met it in one node from both sides - refused: the second one moves 15 m on)
+            if (sd == 0 && i > 0) B2 = icAdd(B2, e2, 15);
+            if (sm == 0 && j > 0) A2 = icAdd(A2, e1, 15);
+            float D2m = icDot({ A2.x - Cq.x, A2.z - Cq.z }, e1), D2s = icDot({ B2.x - Cq.x, B2.z - Cq.z }, e2);
             const size_t nBefore = ramps.size();
             {   std::vector<std::pair<IcV, char>> op{ { A2, 0 }, { U0, 0 } };
                 float b0 = atan2f(U0.z - Ol.z, U0.x - Ol.x), b1 = atan2f(U1.z - Ol.z, U1.x - Ol.x), da = sT2 * (b1 - b0);
@@ -762,7 +765,7 @@ static void IcBiarc(V3 P, IcV t0, V3 Q, IcV t1, float Rmin, const InfPiece& tmpl
 // and re-enters that circle it is cut on its own curve and joined to the nearer line end by a biarc - tangent to the route
 // and to the line (user 2026-12-02: "sharp angles"; the straight joins left kinks). The route need not run straight there.
 static bool IcCutRouteLine(std::vector<InfPiece>& L, IcV o, IcV dir, float lo, float hi, V3& Lm, V3& Lp) {
-    const float rho = std::max(fabsf(lo), fabsf(hi)) + 70;
+    const float rho = std::max(fabsf(lo), fabsf(hi)) + 120;   // (+70: the joins zigzagged - user 2026-12-04 "the route is crooked")
     auto w = [](IcV p) { V3 v{ p.x, 0, p.z }; v.y = eng::TerrainHeight(v.x, v.z); return v; };
     Lm = w(icAdd(o, dir, lo)); Lp = w(icAdd(o, dir, hi));
     auto dist = [&](const V3& p) { return hypotf(p.x - o.x, p.z - o.z); };
