@@ -631,6 +631,7 @@ static void IcGenerate() {
 
 static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<eng::InstantJob>& jobs);
 static void IcBuild() {
+    PlanMarkBuilt();
     if (g_icPieces.empty() || eng::InstantBusy()) return;
     std::vector<eng::InstantJob> jobs;
     IcJobs(g_icPieces, g_icC, jobs);
@@ -1059,8 +1060,20 @@ void IcDraw() {
         std::vector<V3> seg;
         for (int k = 0; k <= 6; ++k) { V3 w = shape[k]; w.y = eng::TerrainHeight(w.x, w.z) + p.ha + (p.hb - p.ha) * k / 6 + 0.5f; seg.push_back(w); }
         ImU32 col = p.bridge ? IM_COL32(70, 140, 230, 220) : p.road == 2 ? IM_COL32(255, 200, 60, 200) : p.ha > 1 || p.hb > 1 ? IM_COL32(240, 150, 40, 200) : IM_COL32(255, 140, 30, 175);
+        const bool refused = PlanBad(p.a, p.b); if (refused) col = IM_COL32(255, 20, 20, 255);   // the game would not take it
         DrawBand(dl, seg, g_icRail ? 5.0f : RoadDrawW(kInfRoads[g_infKind].type) * (p.road == 2 ? 0.75f : 1.0f), col);
+        if (refused) { V3 mw = shape[3]; mw.y = eng::TerrainHeight(mw.x, mw.z) + 2; ImVec2 c; if (Proj(mw, c)) {
+            dl->AddCircleFilled(c, 9, IM_COL32(255, 255, 255, 230)); dl->AddLine({ c.x - 5, c.y - 5 }, { c.x + 5, c.y + 5 }, IM_COL32(220, 0, 0, 255), 3); dl->AddLine({ c.x - 5, c.y + 5 }, { c.x + 5, c.y - 5 }, IM_COL32(220, 0, 0, 255), 3); } }
     }
+}
+// the interchange's pieces for the plan check (transport.inl): as they would be built, raised ones left untested
+static void PlanJobsIc(std::vector<eng::InstantJob>& out) {
+    if (g_icPieces.empty() || g_icRail || !g_icPlaced) return;
+    std::vector<eng::InstantJob> js; IcJobs(g_icPieces, g_icC, js);
+    for (auto& j : js) { if (j.kind != 1) continue; eng::InstantJob q = j; q.kind = 18; q.oneWay = 0;
+        if (q.lineType != 10 && (fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f)) q.kind = 0;
+        if (q.lineType == 10) { q.ha = j.ha; q.hb = j.hb; } else { q.ha = q.hb = 0; }
+        out.push_back(q); }
 }
 
 void IcWindow() {
@@ -1127,7 +1140,10 @@ void IcBody() {
     ImGui::EndDisabled();
     if (re && g_icPlaced) IcGenerate();
     if (!g_icNote.empty()) ImGui::TextWrapped("%s", g_icNote.c_str());
-    ImGui::TextDisabled("%s", T("Цвет: оранжевый — дорога, тёмно-оранжевый — насыпь, синий — мост, жёлтый — съезды."));
+    ImGui::TextDisabled("%s", T("Цвет: оранжевый — дорога, тёмно-оранжевый — насыпь, синий — мост, жёлтый — съезды, ярко-красный с крестиком — игра на этой земле не построит."));
+    if (g_planState == 1) ImGui::TextDisabled("%s", T("Проверка плана в игре…"));
+    else if (g_planChecked > 0 && !g_icPieces.empty()) { char t[160]; snprintf(t, sizeof(t), T("Проверено в игре: %d кусков, не построит: %d"), g_planChecked, (int)g_planBad.size());
+        if (g_planBad.empty()) ImGui::TextDisabled("%s", t); else ImGui::TextColored(ImVec4(0.85f, 0.1f, 0.1f, 1), "%s", t); }
 }
 
 // Experiment (flag DistrictPlanner.overtest "height"): can a road cross over a built road? Variant A: ramps up to the
