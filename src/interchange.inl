@@ -572,14 +572,14 @@ static void IcGenerate() {
             // main road's axis - right on the built near line, they folded back on themselves)
             const float off0 = pairBuilt ? side * g_icMainD / 2 : 0;
             if (pairBuilt) for (auto& p : g_icPieces) for (V3* w : { &p.a, &p.b }) { w->x += nM.x * off0; w->z += nM.z * off0; }
-            struct Anchor { IcV p, d; int road; IcV farP; }; std::vector<Anchor> an;
+            struct Anchor { IcV p, d; int road; IcV farP; float u, v; }; std::vector<Anchor> an;
             auto onMain = [&](float v) { return mdual ? fabsf(fabsf(v) - DM / 2) < 1.5f : fabsf(v - off0) < 1.5f; };
             for (auto& p : g_icPieces) if (p.road == 2 || (p.road == 1 && !mdual)) for (const V3* w : { &p.a, &p.b }) {
                 const IcV P{ w->x, w->z }, d = icAdd(P, C, -1); const float u = icDot(d, m), v = icDot(d, nM);
                 if (!onMain(v)) continue;
                 const float v2 = v;
                 IcV A, n; axisAt(u, A, n);
-                an.push_back({ P, icAdd(icAdd(A, n, v2), P, -1), p.road, icAdd(A, n, -v2) });
+                an.push_back({ P, icAdd(icAdd(A, n, v2), P, -1), p.road, icAdd(A, n, -v2), u, v2 });
             }
             float worst = 0;
             auto warp = [&](V3& w, int road) {
@@ -596,6 +596,27 @@ static void IcGenerate() {
                 warp(p.a, p.road); warp(p.b, p.road);
                 if (p.flow.x != 0 || p.flow.z != 0) { const float k = icDot(p.flow, ab0) >= 0 ? 1.0f : -1.0f; p.flow = { (p.b.x - p.a.x) * k, (p.b.z - p.a.z) * k }; }
             }
+            // A ramp joins a built road in the middle of a piece: the game wants ~60 deg there, and on a bend the shifted
+            // start stub met the road at ~40 (refused - user's screenshots 2026-12-05). The start slides along the built
+            // line toward its stub until the stub meets the road at 65 deg; the stub's far end stays.
+            int slid = 0;
+            for (auto& a : an) if (a.road == 2) {
+                const IcV Q = icAdd(a.p, a.d);
+                for (auto& p : g_icPieces) if (p.road == 2) for (int e = 0; e < 2; ++e) {
+                    V3& w = e ? p.b : p.a; const V3& o = e ? p.a : p.b;
+                    if (fabsf(w.x - Q.x) + fabsf(w.z - Q.z) > 0.5f) continue;
+                    IcV A0, n0; axisAt(a.u, A0, n0); const IcV ts{ n0.z, -n0.x };
+                    const IcV r{ o.x - Q.x, o.z - Q.z }; const float h = icDot(r, n0) - 0.0f, al = icDot(r, ts);
+                    if (fabsf(h) < 3 || atan2f(fabsf(h), fabsf(al)) >= 62 * kPi / 180) continue;
+                    const float want = fabsf(h) / tanf(65 * kPi / 180), du = (al >= 0 ? 1.0f : -1.0f) * (fabsf(al) - want);
+                    IcV A1, n1; axisAt(a.u + du * icDot(ts, m) / std::max(0.01f, fabsf(icDot(ts, m))), A1, n1);
+                    const IcV Q2 = icAdd(A1, n1, a.v);
+                    for (auto& p2 : g_icPieces) for (V3* w2 : { &p2.a, &p2.b }) if (fabsf(w2->x - Q.x) + fabsf(w2->z - Q.z) < 0.5f) { w2->x = Q2.x; w2->z = Q2.z; w2->y = eng::TerrainHeight(Q2.x, Q2.z); }
+                    ++slid; goto nextAnchor;
+                }
+                nextAnchor:;
+            }
+            if (slid) { static int nl2 = 0; if (nl2++ < 20) Log("interchange: %d ramp starts slid along the built road to meet it at 65 deg", slid); }
             if (pairBuilt) for (auto& a : an) if (a.road == 1) { IcPiece lk; lk.a = icW(icAdd(a.p, a.d)); lk.b = icW(a.farP); lk.road = 2; g_icPieces.push_back(lk); }   // (road 2: built after the second road leading into it - built first, the line into its node was refused)
             static int nl = 0; if (nl++ < 20) Log("interchange: ramps fitted to the built road (axis %d points, %.0f m): %d ramp ends on it, moved up to %.1f m", (int)g_icAxis.size(), g_icAxisS.back() - g_icAxisS.front(), (int)an.size(), worst);
         }
