@@ -360,7 +360,7 @@ static void IcGenerate() {
                 const float s0 = icDot({ Oc.x - Ai.x, Oc.z - Ai.z }, d0), s1 = icDot({ Bi.x - Oc.x, Bi.z - Oc.z }, d1);
                 (void)stubMin; (void)s0; (void)s1;
             }
-            const bool obtuse = phi > 100 * kPi / 180;   // (there the tangent circle ran 300 m out: the loop keeps its circle points)
+            const bool obtuse = false;   // (every quadrant uses the tangent circle since the least-move centre; the circle-point loop is kept below as a fallback)
             if (obtuse) { const float L1 = std::min(std::max(30.0f, 3 * g), tM - 24); qA = tM - L1; qB = std::max(tM - L1, Bh + 40); Oc = O; }
             IcV A = icAdd(Cq, e1, qA), Bn = icAdd(Cq, e2, qB);
             cutMAt(A, sm); cutSAt(sd, Bn);
