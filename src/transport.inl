@@ -1526,7 +1526,30 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
                 } }
             ++raised;
             j.ha = ya; j.hb = yb; j.absH = true;
-        } else if (bridge) { j.ha = ya; j.hb = yb; j.absH = true; }
+        } else if (bridge) {
+            j.ha = ya; j.hb = yb; j.absH = true;
+            // the ground under the deck: a bank rising above the line from abutment to abutment came up through the
+            // deck as a patch of grass (user's screenshots 2026-12-04, the Neman). Where the ground is above the deck
+            // (less a clearance growing from 0.3 m at the abutment to 1.5 m 10 m in), it is cut down to it, 7 m
+            // either side of the axis, with gentle sides; ground already lower is left alone.
+            const float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z);
+            if (L > 4) {
+                const float ux = (j.b.x - j.a.x) / L, uz = (j.b.z - j.a.z) / L, nx = -uz, nz = ux; float worst = 0; int cut = 0;
+                const int n = std::max(2, (int)(L / 3));
+                for (int k = 0; k <= n; ++k) {
+                    const float t = (float)k / n, d = std::min(t, 1 - t) * L, px = j.a.x + ux * L * t, pz = j.a.z + uz * L * t;
+                    const float top = ya + (yb - ya) * t - (0.3f + std::min(1.2f, d / 8));
+                    for (float o = -13; o <= 13.01f; o += 2) {
+                        const float x = px + nx * o, z = pz + nz * o, g = eng::TerrainHeight(x, z);
+                        const float side = std::max(0.0f, fabsf(o) - 7), lim = top + side * 0.5f;   // 1:2 sides
+                        if (g <= lim + 0.1f) continue;
+                        if (o == 0) worst = std::max(worst, g - top);
+                        lv.push_back({ x, lim, z }); ++cut;
+                    }
+                }
+                if (cut) Log("embankments: bridge %.0f %.0f -> %.0f %.0f: ground up to %.1f m above the deck cut down (%d points)", j.a.x, j.a.z, j.b.x, j.b.z, worst, cut);
+            }
+        }
     }
     if (lv.empty()) { QueueWithLateRetry(jobs); return; }
     // the ground under the roads beside them held where it is: the levelling sets the game's 10 m ground cells, so a
