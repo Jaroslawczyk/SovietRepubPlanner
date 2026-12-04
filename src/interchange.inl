@@ -37,6 +37,10 @@ static float g_icAngle = 90, g_icStretch = 1.0f, g_icRadius = 40, g_icDir = 0, g
 static V3 g_icC{};
 static std::string g_icNote;
 struct IcV { float x, z; };
+// the built main road (user 2026-12-04: the plan stood straight beside a built curved dual road - "adapt to what is
+// already built"): its axis traced from the centre either way (arc length 0 at the centre), and the distance between
+// its two lines when it is a pair (0: not detected - the slider's distance)
+static std::vector<IcV> g_icAxis; static std::vector<float> g_icAxisS; static float g_icMainD = 0;
 struct IcPiece { V3 a, b; float ha = 0, hb = 0; bool bridge = false, curve = false; int road = 0; IcV flow{ 0, 0 }; };   // flow: traffic direction of a one-way piece (0: both ways)   // road: 0 main, 1 second, 2 ramp, 3 ring
 // Rail junctions (user, 2026-12-01: "the same for rail - the ones rail has"): a flyover (one line over the other on a
 // rail bridge, no track between them), a branch (one switch off the main line) and a triangle (wye: two switches,
@@ -264,7 +268,7 @@ static void IcGenerate() {
     // The main road may be a pair too (user 2026-12-02: "two dual roads"): lines at -DM/2 / +DM/2 of its axis; the
     // second road's bridges then span both (Bh grows by the half distance measured along the second road)
     const bool mdual = g_icMainDual && g_icType != IC_ROUND && g_icType != IC_T && g_icType != IC_TRUMPET && g_icType != IC_STAR5 && g_icType != IC_STAR6;
-    const float DM = mdual ? g_icDualD : 0;
+    const float DM = mdual ? (g_icExisting && g_icMainD > 0 ? g_icMainD : g_icDualD) : 0;
     IcV nM{ -m.z, m.x };                                             // left of the main road
     const float sn = icDot(s, nM);                                   // sin of the crossing angle
     const float H = g_icHeight, Bh = (g_icBh > 0 ? g_icBh : 45) + DM / (2 * std::max(0.3f, fabsf(sn))), Lr = H / kIcSizeGrade[g_icSize];            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
@@ -450,12 +454,15 @@ static void IcGenerate() {
         mainExt = DmMax + 30;
         for (int sd : sides) { size_t n0 = g_icPieces.size(); IcLine(Cs(sd), s, -(Ds + 30), Ds + 30, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr }); if (sd) setFlow(n0, sd < 0 ? s : IcV{ -s.x, -s.z }); }
     } else if (g_icType == IC_T) {
-        float Dm = 80 * st + D, Ds = 80 * st;   // 55 m: the ramps' arcs touched the corner of the T - refused
+        // (the small size, 36 m arms, left the ramp's 35 m start stub and its end stub crossing each other: it ran round
+        // in a loop - refused, 2026-12-04; the arms are 40 + 35 st m at least and the end stub 25 m)
+        const float arm = std::max(80 * st, 40 + 35 * st);
+        float Dm = arm + D, Ds = arm;   // 55 m: the ramps' arcs touched the corner of the T - refused
         for (int i = -1; i <= 1; i += 2) {
             IcV e1{ m.x * i, m.z * i }; const int sd = sideOf(e1);
             IcV A = icAdd(C, m, i * Dm), B = icAdd(Cs(sd), s, Ds);
             cutMAt(A); cutSAt(sd, B);
-            IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, s } }, 0, 0, ramps, false, true, std::max(30.0f, 40 * st)); ++nRamps;
+            IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, s } }, 0, 0, ramps, false, true, std::max(30.0f, 40 * st), 25); ++nRamps;
         }
         for (int sd : sides) { cutMAt(Cs(sd)); }
         mainExt = Dm + 60;
@@ -538,6 +545,61 @@ static void IcGenerate() {
     if (g_icType != IC_ROUND && g_icType != IC_STAR5 && g_icType != IC_STAR6 && !g_icExisting) for (int sm : mdual ? std::vector<int>{ -1, 1 } : std::vector<int>{ 0 })
         { size_t n0 = g_icPieces.size(); IcLine(onM(C, sm), m, -mainExt, mainExt, cutMs[sm], zero, 0, 0, g_icPieces); if (sm) setFlow(n0, sm < 0 ? m : IcV{ -m.x, -m.z }); }
     g_icPieces.insert(g_icPieces.end(), ramps.begin(), ramps.end());
+    // A built main road is seldom straight (user 2026-12-04: the plan stood straight beside a built curved pair): the
+    // design is laid out along the straight m through C, then each ramp end on a main line is moved onto the built line
+    // at the same arc length (its normal offset kept) - see below. Not when the user turned or moved the design off it.
+    if (g_icExisting && g_icAxis.size() >= 2 && g_icType != IC_ROUND && g_icType != IC_STAR5 && g_icType != IC_STAR6) {
+        size_t i0 = 0; for (size_t k = 0; k < g_icAxisS.size(); ++k) if (fabsf(g_icAxisS[k]) < fabsf(g_icAxisS[i0])) i0 = k;
+        const IcV A0 = g_icAxis[i0];
+        const IcV t0 = icNorm(i0 + 1 < g_icAxis.size() ? icAdd(g_icAxis[i0 + 1], g_icAxis[i0], -1) : icAdd(g_icAxis[i0], g_icAxis[i0 - 1], -1));
+        if (icLen(icAdd(A0, C, -1)) < 5 && fabsf(icDot(t0, m)) > 0.995f) {
+            const float sgn = icDot(t0, m) > 0 ? 1.0f : -1.0f;   // the axis runs along m or against it
+            auto axisAt = [&](float u, IcV& P, IcV& n) {
+                u *= sgn; size_t k = 0; while (k + 2 < g_icAxisS.size() && g_icAxisS[k + 1] < u) ++k;
+                const IcV a = g_icAxis[k], b = g_icAxis[k + 1]; const float L = std::max(0.01f, g_icAxisS[k + 1] - g_icAxisS[k]);
+                const IcV t = icNorm(icAdd(b, a, -1)); P = icAdd(a, t, u - g_icAxisS[k]);   // (beyond the ends: straight on)
+                const IcV ts{ t.x * sgn, t.z * sgn }; n = { -ts.z, ts.x }; (void)L; };
+            // Only the ramps are moved: their ends on a main line go onto the built line at the same arc length, and the
+            // rest of each ramp follows, less and less over 90 m from that end (bending the whole design along the curve
+            // squeezed everything inside the bend into a point; easing it out bent a diamond ramp into a zigzag).
+            // A design without a dual main (T, trumpet) on a built pair: it is moved out onto the line on the second road's
+            // side, and each end of the second road gets a short link across to the far line (a T at the axis
+            // between the two built lines - 14 of 17 pieces refused, 2026-12-04)
+            const bool pairBuilt = g_icMainD > 0 && !mdual;
+            float vs = 0; for (auto& p : g_icPieces) if (p.road == 1) vs += icDot({ p.a.x + p.b.x - 2 * C.x, p.a.z + p.b.z - 2 * C.z }, nM);
+            const float side = vs >= 0 ? 1.0f : -1.0f;
+            // (the whole design moved out onto the near line first: the T's widening ramps run a few metres beside the
+            // main road's axis - right on the built near line, they folded back on themselves)
+            const float off0 = pairBuilt ? side * g_icMainD / 2 : 0;
+            if (pairBuilt) for (auto& p : g_icPieces) for (V3* w : { &p.a, &p.b }) { w->x += nM.x * off0; w->z += nM.z * off0; }
+            struct Anchor { IcV p, d; int road; IcV farP; }; std::vector<Anchor> an;
+            auto onMain = [&](float v) { return mdual ? fabsf(fabsf(v) - DM / 2) < 1.5f : fabsf(v - off0) < 1.5f; };
+            for (auto& p : g_icPieces) if (p.road == 2 || (p.road == 1 && !mdual)) for (const V3* w : { &p.a, &p.b }) {
+                const IcV P{ w->x, w->z }, d = icAdd(P, C, -1); const float u = icDot(d, m), v = icDot(d, nM);
+                if (!onMain(v)) continue;
+                const float v2 = v;
+                IcV A, n; axisAt(u, A, n);
+                an.push_back({ P, icAdd(icAdd(A, n, v2), P, -1), p.road, icAdd(A, n, -v2) });
+            }
+            float worst = 0;
+            auto warp = [&](V3& w, int road) {
+                const IcV P{ w.x, w.z }; float bd = 1e9f; IcV dl{ 0, 0 };
+                // shifted with the anchor less and less over 90 m (turning the start stub with the road too, or the whole
+                // ramp, made it worse: 4..6 of 34 pieces refused against 0)
+                for (auto& a : an) { if (a.road != road) continue; float d = icLen(icAdd(P, a.p, -1)); if (d < bd) { bd = d; dl = a.d; } }
+                float f = std::clamp(1 - bd / 90, 0.0f, 1.0f); f = f * f * (3 - 2 * f);
+                const IcV R = icAdd(P, dl, f); worst = std::max(worst, icLen(icAdd(R, P, -1)));
+                w.x = R.x; w.z = R.z; w.y = eng::TerrainHeight(w.x, w.z); };
+            for (auto& p : g_icPieces) {
+                if (p.road != 2 && !(p.road == 1 && !mdual)) continue;
+                const IcV ab0{ p.b.x - p.a.x, p.b.z - p.a.z };
+                warp(p.a, p.road); warp(p.b, p.road);
+                if (p.flow.x != 0 || p.flow.z != 0) { const float k = icDot(p.flow, ab0) >= 0 ? 1.0f : -1.0f; p.flow = { (p.b.x - p.a.x) * k, (p.b.z - p.a.z) * k }; }
+            }
+            if (pairBuilt) for (auto& a : an) if (a.road == 1) { IcPiece lk; lk.a = icW(icAdd(a.p, a.d)); lk.b = icW(a.farP); lk.road = 2; g_icPieces.push_back(lk); }   // (road 2: built after the second road leading into it - built first, the line into its node was refused)
+            static int nl = 0; if (nl++ < 20) Log("interchange: ramps fitted to the built road (axis %d points, %.0f m): %d ramp ends on it, moved up to %.1f m", (int)g_icAxis.size(), g_icAxisS.back() - g_icAxisS.front(), (int)an.size(), worst);
+        }
+    }
     int nBridge = 0; for (auto& p : g_icPieces) nBridge += p.bridge;
     char b[200]; snprintf(b, sizeof(b), T("%s: %d кусков, съездов %d, мостов %d"), T(kIcName[g_icType]), (int)g_icPieces.size(), nRamps, nBridge);
     g_icNote = b;
@@ -898,18 +960,53 @@ static void IcAutoSelf(std::vector<InfPiece>& route, std::vector<InfPiece>* rout
     if (made || skipped) Log("interchange self: %d interchanges at the route's own crossings, %d crossings left as junctions", made, skipped);
 }
 
-// the main road follows a built road near the centre (its direction, the centre on its axis)
+// the main road follows a built road near the centre: its direction, the centre on its axis, its bends (the axis traced
+// along it either way) and its twin line when it is a pair (user 2026-12-04: the plan stood straight and 45 m wide
+// beside a built curved pair 22 m apart)
 static void IcAlignToRoad() {
     std::vector<std::vector<V3>> L; eng::ListNetLines(g_icRail ? 0xf908 : 0xf7a0, L);
-    float bd = 30; V3 best{}; float dir = g_icDir; bool found = false;
-    for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
-        float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, l2 = dx * dx + dz * dz; if (l2 < 1) continue;
-        float t = std::clamp(((g_icC.x - l[k].x) * dx + (g_icC.z - l[k].z) * dz) / l2, 0.0f, 1.0f);
-        V3 q{ l[k].x + dx * t, 0, l[k].z + dz * t }; float d = hypotf(q.x - g_icC.x, q.z - g_icC.z);
-        if (d < bd) { bd = d; best = q; dir = atan2f(dz, dx) * 180 / kPi; found = true; }
+    g_icAxis.clear(); g_icAxisS.clear(); g_icMainD = 0;
+    // the nearest point of a built line to p within maxd, its direction turned along pref (|cos| > 0.9 to pref, or any)
+    auto nearest = [&](IcV p, float maxd, IcV pref, IcV& q, IcV& dir) {
+        float bd = maxd; bool f = false;
+        for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
+            float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, l2 = dx * dx + dz * dz; if (l2 < 0.25f) continue;
+            IcV dd = icNorm({ dx, dz }); if (icLen(pref) > 0.5f && fabsf(icDot(dd, pref)) < 0.9f) continue;
+            float t = std::clamp(((p.x - l[k].x) * dx + (p.z - l[k].z) * dz) / l2, 0.0f, 1.0f);
+            IcV c{ l[k].x + dx * t, l[k].z + dz * t }; float d = icLen(icAdd(c, p, -1));
+            if (d < bd) { bd = d; q = c; dir = icLen(pref) > 0.5f && icDot(dd, pref) < 0 ? IcV{ -dd.x, -dd.z } : dd; f = true; }
+        }
+        return f; };
+    IcV q1, d1; if (!nearest({ g_icC.x, g_icC.z }, 30, { 0, 0 }, q1, d1)) { g_icExisting = false; return; }
+    const float bd = icLen(icAdd(q1, { g_icC.x, g_icC.z }, -1));
+    IcV n1{ -d1.z, d1.x };
+    // the twin: the nearest line parallel to it 12..80 m off either side
+    float off = 0;
+    if (!g_icRail) for (float o = 12; o <= 80 && off == 0; o += 1) for (float sd : { -1.0f, 1.0f }) {
+        IcV q2, d2; if (nearest(icAdd(q1, n1, sd * o), 1.5f, d1, q2, d2)) { off = sd * fabsf(icDot(icAdd(q2, q1, -1), n1)); break; } }
+    // line 1 traced either way in 10 m steps, the axis beside it at off / 2
+    std::vector<IcV> fw{ q1 }, bw; std::vector<IcV> fwd{ d1 }, bwd;
+    for (int sd : { 1, -1 }) {
+        IcV cur = q1, dir = sd > 0 ? d1 : IcV{ -d1.x, -d1.z };
+        for (int k = 0; k < 50; ++k) { IcV q, d; if (!nearest(icAdd(cur, dir, 10), 6, dir, q, d)) break;
+            if (icLen(icAdd(q, cur, -1)) < 3) break; cur = q; dir = d;
+            if (sd > 0) { fw.push_back(q); fwd.push_back(d); } else { bw.push_back(q); bwd.push_back({ -d.x, -d.z }); } }
     }
-    if (found) { g_icC.x = best.x; g_icC.z = best.z; g_icDir = dir; Log("interchange: main road = the built road %.1f m away, direction %.0f deg", bd, dir); }
-    g_icExisting = found;
+    std::vector<IcV> pts, dirs; for (size_t k = bw.size(); k-- > 0;) { pts.push_back(bw[k]); dirs.push_back(bwd[k]); }
+    const size_t i0 = pts.size(); pts.insert(pts.end(), fw.begin(), fw.end()); dirs.insert(dirs.end(), fwd.begin(), fwd.end());
+    for (size_t k = 0; k < pts.size(); ++k) g_icAxis.push_back(icAdd(pts[k], { -dirs[k].z, dirs[k].x }, off / 2));
+    g_icAxisS.assign(g_icAxis.size(), 0);
+    for (size_t k = i0 + 1; k < g_icAxis.size(); ++k) g_icAxisS[k] = g_icAxisS[k - 1] + icLen(icAdd(g_icAxis[k], g_icAxis[k - 1], -1));
+    for (size_t k = i0; k-- > 0;) g_icAxisS[k] = g_icAxisS[k + 1] - icLen(icAdd(g_icAxis[k + 1], g_icAxis[k], -1));
+    if (g_icAxis.size() < 2) { g_icAxis.clear(); g_icAxisS.clear(); }
+    const IcV C = icAdd(q1, n1, off / 2);
+    g_icC.x = C.x; g_icC.z = C.z; g_icDir = atan2f(d1.z, d1.x) * 180 / kPi;
+    if (off != 0) { g_icMainDual = true; g_icMainD = fabsf(off); }
+    else g_icMainDual = false;
+    Log("interchange: main road = the built road %.1f m away, direction %.0f deg, %s, axis traced %.0f m back / %.0f m on",
+        bd, g_icDir, off != 0 ? "a pair" : "single", g_icAxis.empty() ? 0.0f : -g_icAxisS.front(), g_icAxis.empty() ? 0.0f : g_icAxisS.back());
+    if (off != 0) Log("interchange: its lines %.1f m apart", fabsf(off));
+    g_icExisting = true;
 }
 
 void IcPicking() {
@@ -1046,6 +1143,7 @@ static void IcTest() {
     if (g_icRail) { g_icRType = std::clamp(type - 100, 0, IR_N - 1); g_icRRadius = rad; }
     if (size >= 0 && size < kIcSizeN) IcSetSize(size);
     g_icC = c; g_icPlaced = true; g_icExisting = false;
+    if (existing == 2) IcAlignToRoad();   // 2: set on the built road at the view centre (its bends, its twin line)
     IcGenerate();
     Log("ictest: type %d", g_icType);
     if (build) IcBuild();
