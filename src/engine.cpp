@@ -2362,25 +2362,32 @@ static void GameThreadTick() {
                 code = gx::LineRaw(j.mgr ? j.mgr : 0xf7a0, j.lineType, j.sub, -20, tn, a, b);
                 Log("arc piece %.0f %.0f -> %.0f %.0f refused, as a straight piece: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
             }
-            if (code != 1 && j.kind == 1 && !j.curve) {
+            if (code != 1 && j.kind == 1) {   // (an arc too, after its straight try)
                 // a refused street piece: variants asked of the game first (probe), the first it accepts is built -
                 // reversed, ends moved along the line by 2-6 m, ends moved sideways by 1-2 m
                 float dx = b.x - a.x, dz = b.z - a.z, L = hypotf(dx, dz), ux = dx / std::max(L, 0.01f), uz = dz / std::max(L, 0.01f);
                 std::vector<std::pair<V3, V3>> vs{ { b, a } };
+                // the start 0.5 m in along the piece (it snaps back onto the node): a route piece from the exact end of
+                // the piece before found no node there and was refused, the same piece from 0.5 m off built (2026-12-04)
+                if (L > 12) { vs.push_back({ { a.x + ux * 0.5f, a.y, a.z + uz * 0.5f }, b }); vs.push_back({ b, { a.x + ux * 0.5f, a.y, a.z + uz * 0.5f } }); }
                 // a route piece keeps its ends (a moved end left a 10 m piece standing unjoined at both ends, replay
                 // 2026-12-01): only the reversed variant
                 if (!j.retry) for (float d : { 2.0f, 4.0f, 6.0f }) { vs.push_back({ { a.x + ux * d, a.y, a.z + uz * d }, b }); vs.push_back({ a, { b.x - ux * d, b.y, b.z - uz * d } });
                     vs.push_back({ { a.x + ux * d, a.y, a.z + uz * d }, { b.x - ux * d, b.y, b.z - uz * d } }); }
                 if (!j.retry) for (float d : { 1.0f, -1.0f, 2.0f, -2.0f }) vs.push_back({ { a.x - uz * d, a.y, a.z + ux * d }, { b.x - uz * d, b.y, b.z + ux * d } });
-                int tried = 0;
+                int tried = 0; const bool nsA = gx::g_noSnapA, nsB = gx::g_noSnapB;
                 for (auto& v : vs) {
                     if (hypotf(v.second.x - v.first.x, v.second.z - v.first.z) < 9.5f) continue;
                     ++tried;
+                    // a reversed variant: the ends' snap rules go with them (its end on the node was left unsnapped)
+                    const bool swapped = hypotf(v.first.x - a.x, v.first.z - a.z) > hypotf(v.first.x - b.x, v.first.z - b.z);
+                    gx::g_noSnapA = swapped ? nsB : nsA; gx::g_noSnapB = swapped ? nsA : nsB;
                     if (!gx::LineProbe(0xf7a0, j.lineType, 0, -20, tn, v.first, v.second)) continue;
                     code = gx::LineRaw(0xf7a0, j.lineType, 0, -20, tn, v.first, v.second);
                     Log("street piece %.0f %.0f -> %.0f %.0f: variant %.0f %.0f -> %.0f %.0f %s", a.x, a.z, b.x, b.z, v.first.x, v.first.z, v.second.x, v.second.z, code == 1 ? "built" : "passed the probe, refused");
                     if (code == 1) break;
                 }
+                gx::g_noSnapA = nsA; gx::g_noSnapB = nsB;
                 if (code != 1) {
                     std::string occ; char t2[8];
                     for (int k = 0; k <= 10; ++k) { snprintf(t2, sizeof(t2), "%d", Occupied(a.x + dx * k / 10, a.z + dz * k / 10)); occ += t2; }
@@ -2395,6 +2402,7 @@ static void GameThreadTick() {
             if (code != 1 && j.chain >= 0) deadChain = j.chain;
             if (j.kind == 1 && (!j.type.empty() || j.ha > 1 || j.hb > 1))
                 Log("instant build: road piece '%s' type %d sub %d, %.0f %.0f (h %.1f, y %.1f) -> %.0f %.0f (h %.1f, y %.1f): %s (code %d)", tn, j.lineType, j.sub, a.x, a.z, j.ha, a.y, b.x, b.z, j.hb, b.y, code == 1 ? "BUILT" : "refused", code);
+            if (code != 1 && j.kind == 1) Log("instant build: refused piece noSnap %d curve %d retry %d oneWay %d arcR %.0f", j.noSnap, (int)j.curve, (int)j.retry, j.oneWay, j.arcR);
             if (code != 1) Log("instant build: %s %.0f %.0f -> %.0f %.0f: %s (code %d)", j.kind == 1 ? "road" : j.kind == 3 ? (j.mgr == 0xfaf0 ? (j.sub >= 5 ? "sewage" : "water") : j.mgr == 0xfa98 ? "heating" : "power") : "footpath", a.x, a.z, b.x, b.z,
                                code == -300 ? "CRASH caught" : "refused by the game", code);
             diag::Count(j.kind == 1 ? "build.road" : j.kind == 3 ? (j.mgr == 0xfaf0 ? (j.sub >= 5 ? "build.sewage" : "build.water") : j.mgr == 0xfa98 ? "build.heating" : "build.power") : "build.footpath", code == 1);
