@@ -1076,7 +1076,7 @@ void ParkPanel() {
         if (ImGui::BeginTabItem(T("Парк"))) ImGui::EndTabItem();
         if (ImGui::BeginTabItem(T("Надпись из растений"), nullptr, forceText ? ImGuiTabItemFlags_SetSelected : 0)) { textTab = true; ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem(T("Готовые парки"))) { readyTab = true; ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem(T("Растения"), nullptr, g_plForceTab ? ImGuiTabItemFlags_SetSelected : 0)) { plantTab = true; ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem(T("Посадка растений"), nullptr, g_plForceTab ? ImGuiTabItemFlags_SetSelected : 0)) { plantTab = true; ImGui::EndTabItem(); }
         g_plForceTab = false;
         ImGui::EndTabBar();
     }
