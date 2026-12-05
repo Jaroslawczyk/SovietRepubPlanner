@@ -24,6 +24,7 @@ namespace i18n { extern bool en; const char* T(const char* ru); }
 using i18n::T;
 // game icon (media_soviet/editor/tool_<id>.png) as an ImGui texture id; nullptr when there is none
 void* LoadIconTexture(const std::wstring& path);
+bool LoadImageRGBA(const std::wstring& path, std::vector<unsigned char>& px, unsigned& w, unsigned& h);   // a picture file as RGBA (WIC)
 void* LoadDdsTexture(const std::wstring& path);   // DDS (DXT1/3/5) top mip as a texture; PNG beside it if no DDS
 
 // ---- engine access (IAT hooks on C3DDLL64 imports) ----

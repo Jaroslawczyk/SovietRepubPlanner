@@ -25,5 +25,5 @@ cl /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /W3 /LD /DUNICODE /D_UNICODE /D_CRT_S
   src\main.cpp src\diag.cpp src\i18n.cpp src\engine.cpp src\catalog.cpp src\planner.cpp src\ui.cpp ^
   %IMGUI%\imgui.cpp %IMGUI%\imgui_draw.cpp %IMGUI%\imgui_tables.cpp %IMGUI%\imgui_widgets.cpp ^
   %IMGUI%\backends\imgui_impl_win32.cpp %IMGUI%\backends\imgui_impl_dx11.cpp ^
-  /link /MAP:build\dinput8.map /DEF:src\dinput8.def d3d11.lib dxgi.lib user32.lib d3dcompiler.lib ole32.lib windowscodecs.lib || exit /b 1
+  /link /MAP:build\dinput8.map /DEF:src\dinput8.def d3d11.lib dxgi.lib user32.lib d3dcompiler.lib ole32.lib windowscodecs.lib gdi32.lib shell32.lib || exit /b 1
 echo OK: build\dinput8.dll

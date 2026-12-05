@@ -30,6 +30,21 @@ std::vector<std::pair<std::string, int>> g_plMixEdge;
 
 #include "plantfigures.inl"
 int g_plFigGroup = 0;   // the figure group shown in the tab
+int g_plDetail = 80;    // figure detail: cells across its longer side
+std::wstring g_plPicName;   // the picture picked from the folder (g_plStamp 1000)
+std::string g_plClassPlant[7];   // a picture's colour classes: the plant of each ("" = automatic)
+std::vector<int> g_plCls;        // the colour class of each planned plant (0: none)
+// the mask of the current figure, kept until the figure or the detail changes
+static const PlMask& PlCurMask() {
+    static PlMask m; static int kStamp = -1, kDetail = -1; static std::wstring kPic;
+    if (kStamp != g_plStamp || kDetail != g_plDetail || (g_plStamp == 1000 && kPic != g_plPicName)) {
+        kStamp = g_plStamp; kDetail = g_plDetail; kPic = g_plPicName;
+        if (g_plStamp == 1000) m = g_plPicName.empty() ? PlMask() : PlLoadPicture(PlPicDir() + g_plPicName, g_plDetail);
+        else if (g_plStamp >= 100 && g_plStamp - 100 < kPlFigN) m = PlRenderGlyph(kPlFigs[g_plStamp - 100], g_plDetail);
+        else m = PlMask();
+    }
+    return m;
+}
 static void PlantsSetArea(const std::vector<V3>& pts) { g_plZone = pts; g_plShape = 0; }
 static void PlantsBuild();
 
@@ -94,7 +109,7 @@ static std::string PlPick(unsigned& rnd, const std::vector<std::pair<std::string
 }
 
 static void PlGenerate() {
-    g_plPts.clear(); g_plKinds.clear();
+    g_plPts.clear(); g_plKinds.clear(); g_plCls.clear(); std::vector<int> cls;
     const bool stamp = g_plTool == 5 && !g_plZone.empty();
     if (g_plZone.size() < 2 && !stamp) { g_plNote.clear(); return; }
     const float st = std::max(1.5f, g_plStep);
@@ -107,11 +122,12 @@ static void PlGenerate() {
             for (float s = carry; s <= L; s += st) pts.push_back({ a.x + ux * s - uz * off, 0, a.z + uz * s + ux * off });
             carry = st - fmodf(L - carry, st); if (carry >= st) carry = 0;
         } };
-    const bool maskFig = stamp && g_plStamp >= 100 && g_plStamp - 100 < kPlFigN;
-    if (maskFig) {   // a figure mask: planted on its cells (its edge cells for "along the edge")
-        const PlFig& f = kPlFigs[g_plStamp - 100]; const int W = PlFigW(f), H = f.h; const V3 c = g_plZone[0];
+    const bool maskFig = stamp && (g_plStamp == 1000 || (g_plStamp >= 100 && g_plStamp - 100 < kPlFigN));
+    if (maskFig) {   // a figure / picture mask: planted on its cells (its edge cells for "along the edge"), each with its colour class
+        const PlMask& f = PlCurMask(); const int W = f.W, H = f.H; const V3 c = g_plZone[0];
+        if (W <= 0 || H <= 0) { g_plNote = T("Картинка не загружена"); return; }
         const float cell = std::max(0.5f, g_plStampSize) / std::max(W, H), rot = g_plStampRot * 3.14159f / 180;
-        auto filled = [&](int x, int y) { return PlFigAt(f, x, y); };
+        auto filled = [&](int x, int y) { return f.at(x, y) != 0; };
         auto edgeCell = [&](int x, int y) { return filled(x, y) && (!filled(x - 1, y) || !filled(x + 1, y) || !filled(x, y - 1) || !filled(x, y + 1)); };
         auto sample = [&](float step, int want) {   // want: 0 all filled, 1 edge cells, 2 inner cells
             unsigned rnd = 4242; int row = 0;
@@ -121,7 +137,7 @@ static void PlGenerate() {
                     rnd = rnd * 1664525u + 1013904223u; float jz = (((rnd >> 9) % 1000) / 1000.0f - 0.5f) * step * g_plJitter / 100;
                     const float ux = lx + jx, uz = lz + jz; const int mx = (int)floorf(ux / cell + W / 2.0f), my = (int)floorf(H / 2.0f - uz / cell);
                     if (!filled(mx, my) || (want == 1 && !edgeCell(mx, my)) || (want == 2 && edgeCell(mx, my))) continue;
-                    pts.push_back({ c.x + ux * cosf(rot) - uz * sinf(rot), 0, c.z + ux * sinf(rot) + uz * cosf(rot) });
+                    pts.push_back({ c.x + ux * cosf(rot) - uz * sinf(rot), 0, c.z + ux * sinf(rot) + uz * cosf(rot) }); cls.push_back(f.at(mx, my));
                 } };
         if (g_plMode == 1) sample(std::min(st, cell), 1);
         else if (g_plEdgeSep) { const size_t n0 = pts.size(); sample(std::max(0.8f, std::min(g_plStepEdge, cell)), 1); for (size_t k = n0; k < pts.size(); ++k) edgeSet.insert(k); sample(st, 2); }
@@ -159,7 +175,13 @@ static void PlGenerate() {
         rd = rd * 1664525u + 1013904223u; if ((int)((rd >> 8) % 100) >= g_plDensity) continue;   // density: this spot left empty
         p.y = eng::TerrainHeight(p.x, p.z);
         if (eng::Occupied(p.x, p.z) == 1 || p.y < 0.5f) { ++skipped; continue; }   // not on buildings, roads or water
-        g_plPts.push_back(p); g_plKinds.push_back(PlPick(rnd, edgeSet.count(&p - &pts[0]) ? (g_plMixEdge.empty() ? g_plMix : g_plMixEdge) : g_plMix));
+        const size_t pi = &p - &pts[0]; const int ck = pi < cls.size() ? cls[pi] : 0;
+        std::string kind;
+        if (g_plStamp == 1000 && ck > 0) {   // a picture: the plant of the colour class (automatic: one kind per class)
+            static const char* kAutoCls[7] = { "", "pine2", "topol", "strom", "strom2", "pine3", "kriak" };
+            kind = !g_plClassPlant[ck].empty() ? g_plClassPlant[ck] : (ck == 1 ? PlPick(rnd, g_plMix) : kAutoCls[ck]);
+        } else kind = PlPick(rnd, edgeSet.count(pi) ? (g_plMixEdge.empty() ? g_plMix : g_plMixEdge) : g_plMix);
+        g_plPts.push_back(p); g_plKinds.push_back(kind); g_plCls.push_back(g_plStamp == 1000 ? ck : 0);
     }
     char b[160]; snprintf(b, sizeof(b), T("Растений: %d (пропущено на зданиях, дорогах, воде: %d)"), (int)g_plPts.size(), skipped); g_plNote = b;
 }
@@ -177,7 +199,7 @@ static void PlantTestTick() {
     g_plMode = mode == 0 ? 2 : std::min(mode, 2); g_plTool = mode == 0 ? 0 : 3; g_plShape = mode >= 5 ? 0 : shape; g_plStep = step; g_plRows = rows; g_plMix = mix;
     g_plZone = { { c.x - half, 0, c.z - half }, { c.x + half, 0, c.z - half }, { c.x + half, 0, c.z + half }, { c.x - half, 0, c.z + half } };
     if (g_plTool == 0) g_plZone = { { c.x - half, 0, c.z - half }, { c.x, 0, c.z + half * 0.3f }, { c.x + half, 0, c.z - half * 0.2f } };   // (a line of 3 points)
-    if (mode >= 5) { g_plTool = 5; g_plStamp = shape; g_plFigGroup = shape >= 100 && shape - 100 < kPlFigN ? kPlFigs[shape - 100].group : 0; g_plStampSize = half * 2; g_plMode = mode == 6 ? 2 : 1; g_plEdgeSep = mode == 6; g_plZone = { c }; }   // (5: a figure along its edge, 6: filled with its edge apart; shape = the figure)
+    if (mode >= 5) { g_plTool = 5; g_plStamp = shape; g_plFigGroup = shape >= 100 && shape - 100 < kPlFigN ? kPlFigs[shape - 100].group : 0; if (rows > 1) g_plDetail = rows; if (shape == 1000) { auto ps = PlPictures(); if (!ps.empty()) g_plPicName = ps[0]; g_plFigGroup = kPlGroupPics; } g_plStampSize = half * 2; g_plMode = mode == 6 ? 2 : 1; g_plEdgeSep = mode == 6; g_plZone = { c }; }   // (5: a figure along its edge, 6: filled with its edge apart; shape = the figure)
     g_parkOpen = true; g_plForceTab = true; g_plTab = true; PlGenerate();
     Log("planttest: mode %d shape %d step %.1f rows %d: %s", mode, shape, step, rows, g_plNote.c_str());
     if (build) PlantsBuild();
@@ -203,7 +225,7 @@ static void PlantsDraw() {
     }
     for (size_t i = 0; i < g_plPts.size(); ++i) { V3 w = g_plPts[i]; w.y += 1; ImVec2 s; if (!Proj(w, s)) continue;
         const bool bush = PlantKind(g_plKinds[i]) == 2;
-        dl->AddCircleFilled(s, bush ? 3.5f : 4.5f, IM_COL32(20, 20, 20, 200)); dl->AddCircleFilled(s, bush ? 2.6f : 3.5f, PlKindCol(g_plKinds[i])); }
+        dl->AddCircleFilled(s, bush ? 3.5f : 4.5f, IM_COL32(20, 20, 20, 200)); dl->AddCircleFilled(s, bush ? 2.6f : 3.5f, i < g_plCls.size() && g_plCls[i] > 0 ? kPlClassCol[g_plCls[i]] : PlKindCol(g_plKinds[i])); }
 }
 
 static void PlantsBuild() {
@@ -266,21 +288,49 @@ static void PlantsTabUI() {
     bool re = false;
     if (g_plTool == 5) {   // the figure stamp: which, how big, how turned
         const char* st[8] = { T("круг"), T("кольцо"), T("квадрат"), T("треугольник"), T("звезда"), T("сердце"), T("ромб"), T("шестиугольник") };
-        const char* gr[6]; for (int k = 0; k < 6; ++k) gr[k] = T(kPlFigGroups[k]);
-        ImGui::SetNextItemWidth(FitW(200)); if (ImGui::Combo(NL(T("группа фигур")), &g_plFigGroup, gr, 6)) { re = true;
-            if (g_plFigGroup == 0) g_plStamp = 0; else for (int k = 0; k < kPlFigN; ++k) if (kPlFigs[k].group == g_plFigGroup) { g_plStamp = 100 + k; break; } }
-        const char* cur = g_plStamp < 100 ? st[std::clamp(g_plStamp, 0, 7)] : T(kPlFigs[std::clamp(g_plStamp - 100, 0, kPlFigN - 1)].name);
-        ImGui::SetNextItemWidth(FitW(200));
-        if (ImGui::BeginCombo(NL(T("фигура")), cur, ImGuiComboFlags_HeightLarge)) {
-            if (g_plFigGroup == 0) { for (int k = 0; k < 8; ++k) if (ImGui::Selectable(st[k], g_plStamp == k)) { g_plStamp = k; re = true; } }
-            else for (int k = 0; k < kPlFigN; ++k) if (kPlFigs[k].group == g_plFigGroup && ImGui::Selectable(T(kPlFigs[k].name), g_plStamp == 100 + k)) { g_plStamp = 100 + k; re = true; }
-            ImGui::EndCombo();
+        const char* gr[7]; for (int k = 0; k < 7; ++k) gr[k] = T(kPlFigGroups[k]);
+        ImGui::SetNextItemWidth(FitW(200)); if (ImGui::Combo(NL(T("группа фигур")), &g_plFigGroup, gr, 7)) { re = true;
+            if (g_plFigGroup == 0) g_plStamp = 0; else if (g_plFigGroup == kPlGroupPics) g_plStamp = 1000;
+            else for (int k = 0; k < kPlFigN; ++k) if (kPlFigs[k].group == g_plFigGroup) { g_plStamp = 100 + k; break; } }
+        if (g_plFigGroup == kPlGroupPics) {   // pictures from the folder
+            static std::vector<std::wstring> pics; static DWORD lastScan = 0;
+            if (GetTickCount() - lastScan > 3000) { lastScan = GetTickCount(); pics = PlPictures(); }
+            auto u8 = [](const std::wstring& w) { char b[512]; int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, b, sizeof(b), nullptr, nullptr); return n > 0 ? std::string(b) : std::string(); };
+            ImGui::SetNextItemWidth(FitW(200));
+            if (ImGui::BeginCombo(NL(T("картинка")), g_plPicName.empty() ? T("— выберите —") : u8(g_plPicName).c_str())) {
+                for (auto& f : pics) if (ImGui::Selectable(u8(f).c_str(), f == g_plPicName)) { g_plPicName = f; g_plStamp = 1000; re = true; }
+                ImGui::EndCombo();
+            }
+            FlowSameLine(BtnW(T("Открыть папку"), true)); if (ImGui::SmallButton(T("Открыть папку"))) ShellExecuteW(nullptr, L"open", PlPicDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            if (pics.empty()) ImGui::TextWrapped("%s", T("Положите картинки (PNG, JPG, BMP) в папку DistrictPlannerPictures рядом с игрой: тёмные линии, красные, жёлтые, зелёные, синие и серые места станут разными растениями, белый фон — пусто."));
+            if (!g_plPicName.empty()) { if (void* ic = LoadIconTexture(PlPicDir() + g_plPicName)) ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(120, 120)); }
+        } else {
+            const char* cur = g_plStamp < 100 ? st[std::clamp(g_plStamp, 0, 7)] : T(kPlFigs[std::clamp(g_plStamp - 100, 0, kPlFigN - 1)].name);
+            ImGui::SetNextItemWidth(FitW(200));
+            if (ImGui::BeginCombo(NL(T("фигура")), cur, ImGuiComboFlags_HeightLarge)) {
+                if (g_plFigGroup == 0) { for (int k = 0; k < 8; ++k) if (ImGui::Selectable(st[k], g_plStamp == k)) { g_plStamp = k; re = true; } }
+                else for (int k = 0; k < kPlFigN; ++k) if (kPlFigs[k].group == g_plFigGroup && ImGui::Selectable(T(kPlFigs[k].name), g_plStamp == 100 + k)) { g_plStamp = 100 + k; re = true; }
+                ImGui::EndCombo();
+            }
         }
-        if (g_plStamp >= 100) {   // the figure's look: its mask in small squares
-            const PlFig& f = kPlFigs[std::clamp(g_plStamp - 100, 0, kPlFigN - 1)]; const int W = PlFigW(f); const float px = std::min(6.0f, 140.0f / std::max(W, f.h));
-            ImVec2 p = ImGui::GetCursorScreenPos(); ImDrawList* wl = ImGui::GetWindowDrawList();
-            for (int y = 0; y < f.h; ++y) for (int x = 0; x < W; ++x) if (PlFigAt(f, x, y)) wl->AddRectFilled(ImVec2(p.x + x * px, p.y + y * px), ImVec2(p.x + (x + 1) * px - 1, p.y + (y + 1) * px - 1), IM_COL32(52, 110, 56, 255));
-            ImGui::Dummy(ImVec2(W * px, f.h * px));
+        if (g_plStamp >= 100) {
+            ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("детализация, клеток")), &g_plDetail, 24, 200);
+            ImGui::SetItemTooltip("%s", T("На сколько клеток делится фигура по длинной стороне. Больше — тоньше линии и детали (поставьте расстояние между растениями поменьше)."));
+            const PlMask& f = PlCurMask();   // the figure as it will be planted, in its colours
+            if (f.W > 0) { const float px = std::min(4.0f, 160.0f / std::max(f.W, f.H)); ImVec2 p = ImGui::GetCursorScreenPos(); ImDrawList* wl = ImGui::GetWindowDrawList();
+                wl->AddRectFilled(p, ImVec2(p.x + f.W * px, p.y + f.H * px), IM_COL32(235, 225, 200, 255));
+                for (int y = 0; y < f.H; ++y) for (int x = 0; x < f.W; ++x) if (int k = f.at(x, y)) wl->AddRectFilled(ImVec2(p.x + x * px, p.y + y * px), ImVec2(p.x + (x + 1) * px, p.y + (y + 1) * px), g_plStamp == 1000 ? kPlClassCol[k] : IM_COL32(52, 110, 56, 255));
+                ImGui::Dummy(ImVec2(f.W * px, f.H * px)); }
+            if (g_plStamp == 1000 && f.W > 0) {   // a plant for each colour the picture has
+                bool has[7] = {}; for (auto k : f.c) has[k] = true;
+                for (int k = 1; k < 7; ++k) if (has[k]) {
+                    ImGui::PushID(k); ImVec2 p = ImGui::GetCursorScreenPos(); ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x, p.y + 3), ImVec2(p.x + 14, p.y + 17), kPlClassCol[k], 3); ImGui::Dummy(ImVec2(14, 18)); FlowSameLine();
+                    std::vector<std::string> sel; if (!g_plClassPlant[k].empty()) sel.push_back(g_plClassPlant[k]);
+                    char lab[96]; snprintf(lab, sizeof(lab), "%s", T(kPlClassName[k]));
+                    if (PlantPicker(NL(lab), sel, T("авто"))) { g_plClassPlant[k] = sel.empty() ? std::string() : sel.back(); re = true; }
+                    ImGui::PopID();
+                }
+            }
         }
         ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("размер фигуры, м")), &g_plStampSize, 6, 200, "%.0f");
         ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("поворот фигуры, °")), &g_plStampRot, -180, 180, "%.0f");
