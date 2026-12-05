@@ -1295,7 +1295,24 @@ static void InfMakeRoute() {
                 size_t e = k; while (e + 1 < g_infRoute2.size() && hypotf(g_infRoute2[e + 1].a.x - g_infRoute2[e].b.x, g_infRoute2[e + 1].a.z - g_infRoute2[e].b.z) < 0.5f
                                      && (eng::TerrainHeight(g_infRoute2[e].b.x, g_infRoute2[e].b.z) < kInfWater || wet(g_infRoute2[e + 1].a, g_infRoute2[e + 1].b))) ++e;
                 InfPiece br = p; br.b = g_infRoute2[e].b; br.bridge = true; br.curve = false; br.ha = br.hb = 0;
-                nr.push_back(br); ++bridges2; k = e + 1;
+                // its ends 4 m from the water (the line's last dry point lay 30 m inland after a corner arc: the 162 m
+                // wooden bridge was refused, the same one 6 m shorter at each end built - 2026-12-05); the land
+                // between goes as straight road on the bridge's line
+                {   const float L = hypotf(br.b.x - br.a.x, br.b.z - br.a.z); float tw0 = -1, tw1 = -1;
+                    const int n = std::max(2, (int)(L / 2));
+                    for (int q = 0; q <= n; ++q) { const float t = L * q / n; if (eng::TerrainHeight(br.a.x + (br.b.x - br.a.x) * t / L, br.a.z + (br.b.z - br.a.z) * t / L) < kInfWater) { if (tw0 < 0) tw0 = t; tw1 = t; } }
+                    if (tw0 >= 0 && L > 1) {
+                        const float s0 = std::max(0.0f, tw0 - 4), s1 = std::min(L, tw1 + 4);
+                        auto at = [&](float t) { V3 q{ br.a.x + (br.b.x - br.a.x) * t / L, 0, br.a.z + (br.b.z - br.a.z) * t / L }; q.y = eng::TerrainHeight(q.x, q.z); return q; };
+                        const V3 A0 = br.a, B0 = br.b, A1 = at(s0), B1 = at(s1);
+                        if (s0 > 8) { InfPiece rd = p; rd.a = A0; rd.b = A1; rd.bridge = false; rd.curve = false; rd.ha = rd.hb = 0; nr.push_back(rd); br.a = A1; }
+                        if (L - s1 > 8) br.b = B1;
+                        nr.push_back(br);
+                        if (L - s1 > 8) { InfPiece rd = p; rd.a = B1; rd.b = B0; rd.bridge = false; rd.curve = false; rd.ha = rd.hb = 0; nr.push_back(rd); }
+                        Log("infrastructure: parallel line's bridge %.0f %.0f -> %.0f %.0f trimmed to the water: %.0f m (was %.0f)", A0.x, A0.z, B0.x, B0.z, hypotf(br.b.x - br.a.x, br.b.z - br.a.z), L);
+                    } else nr.push_back(br);
+                }
+                ++bridges2; k = e + 1;
             }
             // the piece after a bridge starts on it: it may not continue an arc it does not have
             for (size_t k = 1; k < nr.size(); ++k) if (nr[k - 1].bridge) nr[k].curve = false;
