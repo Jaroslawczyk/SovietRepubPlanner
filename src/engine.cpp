@@ -2021,7 +2021,9 @@ static void GameThreadTick() {
         }
         if (j.kind == 19) {     // footpath entrance check / repair for the building standing at j.a (j.lineType path kind)
             code = PedRepair(j.a, j.lineType, j.sub) ? 1 : 0;
-        } else
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
         if (j.kind == 5) {      // driveway check / repair for the building standing at j.a
             code = RoadRepair(j.a, j.lineType) ? 1 : 0;
             diag::Count("build.driveway", code == 1);
@@ -2776,14 +2778,20 @@ static bool PedRepair(V3 at, int pathType, int want) {   // want: entrances that
         std::vector<V3> T;
         for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
             float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, len = hypotf(dx, dz);
-            for (float t = 0; t <= len; t += 2.5f) { V3 p{ l[k].x + dx * t / std::max(len, 0.01f), 0, l[k].z + dz * t / std::max(len, 0.01f) }; float d = hypotf(p.x - ex.x, p.z - ex.z); if (d >= 6 && d <= 45) { p.y = TerrainHeight(p.x, p.z); T.push_back(p); } }
+            // not within 3 m of the line's free ends (a piece drawn to a free end is bent into its continuation - loops)
+            float t0 = k == 0 ? 3.0f : 0.0f, t1 = k + 2 == l.size() ? len - 3.0f : len;
+            for (float t = t0; t <= t1; t += 2.5f) { V3 p{ l[k].x + dx * t / std::max(len, 0.01f), 0, l[k].z + dz * t / std::max(len, 0.01f) }; float d = hypotf(p.x - ex.x, p.z - ex.z); if (d >= 6 && d <= 25) { p.y = TerrainHeight(p.x, p.z); T.push_back(p); } }
         }
         std::sort(T.begin(), T.end(), [&](const V3& p, const V3& q) { return hypotf(p.x - ex.x, p.z - ex.z) < hypotf(q.x - ex.x, q.z - ex.z); });
         bool ok = false;
-        for (size_t k = 0; k < T.size() && k < 20 && !ok; ++k) if (P(ex, T[k]) && Bd(ex, T[k])) ok = PedJoined(bl, ex);
+        // straight only along the entrance's facing (outward from the object): the game bends a piece that leaves
+        // sideways into a loop (park statues, 2026-12-05)
+        float fx = ex.x - at.x, fz = ex.z - at.z, fl = hypotf(fx, fz);
+        auto facing = [&](const V3& q) { float lx = q.x - ex.x, lz = q.z - ex.z, ll = hypotf(lx, lz); return fl < 0.1f || ll < 0.1f || (lx * fx + lz * fz) / (fl * ll) >= 0.7f; };
+        for (size_t k = 0, n = 0; k < T.size() && n < 20 && !ok; ++k) { if (!facing(T[k])) continue; ++n; if (P(ex, T[k]) && Bd(ex, T[k])) ok = PedJoined(bl, ex); }
         for (float rad : { 7.0f, 10.0f }) for (int a2 = 0; a2 < 16 && !ok; ++a2) {
             float an = a2 * 0.3927f; V3 m{ ex.x + cosf(an) * rad, 0, ex.z + sinf(an) * rad }; m.y = TerrainHeight(m.x, m.z);
-            if (!P(ex, m)) continue;
+            if (!facing(m) || !P(ex, m)) continue;
             for (size_t k = 0, tried = 0; k < T.size() && tried < 8; ++k) {
                 float d1x = m.x - ex.x, d1z = m.z - ex.z, d2x = T[k].x - m.x, d2z = T[k].z - m.z, l2 = hypotf(d2x, d2z);
                 if (l2 < 6 || (d1x * d2x + d1z * d2z) / (rad * l2) < 0.3f) continue;
