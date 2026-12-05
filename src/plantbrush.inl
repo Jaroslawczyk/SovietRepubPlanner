@@ -18,6 +18,15 @@ std::string g_plNote;
 int   g_plTool = 3;                          // how the zone was drawn: 0 line, 1 square, 2 circle, 3 polygon / rectangle, 4 brush
 int   g_plDensity = 100;                     // planting density: the share of the spots that get a plant, %
 extern int g_pickShape;
+// figure stamps (user 2026-12-05: "add figures to the line and brushes - pick different figures and plant them, set
+// their size and density"): one click puts the figure's centre
+int   g_plStamp = 0;                         // 0 circle, 1 ring, 2 square, 3 triangle, 4 star, 5 heart, 6 rhombus, 7 hexagon
+float g_plStampSize = 30;                    // across, m
+float g_plStampRot = 0;                      // turn, degrees
+// the edge and the inside apart (area planting): the edge in its own plants and spacing
+bool  g_plEdgeSep = false;
+float g_plStepEdge = 4;
+std::vector<std::pair<std::string, int>> g_plMixEdge;
 
 static void PlantsSetArea(const std::vector<V3>& pts) { g_plZone = pts; g_plShape = 0; }
 static void PlantsBuild();
@@ -44,6 +53,25 @@ static std::vector<V3> PlShape(bool closed) {
     (void)closed; return out;
 }
 
+// the figure's outlines round centre c (a ring: two)
+static std::vector<std::vector<V3>> PlStampOutlines(const V3& c) {
+    const float R = std::max(2.0f, g_plStampSize / 2), rot = g_plStampRot * 3.14159f / 180; std::vector<std::vector<V3>> out;
+    auto poly = [&](const std::vector<std::pair<float, float>>& uv) { std::vector<V3> o;
+        for (auto& q : uv) { float x = q.first * R, z = q.second * R; o.push_back({ c.x + x * cosf(rot) - z * sinf(rot), 0, c.z + x * sinf(rot) + z * cosf(rot) }); } return o; };
+    auto ngon = [&](int n, float r, float a0) { std::vector<std::pair<float, float>> uv; for (int k = 0; k < n; ++k) { float a = a0 + 6.2832f * k / n; uv.push_back({ cosf(a) * r, sinf(a) * r }); } return uv; };
+    switch (g_plStamp) {
+    case 0: out.push_back(poly(ngon(48, 1, 0))); break;
+    case 1: out.push_back(poly(ngon(48, 1, 0))); out.push_back(poly(ngon(36, 0.6f, 0))); break;
+    case 2: out.push_back(poly({ { -0.71f, -0.71f }, { 0.71f, -0.71f }, { 0.71f, 0.71f }, { -0.71f, 0.71f } })); break;
+    case 3: out.push_back(poly(ngon(3, 1, -1.5708f))); break;
+    case 4: { std::vector<std::pair<float, float>> uv; for (int k = 0; k < 10; ++k) { float a = -1.5708f + 6.2832f * k / 10, r = k & 1 ? 0.42f : 1.0f; uv.push_back({ cosf(a) * r, sinf(a) * r }); } out.push_back(poly(uv)); break; }
+    case 5: { std::vector<std::pair<float, float>> uv; for (int k = 0; k < 48; ++k) { float t = 6.2832f * k / 48;
+                float x = 16 * powf(sinf(t), 3), z = 13 * cosf(t) - 5 * cosf(2 * t) - 2 * cosf(3 * t) - cosf(4 * t); uv.push_back({ x / 17, z / 17 }); } out.push_back(poly(uv)); break; }   // (point down on the map)
+    case 6: out.push_back(poly({ { 0, -1 }, { 0.65f, 0 }, { 0, 1 }, { -0.65f, 0 } })); break;
+    default: out.push_back(poly(ngon(6, 1, 0))); break;
+    }
+    return out;
+}
 static bool PlInside(const std::vector<V3>& poly, float x, float z) {
     bool in = false; for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
         if (((poly[i].z > z) != (poly[j].z > z)) && (x < (poly[j].x - poly[i].x) * (z - poly[i].z) / (poly[j].z - poly[i].z) + poly[i].x)) in = !in;
@@ -51,7 +79,7 @@ static bool PlInside(const std::vector<V3>& poly, float x, float z) {
 }
 
 // the plant for the next point: by the shares picked, else a mix of the park's broadleaf and conifer trees
-static std::string PlPick(unsigned& rnd) {
+static std::string PlPick(unsigned& rnd, const std::vector<std::pair<std::string, int>>& g_plMix) {
     rnd = rnd * 1664525u + 1013904223u; const int roll = (int)((rnd >> 8) % 100);
     if (!g_plMix.empty()) {
         int tot = 0; for (auto& m : g_plMix) tot += std::max(0, m.second);
@@ -65,9 +93,10 @@ static std::string PlPick(unsigned& rnd) {
 
 static void PlGenerate() {
     g_plPts.clear(); g_plKinds.clear();
-    if (g_plZone.size() < 2) { g_plNote.clear(); return; }
+    const bool stamp = g_plTool == 5 && !g_plZone.empty();
+    if (g_plZone.size() < 2 && !stamp) { g_plNote.clear(); return; }
     const float st = std::max(1.5f, g_plStep);
-    std::vector<V3> pts;
+    std::vector<V3> pts; std::set<size_t> edgeSet;   // indices of the edge plants (their own mix when the edge is apart)
     auto along = [&](const std::vector<V3>& line, bool closed, float off) {   // every st m along the line, off m to its left
         const size_t n = line.size(); if (n < 2) return; float carry = 0;
         for (size_t i = 0; i + (closed ? 0 : 1) < n; ++i) {
@@ -76,17 +105,30 @@ static void PlGenerate() {
             for (float s = carry; s <= L; s += st) pts.push_back({ a.x + ux * s - uz * off, 0, a.z + uz * s + ux * off });
             carry = st - fmodf(L - carry, st); if (carry >= st) carry = 0;
         } };
+    std::vector<std::vector<V3>> shapes;
+    if (stamp) shapes = PlStampOutlines(g_plZone[0]); else if (g_plTool != 0) shapes.push_back(PlShape(true));
+    auto inAll = [&](float x, float z) { bool in = false; for (auto& sh : shapes) if (PlInside(sh, x, z)) in = !in; return in; };   // (a ring: between its circles)
+    auto distEdge = [&](float x, float z) { float d = 1e9f; for (auto& sh : shapes) for (size_t i = 0; i < sh.size(); ++i) { const V3 &a = sh[i], &b = sh[(i + 1) % sh.size()];
+        float dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz, t = l2 > 1e-6f ? std::clamp(((x - a.x) * dx + (z - a.z) * dz) / l2, 0.0f, 1.0f) : 0; d = std::min(d, hypotf(a.x + dx * t - x, a.z + dz * t - z)); } return d; };
     if (g_plTool == 0) { for (int r = 0; r < g_plRows; ++r) along(g_plZone, false, (r - (g_plRows - 1) / 2.0f) * st); }
-    else if (g_plMode == 1) { auto sh = PlShape(true); for (int r = 0; r < g_plRows; ++r) along(sh, true, -r * st); }   // rows inward (the zone drawn counter-clockwise: left is in)
+    else if (g_plMode == 1) { for (auto& sh : shapes) for (int r = 0; r < g_plRows; ++r) along(sh, true, -r * st); }   // rows inward (the zone drawn counter-clockwise: left is in)
     else {
-        auto sh = PlShape(true); if (sh.size() < 3) return;
+        if (g_plEdgeSep) {   // the edge: its own spacing, then the inside kept clear of it
+            const float keepSt = st; (void)keepSt;
+            for (auto& sh : shapes) { const size_t n0 = pts.size(); auto along2 = [&](const std::vector<V3>& line) { const float se = std::max(1.5f, g_plStepEdge); float carry = 0;
+                for (size_t i = 0; i < line.size(); ++i) { const V3 &a = line[i], &b = line[(i + 1) % line.size()]; float L = hypotf(b.x - a.x, b.z - a.z); if (L < 0.01f) continue;
+                    float ux = (b.x - a.x) / L, uz = (b.z - a.z) / L; for (float q = carry; q <= L; q += se) pts.push_back({ a.x + ux * q, 0, a.z + uz * q });
+                    carry = se - fmodf(L - carry, se); if (carry >= se) carry = 0; } }; along2(sh); for (size_t k = n0; k < pts.size(); ++k) edgeSet.insert(k); }
+        }
+        if (shapes.empty() || shapes[0].size() < 3) return;
+        const auto& sh = shapes[0];
         float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f; for (auto& p : sh) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); }
         unsigned rnd = 12345; int row = 0;
         for (float z = z0 + st / 2; z < z1; z += st * 0.866f, ++row)        // rows offset by half a step: an even, natural spread
             for (float x = x0 + st / 2 + (row & 1) * st / 2; x < x1; x += st) {
                 rnd = rnd * 1664525u + 1013904223u; float jx = (((rnd >> 9) % 1000) / 1000.0f - 0.5f) * st * g_plJitter / 100;
                 rnd = rnd * 1664525u + 1013904223u; float jz = (((rnd >> 9) % 1000) / 1000.0f - 0.5f) * st * g_plJitter / 100;
-                if (PlInside(sh, x + jx, z + jz)) pts.push_back({ x + jx, 0, z + jz });
+                if (inAll(x + jx, z + jz) && (!g_plEdgeSep || distEdge(x + jx, z + jz) > std::max(1.5f, std::min(g_plStepEdge, st)))) pts.push_back({ x + jx, 0, z + jz });
             }
     }
     unsigned rnd = 777; int skipped = 0; unsigned rd = 99;
@@ -94,7 +136,7 @@ static void PlGenerate() {
         rd = rd * 1664525u + 1013904223u; if ((int)((rd >> 8) % 100) >= g_plDensity) continue;   // density: this spot left empty
         p.y = eng::TerrainHeight(p.x, p.z);
         if (eng::Occupied(p.x, p.z) == 1 || p.y < 0.5f) { ++skipped; continue; }   // not on buildings, roads or water
-        g_plPts.push_back(p); g_plKinds.push_back(PlPick(rnd));
+        g_plPts.push_back(p); g_plKinds.push_back(PlPick(rnd, edgeSet.count(&p - &pts[0]) ? (g_plMixEdge.empty() ? g_plMix : g_plMixEdge) : g_plMix));
     }
     char b[160]; snprintf(b, sizeof(b), T("Растений: %d (пропущено на зданиях, дорогах, воде: %d)"), (int)g_plPts.size(), skipped); g_plNote = b;
 }
@@ -109,9 +151,10 @@ static void PlantTestTick() {
     std::vector<std::pair<std::string, int>> mix;
     if (fscanf(f, "%d %d %f %d %f %d", &mode, &shape, &step, &rows, &half, &build) >= 5) while (fscanf(f, "%63s %d", ty, &pc) == 2) mix.push_back({ ty, pc });
     fclose(f); V3 c; if (!ViewCentre(c) || eng::InstantBusy()) return; DeleteFileW(fn.c_str());
-    g_plMode = mode == 0 ? 2 : mode; g_plTool = mode == 0 ? 0 : 3; g_plShape = shape; g_plStep = step; g_plRows = rows; g_plMix = mix;
+    g_plMode = mode == 0 ? 2 : std::min(mode, 2); g_plTool = mode == 0 ? 0 : 3; g_plShape = mode >= 5 ? 0 : shape; g_plStep = step; g_plRows = rows; g_plMix = mix;
     g_plZone = { { c.x - half, 0, c.z - half }, { c.x + half, 0, c.z - half }, { c.x + half, 0, c.z + half }, { c.x - half, 0, c.z + half } };
     if (g_plTool == 0) g_plZone = { { c.x - half, 0, c.z - half }, { c.x, 0, c.z + half * 0.3f }, { c.x + half, 0, c.z - half * 0.2f } };   // (a line of 3 points)
+    if (mode >= 5) { g_plTool = 5; g_plStamp = shape; g_plStampSize = half * 2; g_plMode = mode == 6 ? 2 : 1; g_plEdgeSep = mode == 6; g_plZone = { c }; }   // (5: a figure along its edge, 6: filled with its edge apart; shape = the figure)
     g_parkOpen = true; g_plForceTab = true; g_plTab = true; PlGenerate();
     Log("planttest: mode %d shape %d step %.1f rows %d: %s", mode, shape, step, rows, g_plNote.c_str());
     if (build) PlantsBuild();
@@ -120,7 +163,8 @@ static void PlantsDraw() {
     PlantTestTick();
     if (!g_plTab || !g_parkOpen) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    if (g_plZone.size() >= 2) {
+    if (g_plTool == 5 && !g_plZone.empty()) { for (auto sh : PlStampOutlines(g_plZone[0])) { for (auto& p : sh) p.y = eng::TerrainHeight(p.x, p.z) + 1; sh.push_back(sh.front()); DrawPolyline(dl, sh, IM_COL32(60, 140, 60, 200), 2.0f); } }
+    else if (g_plZone.size() >= 2) {
         std::vector<V3> line; for (auto p : (g_plTool == 0 ? g_plZone : PlShape(true))) { p.y = eng::TerrainHeight(p.x, p.z) + 1; line.push_back(p); }
         if (g_plTool != 0 && !line.empty()) line.push_back(line.front());
         DrawPolyline(dl, line, IM_COL32(60, 140, 60, 200), 2.0f);
@@ -138,12 +182,33 @@ static void PlantsBuild() {
     Log("plants tab: %d plants queued (mode %d, shape %d, step %.1f m, rows %d, %d kinds picked)", (int)jobs.size(), g_plMode, g_plShape, g_plStep, g_plRows, (int)g_plMix.size());
 }
 
-// the drawing tools of the tab: line, square, circle, polygon, brush
+// a plant list with a share each (empty = automatic)
+static bool PlMixUI(const char* label, std::vector<std::pair<std::string, int>>& mix, const char* autoText) {
+    bool re = false; ImGui::PushID(label);
+    std::vector<std::string> sel; for (auto& m : mix) sel.push_back(m.first);
+    if (PlantPicker(label, sel, autoText)) {
+        std::vector<std::pair<std::string, int>> nm;
+        for (auto& s : sel) { int pc = 0; for (auto& m : mix) if (m.first == s) pc = m.second; nm.push_back({ s, pc }); }
+        int used = 0, fresh = 0; for (auto& m : nm) { if (m.second > 0) used += m.second; else ++fresh; }   // new ones share what is left evenly
+        for (auto& m : nm) if (m.second <= 0) m.second = fresh ? std::max(1, (100 - std::min(used, 99)) / fresh) : 0;
+        mix = nm; re = true;
+    }
+    for (size_t i = 0; i < mix.size(); ++i) {
+        ImGui::PushID((int)i);
+        if (void* ic = Icon(mix[i].first.c_str())) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(20, 20)); FlowSameLine(); }
+        ImGui::SetNextItemWidth(FitW(150)); re |= ImGui::SliderInt(NL(mix[i].first.c_str()), &mix[i].second, 0, 100, "%d %%");
+        ImGui::PopID();
+    }
+    if (mix.size() > 1) { int tot = 0; for (auto& m : mix) tot += m.second;
+        char t[96]; snprintf(t, sizeof(t), T("сумма %d %% (доли считаются от суммы)"), tot); ImGui::TextDisabled("%s", t); }
+    ImGui::PopID(); return re;
+}
+// the drawing tools of the tab: line, square, circle, polygon, brush, figure stamps
 static void PlantsToolsUI() {
-    const char* nm[5] = { T("Линия"), T("Квадрат"), T("Круг"), T("Многоугольник"), T("Кисть") };
-    const int tool[5] = { 1, 0, 0, 1, 2 }, shape[5] = { 3, 1, 2, 0, 0 };
+    const char* nm[6] = { T("Линия"), T("Квадрат"), T("Круг"), T("Многоугольник"), T("Кисть"), T("Фигуры") };
+    const int tool[6] = { 1, 0, 0, 1, 2, 0 }, shape[6] = { 3, 1, 2, 0, 0, 4 };
     ImGui::BeginDisabled(!eng::Ready());
-    for (int t = 0; t < 5; ++t) {
+    for (int t = 0; t < 6; ++t) {
         if (t) FlowSameLine(BtnW(nm[t], false));
         const bool active = g_pick && g_pickPark && g_plTool == t;
         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.43f, 0.22f, 1));
@@ -161,6 +226,12 @@ static void PlantsToolsUI() {
 // the tab's body (below its drawing tools)
 static void PlantsTabUI() {
     bool re = false;
+    if (g_plTool == 5) {   // the figure stamp: which, how big, how turned
+        const char* st[8] = { T("круг"), T("кольцо"), T("квадрат"), T("треугольник"), T("звезда"), T("сердце"), T("ромб"), T("шестиугольник") };
+        ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::Combo(NL(T("фигура")), &g_plStamp, st, 8);
+        ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("размер фигуры, м")), &g_plStampSize, 6, 200, "%.0f");
+        ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("поворот фигуры, °")), &g_plStampRot, -180, 180, "%.0f");
+    }
     if (g_plTool == 0) { ImGui::TextDisabled("%s", T("Линия: растения полосой вдоль неё.")); }
     else {
         const char* modes[2] = { T("по краю фигуры"), T("по всей площади") };
@@ -174,28 +245,18 @@ static void PlantsTabUI() {
     else { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("неровность посадки, %")), &g_plJitter, 0, 60); }
     // the plants and their shares
     ImGui::SeparatorText(T("Растения"));
-    {   std::vector<std::string> sel; for (auto& m : g_plMix) sel.push_back(m.first);
-        if (PlantPicker(NL(T("виды")), sel, T("авто — смесь деревьев"))) {
-            std::vector<std::pair<std::string, int>> nm;
-            for (auto& s : sel) { int pc = 0; for (auto& m : g_plMix) if (m.first == s) pc = m.second; nm.push_back({ s, pc }); }
-            // new ones share what is left evenly
-            int used = 0, fresh = 0; for (auto& m : nm) { if (m.second > 0) used += m.second; else ++fresh; }
-            for (auto& m : nm) if (m.second <= 0) m.second = fresh ? std::max(1, (100 - std::min(used, 99)) / fresh) : 0;
-            g_plMix = nm; re = true;
+    re |= PlMixUI(NL(T("виды")), g_plMix, T("авто — смесь деревьев"));
+    if (g_plTool != 0 && g_plMode == 2) {   // the edge apart: its own plants and spacing
+        re |= ImGui::Checkbox(T("край отдельно (свои растения и шаг по периметру)"), &g_plEdgeSep);
+        if (g_plEdgeSep) {
+            ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("шаг по краю, м")), &g_plStepEdge, 1.5f, 30, "%.1f");
+            re |= PlMixUI(NL(T("растения по краю")), g_plMixEdge, T("авто — как внутри"));
         }
-        for (size_t i = 0; i < g_plMix.size(); ++i) {
-            ImGui::PushID((int)i);
-            if (void* ic = Icon(g_plMix[i].first.c_str())) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(20, 20)); FlowSameLine(); }
-            ImGui::SetNextItemWidth(FitW(150)); re |= ImGui::SliderInt(NL(g_plMix[i].first.c_str()), &g_plMix[i].second, 0, 100, "%d %%");
-            ImGui::PopID();
-        }
-        if (g_plMix.size() > 1) { int tot = 0; for (auto& m : g_plMix) tot += m.second;
-            char t[96]; snprintf(t, sizeof(t), T("сумма %d %% (доли считаются от суммы)"), tot); ImGui::TextDisabled("%s", t); }
     }
     static size_t lastZone = 0; if (g_plZone.size() != lastZone) { lastZone = g_plZone.size(); re = true; }
     static V3 lastFirst{}; if (!g_plZone.empty() && (g_plZone[0].x != lastFirst.x || g_plZone[0].z != lastFirst.z)) { lastFirst = g_plZone[0]; re = true; }
     if (re) PlGenerate();
-    if (g_plZone.size() < 2) ImGui::TextDisabled("%s", T("Нарисуйте линию или фигуру кнопками выше."));
+    if (g_plZone.size() < 2 && !(g_plTool == 5 && !g_plZone.empty())) ImGui::TextDisabled("%s", T("Нарисуйте линию или фигуру кнопками выше (Фигуры — клик на карте ставит выбранную фигуру)."));
     if (!g_plNote.empty()) ImGui::TextWrapped("%s", g_plNote.c_str());
     ImGui::BeginDisabled(g_plPts.empty() || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Посадить"), ImVec2(220, 0))) PlantsBuild();

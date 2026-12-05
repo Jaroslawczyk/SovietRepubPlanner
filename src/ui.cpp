@@ -1063,7 +1063,10 @@ void Picking() {
     if (g_drawTool == 0 || g_drawTool == 2) {
         V3 hit;
         bool ok = !io.WantCaptureMouse && eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit);
-        if (ImGui::IsMouseClicked(1)) { g_pick = false; g_pickShape = 0; g_draft.clear(); g_brushCells.clear(); return; }
+        static bool rmbWasR = false; const bool rmbNowR = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0; const bool rmbR = ImGui::IsMouseClicked(1) || (rmbNowR && !rmbWasR); rmbWasR = rmbNowR;
+        if (rmbR) { g_pick = false; g_pickShape = 0; g_draft.clear(); g_brushCells.clear(); return; }
+        if (g_pickShape == 4 && ok && ImGui::IsMouseClicked(0)) {   // a figure stamp: one click puts its centre
+            std::vector<V3> one{ { hit.x, eng::TerrainHeight(hit.x, hit.z), hit.z } }; g_pickShape = 0; SetArea(one); g_pick = false; return; }
         char buf[200];
         if (g_drawTool == 0) {          // rectangle: first corner, opposite corner
             if (ok && !g_draft.empty()) {
@@ -1097,7 +1100,7 @@ void Picking() {
                     SetArea(pts); g_draft.clear(); g_pick = false; return;
                 }
             } else if (ok && ImGui::IsMouseClicked(0)) g_draft.push_back(hit);
-            snprintf(buf, sizeof(buf), "%s", g_draft.empty() ? (g_pickShape == 2 ? T("Клик — центр круга   (ПКМ — отмена)") : T("Клик — первый угол прямоугольника   (ПКМ — отмена)")) : T("Клик — противоположный угол"));
+            snprintf(buf, sizeof(buf), "%s", g_pickShape == 4 ? T("Клик — где поставить фигуру   (ПКМ — отмена)") : g_draft.empty() ? (g_pickShape == 2 ? T("Клик — центр круга   (ПКМ — отмена)") : T("Клик — первый угол прямоугольника   (ПКМ — отмена)")) : T("Клик — противоположный угол"));
             shapeTip:;
         } else {                        // brush: hold the left button and paint, Enter or the button "Готово" closes
             if (ok) {
@@ -1131,7 +1134,13 @@ void Picking() {
         dl->AddText(tp, IM_COL32(255, 255, 255, 255), buf);
         return;
     }
-    if (ImGui::IsMouseClicked(1)) {
+    // right button and Enter read from the OS too: the game takes them before ImGui sees them (user 2026-12-05:
+    // "I press RMB / Enter and nothing happens")
+    static bool rmbWas = false, entWasP = false;
+    const bool rmbNow = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0, entNowP = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
+    const bool rmb = ImGui::IsMouseClicked(1) || (rmbNow && !rmbWas), enterP = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || (entNowP && !entWasP);
+    rmbWas = rmbNow; entWasP = entNowP;
+    if (rmb) {
         if (g_draft.empty()) { g_pick = false; g_pickShape = 0; return; }
         g_draft.pop_back();
     }
@@ -1167,7 +1176,7 @@ void Picking() {
     dl->AddRectFilled(ImVec2(tp.x - 5, tp.y - 3), ImVec2(tp.x + ts.x + 5, tp.y + ts.y + 3), IM_COL32(0, 0, 0, 190), 4);
     dl->AddText(tp, IM_COL32(255, 255, 255, 255), buf);
 
-    bool close = g_draft.size() >= (g_pickShape == 3 ? 2u : 3u) && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || (g_pickShape != 3 && nearFirst && ImGui::IsMouseClicked(0)));
+    bool close = g_draft.size() >= (g_pickShape == 3 ? 2u : 3u) && (enterP || (g_pickShape != 3 && nearFirst && ImGui::IsMouseClicked(0)));
     if (close) { g_pickShape = 0; SetArea(g_draft); g_draft.clear(); g_pick = false; return; }
     if (ok && ImGui::IsMouseClicked(0) && g_draft.size() < 64) g_draft.push_back(hit);
 }
