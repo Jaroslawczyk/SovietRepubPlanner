@@ -124,6 +124,21 @@ void* LoadIconTexture(const std::wstring& path) {
     return result;
 }
 
+// A picture file as RGBA pixels (planting from pictures): decoded with WIC on the calling thread.
+bool LoadImageRGBA(const std::wstring& path, std::vector<unsigned char>& px, unsigned& w, unsigned& h) {
+    static IWICImagingFactory* wic = nullptr;
+    if (!wic) { CoInitializeEx(nullptr, COINIT_MULTITHREADED); if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) { wic = nullptr; return false; } }
+    IWICBitmapDecoder* dec = nullptr; IWICBitmapFrameDecode* fr = nullptr; IWICFormatConverter* cv = nullptr; bool ok = false;
+    if (SUCCEEDED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(wic->CreateFormatConverter(&cv)) &&
+        SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
+        UINT ww = 0, hh = 0; cv->GetSize(&ww, &hh); px.resize((size_t)ww * hh * 4);
+        ok = ww && hh && SUCCEEDED(cv->CopyPixels(nullptr, ww * 4, (UINT)px.size(), px.data())); w = ww; h = hh;
+    }
+    if (cv) cv->Release(); if (fr) fr->Release(); if (dec) dec->Release();
+    return ok;
+}
+
 // A DDS picture (DXT1 / DXT3 / DXT5, the game's vehicle previews): the top mip level as a BC texture; else PNG via WIC.
 void* LoadDdsTexture(const std::wstring& path) {
     if (!g_dev) return nullptr;
