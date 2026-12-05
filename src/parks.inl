@@ -61,7 +61,7 @@ char  g_parkSeedText[64] = "";
 // set decides, N = exactly N (as far as they fit). Nothing in the map = every one allowed, set's choice.
 // how many footpath links each decoration gets (user, 2026-12-05: "choose the number of connections to objects, from 1
 // to the object's number of connection points"); 0 = all its entrances
-int g_parkLinksPer = 0;
+int g_parkLinksPer = 1;   // default 1: every extra link of a 4-entrance statue made the game bend pieces into loops
 // a link stays inside the park: sampled every 1.5 m from 2 m off the entrance (paths that went round outside the
 // park's frame to an entrance on its outer side, user screenshot 2026-12-05)
 bool ParkFree(float u, float v);
@@ -519,8 +519,13 @@ void GenPark() {
                 V2 off = ParkTurn(rot, all[t].cx, mir ? -all[t].cz : all[t].cz);
                 float sc = 0; int ne = 0;
                 for (auto& c : all[t].conns) if (c.kind == 0) {
-                    V2 o = ParkTurn(rot, c.x, mir ? -c.z : c.z); float eu = bu - off.u + o.u, ev = bv - off.v + o.v, md = 60;
-                    for (auto& s : p.paths) md = std::min(md, SegDist(s, eu, ev));
+                    V2 o = ParkTurn(rot, c.x, mir ? -c.z : c.z); float eu = bu - off.u + o.u, ev = bv - off.v + o.v, md = 60, nqu = eu, nqv = ev;
+                    for (auto& s : p.paths) { float qu, qv, d = SegDist(s, eu, ev, &qu, &qv); if (d < md) { md = d; nqu = qu; nqv = qv; } }
+                    {   // the game starts a footpath along the entrance's own direction (outward from the object): a path
+                        // lying to the side or behind makes it bend into a loop (in-game 2026-12-05)
+                        float ou = eu - bu, ov = ev - bv, ol = hypotf(ou, ov), lu = nqu - eu, lv = nqv - ev, ll = hypotf(lu, lv);
+                        if (ol > 0.1f && ll > 0.1f && (ou * lu + ov * lv) / (ol * ll) < 0.7f) sc += 60;
+                    }
                     // an entrance closer than 7.5 m to a path cannot be linked: the game snaps the link's start onto the
                     // path and refuses it (entrance 5.4 m off - 4 links refused; 8 m off - built, 2026-12-01)
                     sc += md < 7.5f ? 40 + (7.5f - md) : md; ++ne;
@@ -600,10 +605,30 @@ void GenPark() {
                 }
                 // landing within 5 m of the path's own corner: on the corner (a cut that close leaves a piece the game drops)
                 // (only when the link stays long enough there)
-                if (hypotf(qu - s.u1, qv - s.v1) < 5 && hypotf(s.u1 - su, s.v1 - sv) >= 6.5f) { qu = s.u1; qv = s.v1; }
-                else if (hypotf(qu - s.u2, qv - s.v2) < 5 && hypotf(s.u2 - su, s.v2 - sv) >= 6.5f) { qu = s.u2; qv = s.v2; }
+                // never onto a LOOSE path end: the game bends a piece drawn to a free end into that path's continuation
+                // (loops round the statues and out of the park frame, user screenshot 2026-12-05)
+                auto loose = [&](float eu, float ev) { int n = 0; for (auto& o : p.paths) n += hypotf(o.u1 - eu, o.v1 - ev) < 0.5f || hypotf(o.u2 - eu, o.v2 - ev) < 0.5f; return n < 2; };
+                if (hypotf(qu - s.u1, qv - s.v1) < 5 && hypotf(s.u1 - su, s.v1 - sv) >= 6.5f && !loose(s.u1, s.v1)) { qu = s.u1; qv = s.v1; }
+                else if (hypotf(qu - s.u2, qv - s.v2) < 5 && hypotf(s.u2 - su, s.v2 - sv) >= 6.5f && !loose(s.u2, s.v2)) { qu = s.u2; qv = s.v2; }
+                if ((hypotf(qu - s.u1, qv - s.v1) < 3 && loose(s.u1, s.v1)) || (hypotf(qu - s.u2, qv - s.v2) < 3 && loose(s.u2, s.v2))) continue;
+                // only between the path's first and last junction: past them the stub is a dead end the cleanup below
+                // removes, and the link's point becomes a free end the game bends the link from (loops, 2026-12-05)
+                {   float L = hypotf(s.u2 - s.u1, s.v2 - s.v1), lo = 1e9f, hi = -1e9f;
+                    for (auto& o : p.paths) {
+                        if (&o == &s) continue;
+                        float ru = s.u2 - s.u1, rv = s.v2 - s.v1, qu2 = o.u2 - o.u1, qv2 = o.v2 - o.v1, den = ru * qv2 - rv * qu2;
+                        if (fabsf(den) < 1e-6f) continue;
+                        float t = ((o.u1 - s.u1) * qv2 - (o.v1 - s.v1) * qu2) / den, w = ((o.u1 - s.u1) * rv - (o.v1 - s.v1) * ru) / den;
+                        if (t < -0.01f || t > 1.01f || w < -0.01f || w > 1.01f) continue;
+                        lo = std::min(lo, t * L); hi = std::max(hi, t * L);
+                    }
+                    float tq = L > 0.1f ? ((qu - s.u1) * (s.u2 - s.u1) + (qv - s.v1) * (s.v2 - s.v1)) / L : 0;
+                    if (hi < lo || tq < lo - 0.5f || tq > hi + 0.5f) continue;
+                }
                 d = hypotf(qu - su, qv - sv);
-                if (d >= 6.0f && d < bestL && ParkLinkInside(su, sv, qu, qv)) { bestL = d; best = { su, sv, qu, qv }; }
+                float ou = su - it.u, ov = sv - it.v, ol = hypotf(ou, ov);
+                bool facing = ol < 0.1f || ((qu - su) * ou + (qv - sv) * ov) / (ol * std::max(d, 0.1f)) >= 0.7f;   // see the placement score
+                if (d >= 6.0f && d < bestL && facing && ParkLinkInside(su, sv, qu, qv)) { bestL = d; best = { su, sv, qu, qv }; }
             }
             if (bestL < 45) { got.push_back({ bestL, best }); done.push_back({ su, sv }); } else ++itemFree;
         }
@@ -999,7 +1024,7 @@ void ParkBuild() {
     for (auto& it : p.items) {
         bool ped = false; for (auto& c : all[it.type].conns) ped |= c.kind == 0;
         if (!ped) continue;
-        eng::InstantJob j; j.kind = 19; j.lineType = g_parkPathKind - 1; j.sub = g_parkLinksPer;   // sub: entrances wanted (0 = all) j.a = LocalToWorld(p.a, it.ou, it.ov, 0);
+        eng::InstantJob j; j.kind = 19; j.lineType = g_parkPathKind - 1; j.sub = g_parkLinksPer; j.a = LocalToWorld(p.a, it.ou, it.ov, 0);   // sub: entrances wanted (0 = all)
         jobs.push_back(j); g_parkKinds.push_back(3); ++g_parkJobsE;
     }
     g_parkJobsB = (int)p.items.size();
