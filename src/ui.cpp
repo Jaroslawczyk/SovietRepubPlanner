@@ -381,7 +381,7 @@ void SettingsSave() {
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
     fprintf(f, "zoneLayers %d\nroadDrawW %.1f\n", g_zoneLayers, g_drawRoadW);
     fprintf(f, "zoneTrees %d\n", (g_zoneLayers >> 11) & 1);   // the trees layer (bit 11) apart: older settings files have no such bit
-    fprintf(f, "english %d\n", (int)i18n::en);
+    fprintf(f, "lang %d\n", i18n::lang);
     fprintf(f, "popmode %d\n", g_popMode);
     InfSettingsWrite(f);
     fclose(f);
@@ -398,7 +398,7 @@ void SettingsLoad() {
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (InfSettingsRead(key, v)) {}
-        else if (key == "english") { i18n::en = v != 0; catalog::SetEnglish(i18n::en); }
+        else if (key == "lang") i18n::SetLang((int)v);   // the old "english 0/1" key is ignored: English is the default (user, 2026-12-05)
         else if (key == "zoneLayers") g_zoneLayers = ((int)v & ~(1 << 11)) | (g_zoneLayers & (1 << 11));
         else if (key == "zoneTrees") g_zoneLayers = v != 0 ? g_zoneLayers | (1 << 11) : g_zoneLayers & ~(1 << 11);
         else if (key == "roadDrawW") g_drawRoadW = std::clamp(v, 6.0f, 20.0f);
@@ -1385,9 +1385,9 @@ void* ResIcon(const std::string& res) {      // media_soviet/resources/<res>.png
 // cargo trucks of the game (road vehicles with a cargo $RESOURCE_TRANSPORT_TYPE)
 struct IndTruck { std::string name, cargo; int cap = 0; float speed = 0; int y1 = 0, y2 = 9999; };
 const std::vector<IndTruck>& IndTrucks() {
-    static std::vector<IndTruck> v; static bool done = false;
-    if (done) return v;
-    done = true;
+    static std::vector<IndTruck> v; static int gen = -1;
+    if (gen == i18n::gen) return v;
+    gen = i18n::gen; v.clear();                 // names in the interface language: re-read after a language change
     std::wstring media = GameDir() + L"media_soviet\\";
     std::vector<std::wstring> dirs = { L"vehicles" };
     for (int d = 2; d <= 5; ++d) dirs.push_back(L"dlc" + std::to_wstring(d) + L"\\vehicles");
@@ -1590,7 +1590,12 @@ void TabParks() {
 
 // ===== Settings =====
 void TabSettings() {
-    if (ImGui::Checkbox(T("English interface"), &i18n::en)) { catalog::SetEnglish(i18n::en); g_dirty = true; }
+    ImGui::SetNextItemWidth(FitW(200));
+    if (ImGui::BeginCombo("Language / Язык", i18n::NativeName(i18n::lang))) {
+        for (int l = 0; l < i18n::COUNT; ++l)
+            if (ImGui::Selectable(i18n::NativeName(l), l == i18n::lang)) { i18n::SetLang(l); SettingsSave(); g_dirty = true; }
+        ImGui::EndCombo();
+    }
     ImGui::SetItemTooltip(T("Язык интерфейса и названий зданий (названия берутся из файлов игры)."));
     ImGui::SeparatorText(T("Жильё"));
     if (ImGui::Checkbox(T("расставлять остановки автоматически"), &g_autoStops) && g_autoStops) { g_stops.resize(1); g_dirty = true; }
@@ -1700,6 +1705,15 @@ void TabArea() {
     }
     if (!n) ImGui::TextColored(ImVec4(0.65f, 0.1f, 0.1f, 1), T("Не выбрано ни одного дома — откройте вкладку «Дома»."));
 }
+// STYLE_FLAG of the building ini -> interface language
+static const char* StyleName(const std::string& s) {
+    if (s.empty()) return "-";
+    if (s == "brutalism") return T("брутализм");
+    if (s == "functionalism") return T("функционализм");
+    if (s == "modernism") return T("модернизм");
+    if (s == "modern_industry") return T("современная промышленность");
+    return s.c_str();
+}
 
 void TabHouses() {
     const auto& all = catalog::All();
@@ -1770,7 +1784,7 @@ void TabHouses() {
             ImGui::TableNextColumn(); ImGui::Text("%.0fx%.0f", b.sx, b.sz);
             ImGui::TableNextColumn(); if (b.quality > 0) ImGui::Text("%.2f", b.quality); else ImGui::TextDisabled("-");
             ImGui::TableNextColumn(); ImGui::TextUnformatted(MaterialName(b.material));
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(b.style.empty() ? "-" : b.style.c_str());
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(StyleName(b.style));
             ImGui::TableNextColumn(); ImGui::Text("%.0f", HouseVolume(b) / std::max(1, b.capacity));
             ImGui::SetItemTooltip(T("Объём здания на одного жителя — чем меньше, тем дешевле стройка на человека\n(игра считает стоимость по стенам и крыше модели)."));
         }

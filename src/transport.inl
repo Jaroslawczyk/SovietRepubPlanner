@@ -21,7 +21,9 @@ static const char* TrKindName(int k) {
 }
 
 static void TrLoad() {
-    if (!g_trVeh.empty() || !g_trLocos.empty()) return;
+    static int gen = -1;                          // names are in the interface language: re-read after a change
+    if (gen == i18n::gen && (!g_trVeh.empty() || !g_trLocos.empty())) return;
+    gen = i18n::gen; g_trVeh.clear(); g_trLocos.clear(); g_trCountry.clear();
     std::wstring media = GameDir() + L"media_soviet\\";
     std::vector<std::wstring> dirs = { L"vehicles", L"trains", L"helicopters", L"airplanes" };
     for (int d = 2; d <= 5; ++d) dirs.push_back(L"dlc" + std::to_wstring(d) + L"\\vehicles");
@@ -218,7 +220,8 @@ void TrPanel() {
     {   const char* curs[3] = { T("любая валюта"), T("за рубли"), T("за доллары") };
         ImGui::SetNextItemWidth(FitW(150)); ImGui::Combo(NL(T("валюта")), &g_trCur, curs, 3);
         FlowSameLine();
-        static std::vector<std::string> countries;
+        static std::vector<std::string> countries; static int cgen = -1;
+        if (cgen != i18n::gen) { countries.clear(); cgen = i18n::gen; }
         if (countries.empty()) { for (auto& v : g_trVeh) if (!v.country.empty() && std::find(countries.begin(), countries.end(), v.country) == countries.end()) countries.push_back(v.country); std::sort(countries.begin(), countries.end()); }
         ImGui::SetNextItemWidth(FitW(170));
         if (ImGui::BeginCombo(NL(T("страна")), g_trCountry.empty() ? T("все страны") : g_trCountry.c_str())) {
@@ -2173,7 +2176,11 @@ static void UiTestTick() {
     {   std::wstring fg = GameDir() + L"DistrictPlanner.goto";         // test: "x z" - the view flies there
         if (FILE* f = _wfopen(fg.c_str(), L"r")) { float x, z; int n = fscanf(f, "%f %f", &x, &z); fclose(f); DeleteFileW(fg.c_str()); if (n == 2) ViewGoTo(x, z); }
     }
-    {   std::wstring fh = GameDir() + L"DistrictPlanner.hprobe";       // test: "x z dx n" - ground heights along x
+    {   std::wstring fl = GameDir() + L"DistrictPlanner.lang";           // test: "de" - switch the interface language
+        if (FILE* f = _wfopen(fl.c_str(), L"r")) { char c[8] = ""; int n = fscanf(f, "%7s", c); fclose(f);
+            if (DeleteFileW(fl.c_str()) && n == 1) { i18n::SetLang(i18n::FromCode(c)); Log("lang %s", i18n::Code(i18n::lang)); } }
+    }
+    {   std::wstring fh = GameDir() + L"DistrictPlanner.hprobe";      // test: "x z dx n" - ground heights along x
         if (FILE* f = _wfopen(fh.c_str(), L"r")) { float x, z, dx; int n; int k = fscanf(f, "%f %f %f %d", &x, &z, &dx, &n); fclose(f); DeleteFileW(fh.c_str());
             if (k == 4) { std::string o; char b[32]; for (int i = 0; i < n && i < 200; ++i) { snprintf(b, sizeof(b), " %.1f", eng::TerrainHeight(x + dx * i, z)); o += b; } Log("hprobe %.0f %.0f step %.0f:%s", x, z, dx, o.c_str()); } }
     }

@@ -20,7 +20,18 @@ std::wstring GameDir();              // folder of SOVIET64.exe, with trailing ba
 std::string WideToUtf8(const std::wstring& w);
 
 // ---- interface language ----
-namespace i18n { extern bool en; const char* T(const char* ru); }
+namespace i18n {
+    enum { EN, RU, PL, DE, FR, ZH, ES, AR, SK, CS, SR, COUNT };
+    extern int lang;                     // current interface language (default English)
+    extern int gen;                      // grows on every language change: caches of translated names re-read
+    const char* T(const char* ru);       // the Russian UI string of the code -> current language
+    void SetLang(int l);
+    const char* Code(int l); int FromCode(const char* code);
+    const char* NativeName(int l);       // "Deutsch", "简体中文", ...
+    const wchar_t* GameFile(int l);      // media_soviet/soviet<X>.btf of the language, nullptr = the game has none
+    std::string Arabic(const std::string& logical);   // shaped, visual right-to-left order
+    std::string ArabicName(const std::string& en);   // game name (English) -> Arabic, visual order
+}
 using i18n::T;
 // game icon (media_soviet/editor/tool_<id>.png) as an ImGui texture id; nullptr when there is none
 void* LoadIconTexture(const std::wstring& path);
@@ -145,7 +156,7 @@ struct BuildingType {
     bool lshape = false;    // an L-shaped (corner) section: its box has two parts and one corner of it is empty
     float lex = 0, lez = 0; // that empty corner's side in the model (+-1 x, +-1 z): it goes into the courtyard
     std::string name;       // localized, UTF-8 (current interface language)
-    std::string nameRu, nameEn;
+    int nameId = -1;        // id in the game text files (media_soviet/soviet<Language>.btf)
     std::string category;   // LIVING, SHOP, ...
     std::string material;   // brick / panels / wood ... (from construction cost)
     std::string style;      // STYLE_FLAG
@@ -182,7 +193,7 @@ struct BuildingType {
 namespace catalog {
     void Load();
     const std::vector<BuildingType>& All();
-    void SetEnglish(bool en);                       // switch BuildingType::name
+    void SetLanguage(int lang);                     // switch BuildingType::name and GameText to i18n language
     void SetReplaced(const std::vector<std::string>& ids);   // marks these types inMenu = false
     std::string GameText(int id);                   // a string of the game's text files by id (current language)
 }
