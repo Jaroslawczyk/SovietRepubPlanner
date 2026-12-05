@@ -46,6 +46,7 @@ std::vector<int> IndChainBuildings() {
     if (g_indProduct < 0 || g_indProduct >= (int)prods.size()) return out;
     std::vector<ChainRow> rows;
     IndChain(prods[g_indProduct], g_indPerYear / 365.0f, 0, prods, rows);
+    {   static int nl = 0; if (nl++ < 6) { std::string t; for (auto& r : rows) { char b[160]; snprintf(b, sizeof(b), " [%s %s x%.2f d%d %.2ft/d]", r.res.c_str(), r.type >= 0 ? catalog::All()[r.type].id.c_str() : "-", r.count, r.depth, r.perDay); t += b; } Log("industry chain rows:%s", t.c_str()); } }
     std::map<int, int> depthOf;
     for (auto& r : rows) if (r.type >= 0) { depthOf[r.type] = std::max(depthOf[r.type], r.depth); for (int k = 0; k < (int)ceilf(r.count - 0.01f) && out.size() < 60; ++k) out.push_back(r.type); }
     const auto& all = catalog::All();
@@ -101,7 +102,11 @@ std::vector<int> IndChainBuildings() {
     }
     // along the street in the order the goods flow: the deepest suppliers (mines) first, the final factory last, the
     // service nodes at the end; the same kind together
-    auto dep = [&](int t) { auto it = depthOf.find(t); return it == depthOf.end() ? -1 : it->second; };
+    // ... except the crop fields and their farms: they go after the factories (the user's chains, 2026-12-05: the
+    // processing core together, joined by belts; 7 fields of 96 x 166 m filled the test zone first and the livestock
+    // farm that needs them was left out)
+    auto crop = [&](int t) { const auto& id = all[t].id; return id.rfind("field_", 0) == 0 || id.rfind("farm_", 0) == 0; };
+    auto dep = [&](int t) { auto it = depthOf.find(t); float d = it == depthOf.end() ? -1.0f : (float)it->second; return crop(t) ? -2.0f : d; };   // (after the service nodes too)
     std::stable_sort(out.begin(), out.end(), [&](int x, int y) { return dep(x) != dep(y) ? dep(x) > dep(y) : x < y; });
     return out;
 }
@@ -1458,6 +1463,7 @@ void IndTick() {
                 if (eq != std::string::npos) g_indMode[t.substr(0, eq)] = atoi(t.c_str() + eq + 1);
                 else if (t.rfind("store:", 0) == 0) g_indStore[t.substr(6)] = true;
                 else if (t == "final") g_indStoreFinal = true;
+                else if (!t.empty() && isdigit((unsigned char)t[0])) g_indPerYear = (float)atof(t.c_str());   // a number: tonnes a year
                 Log("indtest: logistics '%s'", tok);
             }
             fclose(f);
