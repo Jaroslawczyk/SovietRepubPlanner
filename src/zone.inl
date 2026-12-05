@@ -526,7 +526,7 @@ void DrawZone() {
 void ZoneWindow() {
     ImGui::SetNextWindowSize(ImVec2(560, 640), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(T("Зона##dp_zone"), &g_zoneOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
+    if (!ImGui::Begin(T("Зона##dp_zone"), &g_zoneOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText(); TitleVersion(false);
     ZonePanel();
     ImGui::End();
 }

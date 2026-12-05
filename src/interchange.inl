@@ -1081,7 +1081,7 @@ void IcWindow() {
     ImGui::SetNextWindowSize(ImVec2(470, 520), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 140), ImGuiCond_FirstUseEver);
     if (g_icEmbedded) { if (!g_infOpen) { g_icOpen = false; g_icEmbedded = false; } return; }   // shown in the infrastructure window's tab
-    if (!ImGui::Begin(T("Развязки##dp_icross"), &g_icOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
+    if (!ImGui::Begin(T("Развязки##dp_icross"), &g_icOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText(); TitleVersion(false);
     IcBody();
     ImGui::End();
 }

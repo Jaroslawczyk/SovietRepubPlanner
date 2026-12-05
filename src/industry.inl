@@ -1586,6 +1586,7 @@ void IndPanel() {
     dl->AddRectFilled(wp, ImVec2(wp.x + ww, wp.y + hh), IM_COL32(150, 82, 36, 255), ImGui::GetStyle().WindowRounding, ImDrawFlags_RoundCornersTop);
     const char* title = T(":: Промышленность ::"); ImVec2 ts = ImGui::CalcTextSize(title);
     dl->AddText(ImVec2(wp.x + (ww - ts.x) / 2, wp.y + (hh - ts.y) / 2), IM_COL32(255, 250, 230, 255), title);
+    TitleVersion(true);
     ImGui::SetCursorPos(ImVec2(ww - 32, 6));
     if (ImGui::InvisibleButton("##iclose", ImVec2(24, 24))) g_indOpen = false;
     ImVec2 c(wp.x + ww - 20, wp.y + 18);

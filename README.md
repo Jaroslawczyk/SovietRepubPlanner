@@ -1,63 +1,307 @@
-# District Planner — планировщик квартала для Workers & Resources: Soviet Republic
+# District Planner — a planning and building mod for Workers & Resources: Soviet Republic
 
-Неофициальный мод: обводите участок на карте, выбираете дома и службы. Мод показывает план квартала поверх игры
-и строит его в игре одним нажатием: здания, улицы, подъезды, пешеходные дорожки, переходы и ЛЭП среднего
-напряжения от трансформатора к подстанциям. Строит в том режиме стройки, который выбран в игре, и платит игра.
+**Languages:** English · [Русский](README.ru.md) · [Polski](README.pl.md) · [Français](README.fr.md) · [Español](README.es.md) · [简体中文](README.zh.md)
 
-> **Статус: v0.70.** Проверено на игре **1.1.1.13** (64 бит, DX11). На другой версии игры мод показывает план,
-> но кнопки постройки отключаются: адреса функций игры в другой сборке другие (в журнале будет
-> `direct build calls: this game build is not supported`).
+District Planner is an unofficial mod for *Workers & Resources: Soviet Republic*. You outline a piece of land on the
+map and choose what should stand there. The mod draws a complete plan over the game world: housing, services,
+streets, driveways, footpaths, bus stops, utility nodes and power lines. Then it **builds the whole plan in the real
+game with one button**. It builds in the construction mode you selected in the game, and the game charges for it
+as usual.
 
-## Установка
+Besides residential districts the mod plans parks, industrial zones with production chains, road and rail routes
+with bridges, tunnels and interchanges. It also calculates public transport, shows zone statistics and demolishes
+zones.
 
-1. Возьмите `dinput8.dll` (собрать — см. «Сборка»).
-2. Положите `dinput8.dll` в папку игры рядом с `SOVIET64.exe`
-   (обычно `...\steamapps\common\SovietRepublic\`).
-3. Запустите игру как обычно (через Steam или `SOVIET64.exe`).
-4. Удаление — удалите `dinput8.dll` из папки игры.
+The interface is in **English by default**. Ten more languages can be chosen in *Settings*: Русский, Polski,
+Deutsch, Français, 简体中文, Español, العربية, Slovenčina, Čeština, Српски.
 
-Рядом с exe появятся `DistrictPlanner.log` (журнал) и `DistrictPlanner.ini` (настройки окна).
-**Сохранитесь перед постройкой:** постройку и выравнивание земли нельзя отменить одной кнопкой.
+> **Supported game builds:** 1.1.1.13 and the Steam update of 2026‑11‑25 (build 26898154), 64‑bit, DirectX 11.
+> On any other build the mod still draws plans, but the build buttons are turned off. The game's internal
+> functions move between builds, and calling a wrong address would crash the game. The log then says
+> `direct build calls: this game build is not supported`.
 
-## Как пользоваться
+---
 
-1. Загрузите сохранение. Слева появится кнопка с домиками (её можно перетаскивать) — она или **F8**
-   открывает панель «Планировщик квартала». Язык панели (по умолчанию английский) выбирается в «Настройках»: English, русский, польский, немецкий, французский, китайский упрощённый, испанский, арабский, словацкий, чешский, сербский. Переводы: tools/lang/*.json → `python tools/gen_lang.py`.
-2. **Участок** — как задать территорию:
-   - «Прямоугольник» — два щелчка по противоположным углам;
-   - «Многоугольник» — щелчки по углам, замкнуть щелчком по первой точке или **Enter**;
-   - «Кисть» — зажмите левую кнопку и закрашивайте, радиус кисти настраивается; **Enter** или «Готово» — закончить;
-   - правая кнопка — отмена; «Сбросить» — убрать участок; «К плану» — перенести камеру к участку.
+## Contents
 
-   Там же: поворот застройки (или выравнивание по дорогам игры), подсветка склонов, допустимый перепад под
-   зданием, население, плотность, тип застройки, «дорога по периметру зоны» (окружная).
-3. **Дома** — какие жилые дома ставить (иконки или таблица, поиск, фильтр); без выбора дома подбираются сами.
-4. **Службы** — магазины, детсад, школа и т. д.: включить, выбрать здание, норму.
-5. **Дороги** — тип улиц, подъездов и дорожек, остановки (автоматически по покрытию или вручную; остановки
-   можно перетаскивать по карте — план перестроится).
-6. **Сети** — показ и нормы воды, канализации, тепла, электричества. Строит мод только электричество:
-   трансформатор на окраине, подстанции у улиц и ЛЭП между ними. Воду, канализацию и тепло прокладывает игрок.
-7. Внизу — итог: дома, места, длины, земляные работы, расстояния до остановки и служб, что не поместилось.
-8. **«Выровнять землю под зданиями»** — сразу и бесплатно, в обход экономики игры.
-9. **«Построить всё сразу»** — по порядку: здания, улицы, подъезды, дорожки, проверка подъездов, ЛЭП.
-   - Каждый отрезок проверяет сама игра. Отклонённый отрезок мод пробует в других вариантах.
-   - Если подъезд к зданию не встал, мод ищет такой подъезд, который игра примет.
-   - ЛЭП мод прокладывает вдоль улиц через любые свободные выводы трансформатора и подстанции; если воздушная
-     линия не проходит, пробует подземный кабель. Провод выбирается по мощности (не слабее нагрузки подстанции).
-   - Переходы дорожек через улицы игра принимает только у достроенной улицы — мод повторяет их каждые 30 с.
+1. [Installation](#installation)
+2. [Using the mod](#using-the-mod)
+3. [How it works — and why this way](#how-it-works--and-why-this-way)
+4. [Architecture](#architecture)
+5. [Where the data comes from](#where-the-data-comes-from)
+6. [Translations](#translations)
+7. [Building from source](#building-from-source)
+8. [Debugging and test flags](#debugging-and-test-flags)
+9. [Limitations](#limitations)
+10. [Licences and disclaimer](#licences-and-disclaimer)
 
-   Итог постройки пишется внизу панели и в журнал (строка `instant build summary`).
+---
 
-## Ограничения
+## Installation
 
-- Только сборка игры 1.1.1.13. Только Windows, DX11.
-- Мод не умеет сносить или передвигать уже построенное.
-- Трубы воды, канализации и тепла не строятся (по замыслу).
-- В очень плотной застройке отдельный кусок улицы или подстанция могут остаться неподключёнными — смотрите журнал.
+1. Get `dinput8.dll`: build it yourself (see [Building from source](#building-from-source)) or take a release build.
+2. Copy `dinput8.dll` into the game folder, next to `SOVIET64.exe`
+   (usually `...\steamapps\common\SovietRepublic\`).
+3. Start the game as usual, through Steam or `SOVIET64.exe`.
+4. To uninstall, delete `dinput8.dll` from the game folder.
 
-## Сборка
+The mod writes these files next to the exe:
 
-Нужны Visual Studio или Build Tools с компонентом «C++ x64» и git.
+| File | Purpose |
+|---|---|
+| `DistrictPlanner.log` | Log: what was loaded, hooked, planned and built, plus errors |
+| `DistrictPlanner.ini` | ImGui window positions and sizes |
+| `DistrictPlanner.settings.txt` | Your choices (language, road kinds, norms …) |
+| `DistrictPlanner.metrics.txt` | Timing and call counters for diagnostics |
+
+**Save before building.** You cannot undo a build or a terrain levelling with one button.
+
+---
+
+## Using the mod
+
+After a save is loaded, a column of eight buttons appears on the right side of the screen. Each opens a window.
+The district button (also **F8**) can be dragged.
+
+| Button | Window | What it does |
+|---|---|---|
+| Houses | **District Planner** | Residential district inside any outline |
+| Trees | **Parks** | Parks, lettering made of plants, planting brushes |
+| Factory | **Industry** | Production chain and an industrial zone for it |
+| Road | **Infrastructure** | Road / rail routes with bridges, tunnels, interchanges |
+| Bus | **Public transport** | Which vehicles, and how many, a route needs |
+| Chart | **Zone** | What a zone needs to be finished and what its buildings use and produce |
+| Bulldozer | **Delete** | Demolish everything in a marked zone |
+| Gear | **Settings** | Language, auto stops, re-read the game data |
+
+### District Planner (tabs)
+
+- **Area** — how to mark the land:
+  - *Rectangle*: two clicks on opposite corners.
+  - *Polygon*: click each corner, then close it by clicking the first point or pressing **Enter**.
+  - *Brush*: hold the left button and paint. The radius is adjustable. **Enter** or *Done* finishes.
+  - Right click cancels. *Reset* clears the area. *To the plan* moves the camera to it.
+
+  This tab also has: layout rotation or alignment to the game's roads, steep-slope highlighting, the allowed
+  height difference under a building, population target, density, layout type and a ring road along the
+  outline.
+- **Houses** — which residential buildings to use, as icons (in the order of the game's build menu) or as a
+  table with search, filters and shares. If you pick nothing, the mod chooses by itself.
+- **Services** — shops, kindergartens, schools, health care and so on. You can turn each one on, choose the
+  building and set its norm (one per N residents). Services are placed by demand and by walking distance.
+- **Roads** — kinds of streets, driveways and footpaths, and bus stops. Stops are placed automatically by
+  walking coverage, or you place them by hand. Stops can be dragged on the map, and the plan is rebuilt.
+- **Utilities** — water, sewage, heating and power nodes with their real service radii and loads.
+- **Parks / Ready / Sketch** — parks inside the district, ready-made district sets (village, settlement,
+  khrushchyovka block, microdistrict, old town block) and a quick sketch view.
+
+The summary at the bottom shows houses, residents, lengths, earthworks, distances to stops and services, and what
+did not fit.
+
+- **Level the ground under the buildings** — instant and free; it bypasses the game's economy.
+- **Build everything at once** — order: streets, buildings, driveways, footpaths, check of entrances,
+  utility lines. The game itself checks every piece. If the game refuses a piece, the mod tries other variants
+  and repairs gaps afterwards. The result is written at the bottom of the panel and in the log
+  (`instant build summary`).
+
+### Other windows
+
+- **Parks** — nine park styles (formal, landscape, sports, boulevard, memorial square …) with density and a
+  seed. *Ready parks* are fixed sets. *Lettering* writes text in trees or bushes. *Planting* is a set of
+  brushes: a strip, a perimeter (square, circle, polygon) or an area, with chosen plant kinds and shares, and
+  figures (symbols or your own picture) drawn in plants.
+- **Industry** — choose a product and a yearly output. The mod builds the whole supplier chain (depth first),
+  storages, conveyors and logistics, and lays it out in an industrial zone that you outline. *Ready complexes*
+  are fixed sets such as a food plant or steel works.
+- **Infrastructure** — a road or rail *route* drawn by points: road kind, bridges over water, tunnels through
+  hills, one-way and parallel roads, curves fitted to the game's rules. *Interchanges* gives cloverleaf, diamond,
+  trumpet-like and rail junctions (flyover, branch, wye).
+- **Public transport** — mark a route (A, stops, B) and enter the passengers per day. The mod suggests the kind
+  of transport and the number of vehicles, using the game's own vehicle list, prices, years and countries.
+- **Zone** — resources and money needed to finish everything in the zone, workers at a chosen load, and what
+  the buildings consume and produce.
+- **Delete** — mark a zone and confirm. Buildings and construction sites are removed directly. Roads, lines and
+  trees are removed with the game's own *Demolish* brush.
+
+---
+
+## How it works — and why this way
+
+### Why a DLL and not a script mod
+
+The game's built-in script language (Pyrois scripts in `media_soviet/scripts`) cannot place buildings or draw
+roads. The game's ini files describe buildings but contain no planning logic. So the only way to *build* from
+a mod is to run code inside the game process and call the game's own construction functions. This mod does that.
+
+### Getting into the game: `dinput8.dll` proxy
+
+The game loads `dinput8.dll` from its own folder before the system one, which is standard Windows DLL search
+order. The mod exports the same functions as the real DirectInput library (`src/dinput8.def`) and forwards every
+call to `C:\Windows\System32\dinput8.dll`. That is why installing it is just a file copy, and uninstalling is
+just deleting it. No game files are changed.
+
+### Seeing and controlling the engine: IAT hooks on `C3DDLL64.dll`
+
+The game engine `C3DDLL64.dll` exports about 2200 named C++ methods (`C3D_CAMERA`, `C3D_TERRAIN`, `C3D_INPUT`,
+`C3D_BUILDING`, `C3D_FOREST` …). `SOVIET64.exe` imports them by name. The mod rewrites entries of the exe's
+**import address table**, so the game calls the mod first and the mod then calls the original (`src/engine.cpp`).
+This is stable across game updates, because import names do not change, unlike code addresses. Through these
+hooks the mod reads the camera, terrain heights, mouse and keyboard, existing buildings and forests.
+
+### Drawing the panel: `IDXGISwapChain::Present`
+
+The overlay is drawn with Dear ImGui on DirectX 11. The mod hooks `Present` of the game's swap chain. The hook is
+installed **late**, after the game has created its own device: hooking earlier crashed the game at start. Input
+goes through a `WH_GETMESSAGE` hook, not window subclassing, and mouse and key bytes are read straight from the
+`C3D_INPUT` object. The game uses DirectInput in exclusive mode, so normal window messages never arrive.
+
+### Building: calling the game's own tools
+
+Construction logic (placing buildings, roads, footpaths, utility lines) lives inside `SOVIET64.exe`, which has
+no symbols. It was found by reverse engineering: string cross-references, the `.pdata` function table,
+disassembly, and logging the game's own calls while a player uses a tool. The mod calls the same functions the
+game's tools call:
+
+- **Buildings** — the building tool's update function with "place if valid", the same path the game uses when
+  it pastes a copied area. Rotation and mirroring are passed directly.
+- **Lines** (roads, footpaths, rail, pipes, wires, bridges, tunnels) — the network manager's
+  *start / update / commit* functions, with snapping to existing objects.
+- **Validity probe** — before committing, the mod reads the preview's *valid* flag (`mgr+0x315`). So it can
+  try many variants (another angle, another point, an underground cable instead of an overhead line) **without
+  building anything**, instead of guessing the game's rules.
+- **Trees** are planted inside the engine's own `C3D_FOREST::Refresh`, on the render thread, because planting
+  from another thread crashed the renderer.
+
+Every such call runs **on the game's update thread**. The mod gets there through its hook of
+`CommonInterfaceGetButtonPress("TOOL_CANCEL")`, which the game polls every frame. Calling from any other thread
+corrupts game state.
+
+Because the game itself accepts or refuses every piece and charges for it, the mod never edits money, resources
+or save files. Whatever is built is ordinary game construction. Only *Level the ground* writes the terrain
+directly, and the panel says so.
+
+### Different game builds
+
+Addresses of exe functions and offsets of fields in the game state object change with every game update. The mod
+keeps a table per build (`kBuilds` in `src/engine.cpp`), recognised by the exe's `SizeOfImage`. On an unknown
+build the build buttons are disabled rather than risking a crash. The porting method is described in
+[docs/internals.md](docs/internals.md).
+
+---
+
+## Architecture
+
+```
+SOVIET64.exe ──loads──▶ dinput8.dll (this mod)
+                          │
+   main.cpp ──────────────┤  proxy exports → System32\dinput8.dll
+                          │  late hook of IDXGISwapChain::Present → ImGui frame
+                          │  WH_GETMESSAGE hook, fonts, icon/texture loading (WIC, DDS)
+                          │
+   engine.cpp ────────────┤  IAT hooks on C3DDLL64 imports (camera, terrain, input, buildings, forest)
+                          │  per-build address table (kBuilds), game-state access (G)
+                          │  instant-build job queue executed on the game thread
+                          │  network reports (what is really connected), zone scan, demolition
+                          │
+   catalog.cpp ───────────┤  building types from media_soviet/buildings_types/*.ini + .bbox and DLC folders,
+                          │  connections, loads (heat/power formulas from the exe), names from soviet<Lang>.btf
+                          │
+   planner.cpp ───────────┤  pure geometry: outline → streets, blocks, rows of houses, services, stops,
+                          │  footpaths, utility nodes and lines; walking network (Dijkstra)
+                          │
+   ui.cpp ────────────────┤  windows, tabs, map picking, plan preview over the terrain, settings
+     ├─ parks.inl, plants.inl, plantbrush.inl, plantfigures.inl   parks and planting
+     ├─ industry.inl                                              production chains, industrial zones
+     ├─ transport.inl                                             transport calculator, routes, test flags
+     ├─ interchange.inl                                           road and rail interchanges
+     ├─ zone.inl, demolish.inl, presets.inl                       zone statistics, deletion, ready sets
+                          │
+   i18n.cpp + lang_data.inl  T() translation, Arabic shaping and right-to-left order
+   diag.cpp / diag.h         guarded calls, crash breadcrumbs, metrics, ImGui asserts logged
+```
+
+### Threads
+
+| Thread | What runs there |
+|---|---|
+| Render thread (`Present` hook) | ImGui UI, overlay drawing, tree planting inside `C3D_FOREST::Refresh` |
+| Game update thread (`TOOL_CANCEL` poll hook) | Every call into the exe's construction code: buildings, lines, demolition, snapping, probes |
+| Plan worker thread | Rebuilding the plan (`RegenStart` / `RegenPoll` in `ui.cpp`) so the game never freezes |
+
+The UI never calls construction code directly. It puts **instant jobs** into a queue (`eng::QueueInstant`), and
+the game thread runs them a few per frame. The result of each job is checked against the real game networks:
+the length of the manager vectors and the building connection records. So the summary reports what really
+exists, not what was requested.
+
+### Plan flow
+
+1. **Outline** (rectangle, polygon or brush) → polygon in world coordinates.
+2. **Raster**: terrain heights, slopes, existing buildings, roads and water read from the engine.
+3. **Planner** (`planner.cpp`): street skeleton (ring / grid / village), blocks, rows of houses picked from the
+   catalog, services by demand and walking distance, stops by coverage, footpath network, utility nodes within
+   their real radii.
+4. **Preview**: the plan drawn over the terrain (slopes, cut/fill, ghosts of buildings, lines).
+5. **Build**: queued jobs in the order streets → buildings → driveways → footpaths → utilities, each checked;
+   refused pieces get variants; gaps get repaired; a network report is written.
+
+### Robustness
+
+- `diag::Guard` / `DIAG_SCOPE` wrap risky calls in SEH and C++ exception handlers. A fault is logged with
+  module + offset and a breadcrumb of what was running, and the mod switches off that feature instead of
+  killing the game.
+- ImGui asserts are force-included as log lines (`src/imgui_assert.h`).
+- `build\dinput8.map` turns a logged offset into a function name.
+
+---
+
+## Where the data comes from
+
+The mod contains **no game files**. Everything is read at run time from your installation:
+
+| Data | Source |
+|---|---|
+| Buildings: size, entrances, connections, workers, capacity, consumption, production, style | `media_soviet/buildings_types/*.ini`, `*.bbox`; DLC: `media_soviet/dlc*/buildings/<id>/building.ini` |
+| Building icons | `media_soviet/editor/tool_<id>.png`, DLC `imagegui.png` |
+| Names of buildings, vehicles, countries, resources | `media_soviet/soviet<Language>.btf` (the game's own translations) |
+| Vehicles: capacity, speed, price, years, country, picture | `media_soviet/{vehicles,trains,helicopters,airplanes}/<id>/script.ini`, `preview.dds` |
+| Heat / power loads, service radii, refusal codes | reverse-engineered from `SOVIET64.exe` (documented in `docs/`) |
+| Terrain, existing objects, construction state, prices | read live from the engine and the game state |
+
+Everything learned about the game is written down in [docs/](docs/README.md), with a source tag for each fact
+(files / game / code / unverified): rules in `mechanics.md`, exe addresses in `internals.md`, generated tables of
+all buildings and loads, and the development roadmap.
+
+---
+
+## Translations
+
+- The code writes every UI string in Russian, wrapped in `T("…")`. The Russian text is the key.
+- `tools/lang/strings.json` holds every key with its English text. `tools/lang/<code>.json` holds the other
+  languages, and `tools/lang/names_ar.json` holds Arabic names of game objects, because the game has no Arabic
+  file.
+- Names of buildings and vehicles come from the game's own `.btf` file of the chosen language. If a name is
+  missing there, the English one is used.
+- Arabic is shaped (joined letter forms, lam-alef) and put into right-to-left order by the mod, because ImGui
+  draws text left to right only.
+- The font is Segoe UI with Tahoma and Microsoft YaHei merged in. Glyphs are loaded on demand, so Chinese and
+  Arabic work without a huge font atlas.
+
+To add or change a string:
+
+```bat
+python tools\lang_extract.py      :: collect keys from src\ into tools\lang\strings.json
+rem   add the English text and the translations in tools\lang\*.json
+python tools\lang_check.py        :: every key present, same %d/%s order, same ##ids and \n
+python tools\gen_lang.py          :: writes src\lang_data.inl
+build.bat
+```
+
+---
+
+## Building from source
+
+Requirements: Windows, Visual Studio or Build Tools with the "C++ x64" workload, git, and Python 3 for the
+translation tools.
 
 ```bat
 git clone git@github.com:Jaroslawczyk/SovietRepubPlanner.git DistrictPlanner
@@ -65,35 +309,54 @@ cd DistrictPlanner
 build.bat
 ```
 
-`build.bat` сам находит Visual Studio (через `vswhere`) и при первом запуске скачивает Dear ImGui в
-`third_party\imgui` на проверенном коммите. Результат: `build\dinput8.dll`.
+`build.bat` finds Visual Studio through `vswhere`. On the first run it clones Dear ImGui into `third_party\imgui`
+at a pinned, tested commit. Output: `build\dinput8.dll` and `build\dinput8.map`. Copy the DLL next to
+`SOVIET64.exe`.
 
-## Как это работает
+Offline test harnesses (no game needed): `tools\plan_test.bat` and `tools\park_test.bat` compile the planner with
+a stubbed engine and render the plan to a PNG.
 
-- **Загрузка.** `dinput8.dll` — прокси: игра загружает её сама, все вызовы DirectInput уходят в системную библиотеку.
-- **Движок.** `C3DDLL64.dll` экспортирует именованные методы C++; мод подменяет записи таблицы импорта
-  `SOVIET64.exe` (камера, рельеф, ввод, здания) — `src/engine.cpp`.
-- **Постройка.** Мод вызывает те же функции exe, что и инструменты игры (вставка зоны, линии дорог,
-  дорожек и ЛЭП), в игровом потоке. Перед постройкой отрезок проверяется по флагу допустимости предпросмотра
-  (`mgr+0x315`) — так мод перебирает варианты, ничего не строя. Адреса и находки — в `docs/internals.md`.
-- **Каталог.** `media_soviet/buildings_types/*.ini`, `.bbox`, названия из `sovietRussian.btf` — `src/catalog.cpp`.
-- **Планировщик** — `src/planner.cpp`; **интерфейс и рисование на карте** — `src/ui.cpp` (Dear ImGui, DX11).
+---
 
-Справочник по игре — [docs/README.md](docs/README.md).
+## Debugging and test flags
 
-## Отладка
+The log is `DistrictPlanner.log` next to `SOVIET64.exe`. Flag files placed next to the exe are read once and
+deleted by the mod:
 
-- Журнал: `DistrictPlanner.log` рядом с `SOVIET64.exe`.
-- Файлы-флаги рядом с exe (мод читает их и удаляет):
-  - `DistrictPlanner.selftest` с числом: `1` — обычный район, `3` — большой плотный, `4` — деревня,
-    `5` — неровный контур с окружной; мод сам найдёт свободное ровное место у камеры;
-  - `DistrictPlanner.instant` — построить текущий план;
-  - `DistrictPlanner.hide` — спрятать оверлей (для чистых скриншотов);
-  - `DistrictPlanner.lookat` с «x z» — перенести камеру;
-  - `DistrictPlanner.brushtest` — проверка кисти.
+| File | Content | Effect |
+|---|---|---|
+| `DistrictPlanner.selftest` | `1` normal, `3` dense, `4` village, `5` free outline with ring road | Plans a test district on free flat land near the camera |
+| `DistrictPlanner.instant` | — | Builds the current plan |
+| `DistrictPlanner.netreport` | `x z r` | Writes what is really connected around a point to `DistrictPlanner.report.txt` |
+| `DistrictPlanner.uitest` | `set`, `inf`, `tr …`, `park`, `off` | Opens or closes windows (for screenshots) |
+| `DistrictPlanner.lang` | `en`, `de`, `zh` … | Switches the interface language |
+| `DistrictPlanner.hide` | — | Hides the overlay for clean screenshots |
+| `DistrictPlanner.goto` / `.lookat` | `x z` | Moves the camera |
+| `DistrictPlanner.stamptest` | `kind idx [x z angle]` | Places a ready set (1 district, 2 park, 3 industry) |
+| `DistrictPlanner.tool` | `<tool name>` | Selects a game tool and logs its start/update/commit calls (for reverse engineering) |
 
-## Лицензии и оговорки
+`tools\launch.ps1 -Restart` starts the game and enters the last save in about a minute. `tools\shot.ps1` takes a
+screenshot of the game window. `tools\*test.ps1` are one-command in-game tests.
 
-- Dear ImGui — MIT (© Omar Cornut), скачивается при сборке, в репозиторий не входит.
-- Мод не содержит файлов игры. Workers & Resources: Soviet Republic — © 3Division; мод с разработчиком
-  не связан. Используйте на свой риск, делайте резервные копии сохранений.
+---
+
+## Limitations
+
+- Windows, DirectX 11, 64-bit; game builds 1.1.1.13 and 26898154 only for building (planning works everywhere).
+- The game window must be in front while an instant build runs. The game does not update the world in the
+  background.
+- In very dense layouts a single street piece, footpath or substation may stay unconnected. The panel and the
+  network report show such gaps in red.
+- Translations are machine-assisted, with game terms taken from the game's own language files. Long wrapped
+  Arabic tooltips may wrap from the wrong end.
+- The mod is not affiliated with the developer. A game update can break it until a new address table is added.
+
+---
+
+## Licences and disclaimer
+
+- **Dear ImGui** — MIT licence, © Omar Cornut. It is downloaded at build time and is not part of this repository.
+- Fonts (Segoe UI, Tahoma, Microsoft YaHei) are loaded from your Windows installation and are not distributed.
+- The mod contains no files of the game. *Workers & Resources: Soviet Republic* is © 3Division. This project is
+  not affiliated with or endorsed by 3Division.
+- Use it at your own risk and keep backups of your saves.
