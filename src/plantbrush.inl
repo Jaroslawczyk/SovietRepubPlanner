@@ -28,6 +28,8 @@ bool  g_plEdgeSep = false;
 float g_plStepEdge = 4;
 std::vector<std::pair<std::string, int>> g_plMixEdge;
 
+#include "plantfigures.inl"
+int g_plFigGroup = 0;   // the figure group shown in the tab
 static void PlantsSetArea(const std::vector<V3>& pts) { g_plZone = pts; g_plShape = 0; }
 static void PlantsBuild();
 
@@ -105,6 +107,26 @@ static void PlGenerate() {
             for (float s = carry; s <= L; s += st) pts.push_back({ a.x + ux * s - uz * off, 0, a.z + uz * s + ux * off });
             carry = st - fmodf(L - carry, st); if (carry >= st) carry = 0;
         } };
+    const bool maskFig = stamp && g_plStamp >= 100 && g_plStamp - 100 < kPlFigN;
+    if (maskFig) {   // a figure mask: planted on its cells (its edge cells for "along the edge")
+        const PlFig& f = kPlFigs[g_plStamp - 100]; const int W = PlFigW(f), H = f.h; const V3 c = g_plZone[0];
+        const float cell = std::max(0.5f, g_plStampSize) / std::max(W, H), rot = g_plStampRot * 3.14159f / 180;
+        auto filled = [&](int x, int y) { return PlFigAt(f, x, y); };
+        auto edgeCell = [&](int x, int y) { return filled(x, y) && (!filled(x - 1, y) || !filled(x + 1, y) || !filled(x, y - 1) || !filled(x, y + 1)); };
+        auto sample = [&](float step, int want) {   // want: 0 all filled, 1 edge cells, 2 inner cells
+            unsigned rnd = 4242; int row = 0;
+            for (float lz = -H * cell / 2 + step / 2; lz < H * cell / 2; lz += step * 0.866f, ++row)
+                for (float lx = -W * cell / 2 + step / 2 + (row & 1) * step / 2; lx < W * cell / 2; lx += step) {
+                    rnd = rnd * 1664525u + 1013904223u; float jx = (((rnd >> 9) % 1000) / 1000.0f - 0.5f) * step * g_plJitter / 100;
+                    rnd = rnd * 1664525u + 1013904223u; float jz = (((rnd >> 9) % 1000) / 1000.0f - 0.5f) * step * g_plJitter / 100;
+                    const float ux = lx + jx, uz = lz + jz; const int mx = (int)floorf(ux / cell + W / 2.0f), my = (int)floorf(H / 2.0f - uz / cell);
+                    if (!filled(mx, my) || (want == 1 && !edgeCell(mx, my)) || (want == 2 && edgeCell(mx, my))) continue;
+                    pts.push_back({ c.x + ux * cosf(rot) - uz * sinf(rot), 0, c.z + ux * sinf(rot) + uz * cosf(rot) });
+                } };
+        if (g_plMode == 1) sample(std::min(st, cell), 1);
+        else if (g_plEdgeSep) { const size_t n0 = pts.size(); sample(std::max(0.8f, std::min(g_plStepEdge, cell)), 1); for (size_t k = n0; k < pts.size(); ++k) edgeSet.insert(k); sample(st, 2); }
+        else sample(st, 0);
+    } else {
     std::vector<std::vector<V3>> shapes;
     if (stamp) shapes = PlStampOutlines(g_plZone[0]); else if (g_plTool != 0) shapes.push_back(PlShape(true));
     auto inAll = [&](float x, float z) { bool in = false; for (auto& sh : shapes) if (PlInside(sh, x, z)) in = !in; return in; };   // (a ring: between its circles)
@@ -131,6 +153,7 @@ static void PlGenerate() {
                 if (inAll(x + jx, z + jz) && (!g_plEdgeSep || distEdge(x + jx, z + jz) > std::max(1.5f, std::min(g_plStepEdge, st)))) pts.push_back({ x + jx, 0, z + jz });
             }
     }
+    }
     unsigned rnd = 777; int skipped = 0; unsigned rd = 99;
     for (auto& p : pts) {
         rd = rd * 1664525u + 1013904223u; if ((int)((rd >> 8) % 100) >= g_plDensity) continue;   // density: this spot left empty
@@ -154,10 +177,19 @@ static void PlantTestTick() {
     g_plMode = mode == 0 ? 2 : std::min(mode, 2); g_plTool = mode == 0 ? 0 : 3; g_plShape = mode >= 5 ? 0 : shape; g_plStep = step; g_plRows = rows; g_plMix = mix;
     g_plZone = { { c.x - half, 0, c.z - half }, { c.x + half, 0, c.z - half }, { c.x + half, 0, c.z + half }, { c.x - half, 0, c.z + half } };
     if (g_plTool == 0) g_plZone = { { c.x - half, 0, c.z - half }, { c.x, 0, c.z + half * 0.3f }, { c.x + half, 0, c.z - half * 0.2f } };   // (a line of 3 points)
-    if (mode >= 5) { g_plTool = 5; g_plStamp = shape; g_plStampSize = half * 2; g_plMode = mode == 6 ? 2 : 1; g_plEdgeSep = mode == 6; g_plZone = { c }; }   // (5: a figure along its edge, 6: filled with its edge apart; shape = the figure)
+    if (mode >= 5) { g_plTool = 5; g_plStamp = shape; g_plFigGroup = shape >= 100 && shape - 100 < kPlFigN ? kPlFigs[shape - 100].group : 0; g_plStampSize = half * 2; g_plMode = mode == 6 ? 2 : 1; g_plEdgeSep = mode == 6; g_plZone = { c }; }   // (5: a figure along its edge, 6: filled with its edge apart; shape = the figure)
     g_parkOpen = true; g_plForceTab = true; g_plTab = true; PlGenerate();
     Log("planttest: mode %d shape %d step %.1f rows %d: %s", mode, shape, step, rows, g_plNote.c_str());
     if (build) PlantsBuild();
+}
+// the preview colour of a plant kind: by its place in the lists (green on green was not to be seen - user 2026-12-05)
+static ImU32 PlKindCol(const std::string& k) {
+    static const ImU32 pal[] = { IM_COL32(235, 60, 60, 240), IM_COL32(255, 160, 30, 240), IM_COL32(255, 235, 60, 240), IM_COL32(60, 150, 255, 240),
+                                 IM_COL32(220, 80, 230, 240), IM_COL32(250, 250, 250, 240), IM_COL32(40, 230, 230, 240), IM_COL32(180, 110, 50, 240) };
+    int i = 0; for (auto& m : g_plMix) { if (m.first == k) return pal[i % 8]; ++i; }
+    for (auto& m : g_plMixEdge) { if (m.first == k) return pal[i % 8]; ++i; }
+    for (int a = 0; a < 7; ++a) if (k == kParkTrees[a]) return pal[(i + a) % 8];
+    return pal[(i + (int)(std::hash<std::string>()(k) % 8)) % 8];
 }
 static void PlantsDraw() {
     PlantTestTick();
@@ -171,7 +203,7 @@ static void PlantsDraw() {
     }
     for (size_t i = 0; i < g_plPts.size(); ++i) { V3 w = g_plPts[i]; w.y += 1; ImVec2 s; if (!Proj(w, s)) continue;
         const bool bush = PlantKind(g_plKinds[i]) == 2;
-        dl->AddCircleFilled(s, bush ? 3.5f : 5.0f, bush ? IM_COL32(120, 170, 60, 230) : IM_COL32(40, 120, 50, 230)); }
+        dl->AddCircleFilled(s, bush ? 3.5f : 4.5f, IM_COL32(20, 20, 20, 200)); dl->AddCircleFilled(s, bush ? 2.6f : 3.5f, PlKindCol(g_plKinds[i])); }
 }
 
 static void PlantsBuild() {
@@ -195,12 +227,18 @@ static bool PlMixUI(const char* label, std::vector<std::pair<std::string, int>>&
     }
     for (size_t i = 0; i < mix.size(); ++i) {
         ImGui::PushID((int)i);
+        {   ImVec2 p = ImGui::GetCursorScreenPos(); ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + 14, p.y + 14), PlKindCol(mix[i].first), 3);
+            ImGui::GetWindowDrawList()->AddRect(p, ImVec2(p.x + 14, p.y + 14), IM_COL32(40, 30, 20, 255), 3); ImGui::Dummy(ImVec2(14, 14)); FlowSameLine(); }   // (its colour on the map)
         if (void* ic = Icon(mix[i].first.c_str())) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(20, 20)); FlowSameLine(); }
         ImGui::SetNextItemWidth(FitW(150)); re |= ImGui::SliderInt(NL(mix[i].first.c_str()), &mix[i].second, 0, 100, "%d %%");
         ImGui::PopID();
     }
     if (mix.size() > 1) { int tot = 0; for (auto& m : mix) tot += m.second;
         char t[96]; snprintf(t, sizeof(t), T("сумма %d %% (доли считаются от суммы)"), tot); ImGui::TextDisabled("%s", t); }
+    if (mix.empty()) {   // automatic: which kinds and their colours
+        ImGui::TextDisabled("%s", T("авто:")); for (int a = 0; a < 5; ++a) { FlowSameLine(); ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x, p.y + 2), ImVec2(p.x + 12, p.y + 14), PlKindCol(kParkTrees[a]), 3); ImGui::Dummy(ImVec2(12, 14)); FlowSameLine(); ImGui::TextDisabled("%s", kParkTrees[a]); }
+    }
     ImGui::PopID(); return re;
 }
 // the drawing tools of the tab: line, square, circle, polygon, brush, figure stamps
@@ -228,7 +266,22 @@ static void PlantsTabUI() {
     bool re = false;
     if (g_plTool == 5) {   // the figure stamp: which, how big, how turned
         const char* st[8] = { T("круг"), T("кольцо"), T("квадрат"), T("треугольник"), T("звезда"), T("сердце"), T("ромб"), T("шестиугольник") };
-        ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::Combo(NL(T("фигура")), &g_plStamp, st, 8);
+        const char* gr[6]; for (int k = 0; k < 6; ++k) gr[k] = T(kPlFigGroups[k]);
+        ImGui::SetNextItemWidth(FitW(200)); if (ImGui::Combo(NL(T("группа фигур")), &g_plFigGroup, gr, 6)) { re = true;
+            if (g_plFigGroup == 0) g_plStamp = 0; else for (int k = 0; k < kPlFigN; ++k) if (kPlFigs[k].group == g_plFigGroup) { g_plStamp = 100 + k; break; } }
+        const char* cur = g_plStamp < 100 ? st[std::clamp(g_plStamp, 0, 7)] : T(kPlFigs[std::clamp(g_plStamp - 100, 0, kPlFigN - 1)].name);
+        ImGui::SetNextItemWidth(FitW(200));
+        if (ImGui::BeginCombo(NL(T("фигура")), cur, ImGuiComboFlags_HeightLarge)) {
+            if (g_plFigGroup == 0) { for (int k = 0; k < 8; ++k) if (ImGui::Selectable(st[k], g_plStamp == k)) { g_plStamp = k; re = true; } }
+            else for (int k = 0; k < kPlFigN; ++k) if (kPlFigs[k].group == g_plFigGroup && ImGui::Selectable(T(kPlFigs[k].name), g_plStamp == 100 + k)) { g_plStamp = 100 + k; re = true; }
+            ImGui::EndCombo();
+        }
+        if (g_plStamp >= 100) {   // the figure's look: its mask in small squares
+            const PlFig& f = kPlFigs[std::clamp(g_plStamp - 100, 0, kPlFigN - 1)]; const int W = PlFigW(f); const float px = std::min(6.0f, 140.0f / std::max(W, f.h));
+            ImVec2 p = ImGui::GetCursorScreenPos(); ImDrawList* wl = ImGui::GetWindowDrawList();
+            for (int y = 0; y < f.h; ++y) for (int x = 0; x < W; ++x) if (PlFigAt(f, x, y)) wl->AddRectFilled(ImVec2(p.x + x * px, p.y + y * px), ImVec2(p.x + (x + 1) * px - 1, p.y + (y + 1) * px - 1), IM_COL32(52, 110, 56, 255));
+            ImGui::Dummy(ImVec2(W * px, f.h * px));
+        }
         ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("размер фигуры, м")), &g_plStampSize, 6, 200, "%.0f");
         ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("поворот фигуры, °")), &g_plStampRot, -180, 180, "%.0f");
     }
