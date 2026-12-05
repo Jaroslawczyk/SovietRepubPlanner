@@ -38,6 +38,7 @@ const float kPi = 3.14159265f;
 
 bool g_open = false;
 bool g_pick = false;                // drawing the outline on the map
+int  g_pickShape = 0;               // the parks Plants tab: 1 square, 2 circle (centre, then radius), 3 an open line (Enter with 2+ points)
 int  g_drawTool = 1;                // 0 rectangle (two corners), 1 polygon (corner by corner), 2 brush (paint the area)
 float g_brushR = 30;                // brush radius, m
 std::vector<std::pair<int, int>> g_brushCells;   // painted 5 m cells (world grid)
@@ -1062,7 +1063,7 @@ void Picking() {
     if (g_drawTool == 0 || g_drawTool == 2) {
         V3 hit;
         bool ok = !io.WantCaptureMouse && eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit);
-        if (ImGui::IsMouseClicked(1)) { g_pick = false; g_draft.clear(); g_brushCells.clear(); return; }
+        if (ImGui::IsMouseClicked(1)) { g_pick = false; g_pickShape = 0; g_draft.clear(); g_brushCells.clear(); return; }
         char buf[200];
         if (g_drawTool == 0) {          // rectangle: first corner, opposite corner
             if (ok && !g_draft.empty()) {
@@ -1073,13 +1074,31 @@ void Picking() {
                     const V3& p = c[e]; const V3& q = c[(e + 1) % 4];
                     V3 w{ p.x + (q.x - p.x) * k / 10, 0, p.z + (q.z - p.z) * k / 10 }; w.y = eng::TerrainHeight(w.x, w.z) + 0.3f; line.push_back(w);
                 }
+                if (g_pickShape == 1 || g_pickShape == 2) {   // a square from the first corner / a circle round the first point
+                    line.clear(); const float r = g_pickShape == 2 ? hypotf(hit.x - a.x, hit.z - a.z) : std::min(fabsf(hit.x - a.x), fabsf(hit.z - a.z));
+                    const float sx = hit.x >= a.x ? 1.0f : -1.0f, sz = hit.z >= a.z ? 1.0f : -1.0f;
+                    if (g_pickShape == 2) for (int k = 0; k <= 48; ++k) { float t = k * 6.2832f / 48; V3 w{ a.x + cosf(t) * r, 0, a.z + sinf(t) * r }; w.y = eng::TerrainHeight(w.x, w.z) + 0.3f; line.push_back(w); }
+                    else { V3 q[5] = { { a.x, 0, a.z }, { a.x + sx * r, 0, a.z }, { a.x + sx * r, 0, a.z + sz * r }, { a.x, 0, a.z + sz * r }, { a.x, 0, a.z } };
+                        for (int e = 0; e < 4; ++e) for (int k = 0; k <= 10; ++k) { V3 w{ q[e].x + (q[e + 1].x - q[e].x) * k / 10, 0, q[e].z + (q[e + 1].z - q[e].z) * k / 10 }; w.y = eng::TerrainHeight(w.x, w.z) + 0.3f; line.push_back(w); } }
+                    DrawPolyline(dl, line, yellow, 2.5f);
+                    if (ImGui::IsMouseClicked(0) && r > 4) {
+                        std::vector<V3> pts;
+                        if (g_pickShape == 2) for (int k = 0; k < 48; ++k) { float t = k * 6.2832f / 48; pts.push_back({ a.x + cosf(t) * r, 0, a.z + sinf(t) * r }); }
+                        else { pts = { { a.x, 0, a.z }, { a.x + sx * r, 0, a.z }, { a.x + sx * r, 0, a.z + sz * r }, { a.x, 0, a.z + sz * r } }; }
+                        for (auto& p : pts) p.y = eng::TerrainHeight(p.x, p.z);
+                        g_pickShape = 0; SetArea(pts); g_draft.clear(); g_pick = false; return;
+                    }
+                    snprintf(buf, sizeof(buf), "%s", T("Клик — размер фигуры   (ПКМ — отмена)"));
+                    goto shapeTip;
+                }
                 DrawPolyline(dl, line, yellow, 2.5f);
                 if (ImGui::IsMouseClicked(0) && fabsf(hit.x - a.x) > 20 && fabsf(hit.z - a.z) > 20) {
                     std::vector<V3> pts; for (auto& p : c) pts.push_back({ p.x, eng::TerrainHeight(p.x, p.z), p.z });
                     SetArea(pts); g_draft.clear(); g_pick = false; return;
                 }
             } else if (ok && ImGui::IsMouseClicked(0)) g_draft.push_back(hit);
-            snprintf(buf, sizeof(buf), "%s", g_draft.empty() ? T("Клик — первый угол прямоугольника   (ПКМ — отмена)") : T("Клик — противоположный угол"));
+            snprintf(buf, sizeof(buf), "%s", g_draft.empty() ? (g_pickShape == 2 ? T("Клик — центр круга   (ПКМ — отмена)") : T("Клик — первый угол прямоугольника   (ПКМ — отмена)")) : T("Клик — противоположный угол"));
+            shapeTip:;
         } else {                        // brush: hold the left button and paint, Enter or the button "Готово" closes
             if (ok) {
                 std::vector<V3> ring;
@@ -1113,7 +1132,7 @@ void Picking() {
         return;
     }
     if (ImGui::IsMouseClicked(1)) {
-        if (g_draft.empty()) { g_pick = false; return; }
+        if (g_draft.empty()) { g_pick = false; g_pickShape = 0; return; }
         g_draft.pop_back();
     }
     V3 hit;
@@ -1143,12 +1162,13 @@ void Picking() {
     if (g_draft.empty()) snprintf(buf, sizeof(buf), T("Клик — первая точка контура   (ПКМ — отмена)"));
     else if (g_draft.size() < 3) snprintf(buf, sizeof(buf), T("Клик — следующая точка   (ПКМ — убрать последнюю)"));
     else snprintf(buf, sizeof(buf), nearFirst ? T("Клик — замкнуть контур") : T("Клик — точка, клик по первой точке или Enter — замкнуть   (ПКМ — убрать последнюю)"));
+    if (g_pickShape == 3 && g_draft.size() >= 2) snprintf(buf, sizeof(buf), "%s", T("Клик — следующая точка линии, Enter — готово   (ПКМ — убрать последнюю)"));
     ImVec2 tp(io.MousePos.x + 18, io.MousePos.y + 18), ts = ImGui::CalcTextSize(buf);
     dl->AddRectFilled(ImVec2(tp.x - 5, tp.y - 3), ImVec2(tp.x + ts.x + 5, tp.y + ts.y + 3), IM_COL32(0, 0, 0, 190), 4);
     dl->AddText(tp, IM_COL32(255, 255, 255, 255), buf);
 
-    bool close = g_draft.size() >= 3 && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || (nearFirst && ImGui::IsMouseClicked(0)));
-    if (close) { SetArea(g_draft); g_draft.clear(); g_pick = false; return; }
+    bool close = g_draft.size() >= (g_pickShape == 3 ? 2u : 3u) && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || (g_pickShape != 3 && nearFirst && ImGui::IsMouseClicked(0)));
+    if (close) { g_pickShape = 0; SetArea(g_draft); g_draft.clear(); g_pick = false; return; }
     if (ok && ImGui::IsMouseClicked(0) && g_draft.size() < 64) g_draft.push_back(hit);
 }
 

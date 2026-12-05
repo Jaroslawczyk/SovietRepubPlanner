@@ -1071,7 +1071,7 @@ static void PlanJobsIc(std::vector<eng::InstantJob>& out) {
     if (g_icPieces.empty() || g_icRail || !g_icPlaced) return;
     std::vector<eng::InstantJob> js; IcJobs(g_icPieces, g_icC, js);
     for (auto& j : js) { if (j.kind != 1) continue; eng::InstantJob q = j; q.kind = 18; q.oneWay = 0;
-        if (q.lineType != 10 && (fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f)) q.kind = 0;
+        if (q.lineType == 10 || fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f) q.kind = 0;   // (bridges not tested: false refusals)
         if (q.lineType == 10) { q.ha = j.ha; q.hb = j.hb; } else { q.ha = q.hb = 0; }
         out.push_back(q); }
 }
