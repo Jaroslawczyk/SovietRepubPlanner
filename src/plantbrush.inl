@@ -15,8 +15,11 @@ std::vector<std::pair<std::string, int>> g_plMix;   // picked plants and their s
 std::vector<V3> g_plPts;                     // where the plants go (preview and build)
 std::vector<std::string> g_plKinds;          // the plant for each point
 std::string g_plNote;
+int   g_plTool = 3;                          // how the zone was drawn: 0 line, 1 square, 2 circle, 3 polygon / rectangle, 4 brush
+int   g_plDensity = 100;                     // planting density: the share of the spots that get a plant, %
+extern int g_pickShape;
 
-static void PlantsSetArea(const std::vector<V3>& pts) { g_plZone = pts; }
+static void PlantsSetArea(const std::vector<V3>& pts) { g_plZone = pts; g_plShape = 0; }
 static void PlantsBuild();
 
 // the shape the plants follow: the zone as drawn, or the circle / square that fits into it
@@ -73,7 +76,7 @@ static void PlGenerate() {
             for (float s = carry; s <= L; s += st) pts.push_back({ a.x + ux * s - uz * off, 0, a.z + uz * s + ux * off });
             carry = st - fmodf(L - carry, st); if (carry >= st) carry = 0;
         } };
-    if (g_plMode == 0) { for (int r = 0; r < g_plRows; ++r) along(g_plZone, false, (r - (g_plRows - 1) / 2.0f) * st); }
+    if (g_plTool == 0) { for (int r = 0; r < g_plRows; ++r) along(g_plZone, false, (r - (g_plRows - 1) / 2.0f) * st); }
     else if (g_plMode == 1) { auto sh = PlShape(true); for (int r = 0; r < g_plRows; ++r) along(sh, true, -r * st); }   // rows inward (the zone drawn counter-clockwise: left is in)
     else {
         auto sh = PlShape(true); if (sh.size() < 3) return;
@@ -86,8 +89,9 @@ static void PlGenerate() {
                 if (PlInside(sh, x + jx, z + jz)) pts.push_back({ x + jx, 0, z + jz });
             }
     }
-    unsigned rnd = 777; int skipped = 0;
+    unsigned rnd = 777; int skipped = 0; unsigned rd = 99;
     for (auto& p : pts) {
+        rd = rd * 1664525u + 1013904223u; if ((int)((rd >> 8) % 100) >= g_plDensity) continue;   // density: this spot left empty
         p.y = eng::TerrainHeight(p.x, p.z);
         if (eng::Occupied(p.x, p.z) == 1 || p.y < 0.5f) { ++skipped; continue; }   // not on buildings, roads or water
         g_plPts.push_back(p); g_plKinds.push_back(PlPick(rnd));
@@ -105,8 +109,9 @@ static void PlantTestTick() {
     std::vector<std::pair<std::string, int>> mix;
     if (fscanf(f, "%d %d %f %d %f %d", &mode, &shape, &step, &rows, &half, &build) >= 5) while (fscanf(f, "%63s %d", ty, &pc) == 2) mix.push_back({ ty, pc });
     fclose(f); V3 c; if (!ViewCentre(c) || eng::InstantBusy()) return; DeleteFileW(fn.c_str());
-    g_plMode = mode; g_plShape = shape; g_plStep = step; g_plRows = rows; g_plMix = mix;
+    g_plMode = mode == 0 ? 2 : mode; g_plTool = mode == 0 ? 0 : 3; g_plShape = shape; g_plStep = step; g_plRows = rows; g_plMix = mix;
     g_plZone = { { c.x - half, 0, c.z - half }, { c.x + half, 0, c.z - half }, { c.x + half, 0, c.z + half }, { c.x - half, 0, c.z + half } };
+    if (g_plTool == 0) g_plZone = { { c.x - half, 0, c.z - half }, { c.x, 0, c.z + half * 0.3f }, { c.x + half, 0, c.z - half * 0.2f } };   // (a line of 3 points)
     g_parkOpen = true; g_plForceTab = true; g_plTab = true; PlGenerate();
     Log("planttest: mode %d shape %d step %.1f rows %d: %s", mode, shape, step, rows, g_plNote.c_str());
     if (build) PlantsBuild();
@@ -116,8 +121,8 @@ static void PlantsDraw() {
     if (!g_plTab || !g_parkOpen) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     if (g_plZone.size() >= 2) {
-        std::vector<V3> line; for (auto p : (g_plMode == 0 ? g_plZone : PlShape(true))) { p.y = eng::TerrainHeight(p.x, p.z) + 1; line.push_back(p); }
-        if (g_plMode != 0 && !line.empty()) line.push_back(line.front());
+        std::vector<V3> line; for (auto p : (g_plTool == 0 ? g_plZone : PlShape(true))) { p.y = eng::TerrainHeight(p.x, p.z) + 1; line.push_back(p); }
+        if (g_plTool != 0 && !line.empty()) line.push_back(line.front());
         DrawPolyline(dl, line, IM_COL32(60, 140, 60, 200), 2.0f);
     }
     for (size_t i = 0; i < g_plPts.size(); ++i) { V3 w = g_plPts[i]; w.y += 1; ImVec2 s; if (!Proj(w, s)) continue;
@@ -133,16 +138,39 @@ static void PlantsBuild() {
     Log("plants tab: %d plants queued (mode %d, shape %d, step %.1f m, rows %d, %d kinds picked)", (int)jobs.size(), g_plMode, g_plShape, g_plStep, g_plRows, (int)g_plMix.size());
 }
 
-// the tab's body (below the window's picking buttons)
+// the drawing tools of the tab: line, square, circle, polygon, brush
+static void PlantsToolsUI() {
+    const char* nm[5] = { T("Линия"), T("Квадрат"), T("Круг"), T("Многоугольник"), T("Кисть") };
+    const int tool[5] = { 1, 0, 0, 1, 2 }, shape[5] = { 3, 1, 2, 0, 0 };
+    ImGui::BeginDisabled(!eng::Ready());
+    for (int t = 0; t < 5; ++t) {
+        if (t) FlowSameLine(BtnW(nm[t], false));
+        const bool active = g_pick && g_pickPark && g_plTool == t;
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.43f, 0.22f, 1));
+        if (ImGui::Button(active ? T("Отмена") : nm[t])) {
+            g_pick = !active; g_pickPark = !active; g_drawTool = tool[t]; g_pickShape = active ? 0 : shape[t]; g_pickZone = false; g_draft.clear(); g_brushCells.clear();
+            g_plTool = t; if (t != 0 && g_plMode == 0) g_plMode = 2; }
+        if (active) ImGui::PopStyleColor();
+    }
+    if (g_plTool == 4 && g_pickPark) {
+        ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(NL(T("радиус кисти, м")), &g_brushR, 10, 150, "%.0f");
+        if (g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
+    }
+    ImGui::EndDisabled();
+}
+// the tab's body (below its drawing tools)
 static void PlantsTabUI() {
     bool re = false;
-    const char* modes[3] = { T("полосой вдоль линии"), T("по периметру"), T("по площади") };
-    ImGui::SetNextItemWidth(FitW(220)); re |= ImGui::Combo(NL(T("как сажать")), &g_plMode, modes, 3);
-    ImGui::SetItemTooltip("%s", T("Полосой — вдоль нарисованной линии (многоугольник: точки по порядку, без замыкания). По периметру — по краю фигуры. По площади — ровно по всей фигуре."));
-    if (g_plMode != 0) { const char* sh[3] = { T("как отмечено"), T("круг"), T("квадрат") };
-        ImGui::SetNextItemWidth(FitW(220)); re |= ImGui::Combo(NL(T("фигура")), &g_plShape, sh, 3); }
+    if (g_plTool == 0) { ImGui::TextDisabled("%s", T("Линия: растения полосой вдоль неё.")); }
+    else {
+        const char* modes[2] = { T("по краю фигуры"), T("по всей площади") };
+        int m = g_plMode == 2 ? 1 : 0;
+        ImGui::SetNextItemWidth(FitW(220)); if (ImGui::Combo(NL(T("как сажать")), &m, modes, 2)) { g_plMode = m ? 2 : 1; re = true; }
+    }
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("расстояние между растениями, м")), &g_plStep, 2, 40, "%.1f");
-    if (g_plMode != 2) { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("рядов")), &g_plRows, 1, 6); }
+    ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("плотность посадки, %")), &g_plDensity, 5, 100);
+    ImGui::SetItemTooltip("%s", T("Сколько мест из возможных получат растение: 100 % — все подряд, 50 % — примерно каждое второе вразброс."));
+    if (g_plTool == 0 || g_plMode != 2) { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("рядов")), &g_plRows, 1, 6); }
     else { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("неровность посадки, %")), &g_plJitter, 0, 60); }
     // the plants and their shares
     ImGui::SeparatorText(T("Растения"));
@@ -167,7 +195,7 @@ static void PlantsTabUI() {
     static size_t lastZone = 0; if (g_plZone.size() != lastZone) { lastZone = g_plZone.size(); re = true; }
     static V3 lastFirst{}; if (!g_plZone.empty() && (g_plZone[0].x != lastFirst.x || g_plZone[0].z != lastFirst.z)) { lastFirst = g_plZone[0]; re = true; }
     if (re) PlGenerate();
-    if (g_plZone.size() < 2) ImGui::TextDisabled("%s", T("Отметьте зону или линию кнопками выше."));
+    if (g_plZone.size() < 2) ImGui::TextDisabled("%s", T("Нарисуйте линию или фигуру кнопками выше."));
     if (!g_plNote.empty()) ImGui::TextWrapped("%s", g_plNote.c_str());
     ImGui::BeginDisabled(g_plPts.empty() || eng::InstantBusy() || !eng::InstantSupported());
     if (ImGui::Button(T("Посадить"), ImVec2(220, 0))) PlantsBuild();

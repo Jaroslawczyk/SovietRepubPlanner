@@ -1729,7 +1729,9 @@ static size_t PlanJobs(std::vector<eng::InstantJob>& jobs) {
                 j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.bridge ? p.ha : 0; j.hb = p.bridge ? p.hb : 0;
                 if (!p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, li ? &g_infRoute2 : &g_infRoute);
                 prevEnd = j.b; InfOneWayJob(j, p, sg); j.oneWay = 0;
-                if (p.tunnel || (!p.bridge && (fabsf(p.ha) > 0.5f || fabsf(p.hb) > 0.5f))) j.kind = 0;   // (not tested)
+                // (not tested: tunnels, raised beds, and bridges - a bridge failed the test at the bank and then built
+                // fine: crosses at every bridge end, user 2026-12-05)
+                if (p.tunnel || p.bridge || fabsf(p.ha) > 0.5f || fabsf(p.hb) > 0.5f) j.kind = 0;
                 jobs.push_back(j);
             }
         }

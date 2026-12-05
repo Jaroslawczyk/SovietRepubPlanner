@@ -1083,19 +1083,8 @@ void ParkPanel() {
     if (readyTab) { ReadyParksUi(); ImGui::EndChild(); ImGui::End(); return; }
     g_plTab = plantTab;
     if (plantTab) {   // the Plants tab: the same picking buttons, then its own settings
-        ImGui::TextWrapped("%s", T("Отметьте зону или линию — растения посадятся полосой, по периметру или по площади с выбранным расстоянием."));
-        ImGui::BeginDisabled(!eng::Ready());
-        const char* nm[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
-        for (int t = 0; t < 3; ++t) {
-            if (t) FlowSameLine(118 + 4);
-            bool active = g_pick && g_pickPark && g_drawTool == t;
-            if (ImGui::Button(active ? T("Отмена") : nm[t], ImVec2(118, 0))) { g_pick = !active; g_pickPark = !active; g_drawTool = t; g_pickZone = false; g_draft.clear(); g_brushCells.clear(); }
-        }
-        if (g_drawTool == 2 && g_pickPark) {
-            ImGui::SetNextItemWidth(FitW(160)); ImGui::SliderFloat(NL(T("радиус кисти, м")), &g_brushR, 10, 150, "%.0f");
-            if (g_pick && !g_brushCells.empty()) { FlowSameLine(BtnW(T("Готово"), true)); if (ImGui::SmallButton(T("Готово"))) FinishBrush(); }
-        }
-        ImGui::EndDisabled();
+        ImGui::TextWrapped("%s", T("Нарисуйте линию, квадрат, круг, многоугольник или закрасьте кистью — растения посадятся полосой, по краю или по всей площади."));
+        PlantsToolsUI();
         PlantsTabUI();
         ImGui::EndChild(); ImGui::End(); return;
     }
