@@ -1,5 +1,6 @@
 // In-game panel: free-form territory outline, house / service / road settings, and the plan preview
 // (slopes, levelling, street, stops, footpaths, buildings) drawn over the terrain.
+#include "version.h"
 #include <map>
 #include <set>
 #include <queue>
@@ -26,6 +27,18 @@ static const char* NL(const char* label) {
     return b;
 }
 static inline void WrapText() { ImGui::GetCurrentWindow()->DC.TextWrapPos = 0.0f; }
+// mod version in the window's title bar, right-aligned just left of the close cross (user, 2026-12-05).
+// custom = the mod's own 36 px header band (windows with NoTitleBar), else ImGui's title bar.
+static void TitleVersion(bool custom) {
+    ImGuiWindow* w = ImGui::GetCurrentWindow();
+    ImRect bar = custom ? ImRect(w->Pos, ImVec2(w->Pos.x + w->Size.x, w->Pos.y + 36)) : w->TitleBarRect();
+    float closeW = custom ? 40.0f : bar.GetHeight() + 6.0f;
+    ImVec2 ts = ImGui::CalcTextSize(DP_VERSION);
+    ImDrawList* dl = w->DrawList;
+    dl->PushClipRect(bar.Min, bar.Max, false);
+    dl->AddText(ImVec2(bar.Max.x - closeW - ts.x, bar.Min.y + (bar.GetHeight() - ts.y) / 2), IM_COL32(255, 236, 210, 170), DP_VERSION);
+    dl->PopClipRect();
+}
 #include <cfloat>
 #include <cmath>
 #include <algorithm>
@@ -3058,6 +3071,7 @@ void Panel() {
     const char* title = T(":: Планировщик квартала ::");
     ImVec2 ts = ImGui::CalcTextSize(title);
     dl->AddText(ImVec2(wp.x + (ww - ts.x) / 2, wp.y + (hh - ts.y) / 2), IM_COL32(255, 244, 222, 255), title);
+    TitleVersion(true);
     ImGui::SetCursorPos(ImVec2(ww - 32, 6));
     if (ImGui::InvisibleButton("##close", ImVec2(24, 24))) g_open = false;
     ImU32 xc = ImGui::IsItemHovered() ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 230, 200, 200);
@@ -3339,7 +3353,7 @@ void ApplyMenuFilter() {
 void SettingsPanel() {
     ImGui::SetNextWindowSize(ImVec2(440, 300), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("##dp_settings", &g_setOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
+    if (!ImGui::Begin("##dp_settings", &g_setOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText(); TitleVersion(false);
     ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Настройки"));
     ImGui::Separator();
     TabSettings();

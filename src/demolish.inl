@@ -169,7 +169,7 @@ void DeleteTick() {
 void DeleteWindow() {
     ImGui::SetNextWindowSize(ImVec2(470, 420), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 140), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(T("Удаление##dp_delete"), &g_delOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText();
+    if (!ImGui::Begin(T("Удаление##dp_delete"), &g_delOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; } WrapText(); TitleVersion(false);
     ImGui::TextWrapped("%s", T("Отметьте зону — всё в ней (здания и стройки, дороги, дорожки, ж/д, сети, деревья) будет снесено после подтверждения."));
     ImGui::BeginDisabled(!eng::Ready() || g_delStage != 0);
     const char* names[3] = { T("Прямоугольник"), T("Многоугольник"), T("Кисть") };
