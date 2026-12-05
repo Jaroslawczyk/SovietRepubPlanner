@@ -35,11 +35,17 @@ Español、العربية、Slovenčina、Čeština、Српски。
 
 ## 安装
 
-1. 获取 `dinput8.dll`：自行构建（见[从源码构建](#从源码构建)）或下载发布版本。
-2. 将 `dinput8.dll` 复制到游戏文件夹中，与 `SOVIET64.exe` 放在一起
-   （通常是 `...\steamapps\common\SovietRepublic\`）。
-3. 像平常一样通过 Steam 或 `SOVIET64.exe` 启动游戏。
+**无需编译，无需安装程序** —— 模组只有一个文件。
+
+1. 从 [Releases](https://github.com/Jaroslawczyk/SovietRepubPlanner/releases/latest) 下载 `DistrictPlanner-vX.Y.Z.zip`。
+2. 将 `dinput8.dll` 解压到游戏文件夹，与 `SOVIET64.exe` 放在一起
+   （Steam：右键点击游戏 → *管理* → *浏览本地文件*）。
+3. 像平常一样启动游戏并载入存档。右侧会出现模组的 8 个按钮，**F8** 打开规划器。
 4. 如需卸载，从游戏文件夹中删除 `dinput8.dll` 即可。
+
+只需要 Windows 10/11（64 位）：不需要 Visual C++ 运行库、.NET 或模组加载器。如果其他模组已经使用 `dinput8.dll`
+（某些模组加载器会这样做），两者只能安装其一。
+只有开发时才需要自行编译 —— 见[从源码构建](#从源码构建)。
 
 模组会在 exe 旁边写入以下文件：
 

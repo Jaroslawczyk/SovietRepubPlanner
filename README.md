@@ -39,11 +39,17 @@ Deutsch, Français, 简体中文, Español, العربية, Slovenčina, Češti
 
 ## Installation
 
-1. Get `dinput8.dll`: build it yourself (see [Building from source](#building-from-source)) or take a release build.
-2. Copy `dinput8.dll` into the game folder, next to `SOVIET64.exe`
-   (usually `...\steamapps\common\SovietRepublic\`).
-3. Start the game as usual, through Steam or `SOVIET64.exe`.
+**No building, no installers, nothing else to download** — the mod is one file.
+
+1. Download `DistrictPlanner-vX.Y.Z.zip` from [Releases](https://github.com/Jaroslawczyk/SovietRepubPlanner/releases/latest).
+2. Unpack `dinput8.dll` into the game folder, next to `SOVIET64.exe`
+   (Steam: right-click the game → *Manage* → *Browse local files*).
+3. Start the game as usual and load a save. The mod's 8 buttons appear on the right; **F8** opens the planner.
 4. To uninstall, delete `dinput8.dll` from the game folder.
+
+The DLL needs only Windows 10/11 (64-bit): no Visual C++ Redistributable, no .NET, no mod loader. If another mod
+already uses `dinput8.dll` (some mod loaders do), only one of them can be installed at a time.
+Building it yourself is only needed for development — see [Building from source](#building-from-source).
 
 The mod writes these files next to the exe:
 
@@ -312,6 +318,9 @@ build.bat
 `build.bat` finds Visual Studio through `vswhere`. On the first run it clones Dear ImGui into `third_party\imgui`
 at a pinned, tested commit. Output: `build\dinput8.dll` and `build\dinput8.map`. Copy the DLL next to
 `SOVIET64.exe`.
+
+`powershell -NoProfile -File tools\make_release.ps1` builds and packs the player download
+`buildelease\DistrictPlanner-<version>.zip` (the DLL + `INSTALL.txt`), the file attached to a GitHub release.
 
 Offline test harnesses (no game needed): `tools\plan_test.bat` and `tools\park_test.bat` compile the planner with
 a stubbed engine and render the plan to a PNG.

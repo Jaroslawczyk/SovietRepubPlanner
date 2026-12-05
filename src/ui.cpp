@@ -3107,13 +3107,20 @@ ImVec2 g_togglePos(10, 800);
 void ToggleButton() {
     ImGuiIO& io = ImGui::GetIO();
     const float sz = 54;
-    ImGui::SetNextWindowPos(ImVec2(10, io.DisplaySize.y * 0.80f), ImGuiCond_FirstUseEver);
+    // first start (no DistrictPlanner.ini): the column of 8 buttons on the right, under the game's top bar (it was at
+    // 80 % of the height on the left - over the game's toolbar and half off the screen, clean install 2026-12-05)
+    const float colH = 8 * (sz + 4) + 8;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - sz - 50, std::max(60.0f, io.DisplaySize.y * 0.21f)), ImGuiCond_FirstUseEver);
+    // the whole column always stays on the screen (saved position from a bigger window / another resolution)
+    static bool seen = false;                      // g_togglePos is real only after the first frame
+    if (seen && io.DisplaySize.y > colH && (g_togglePos.y + colH > io.DisplaySize.y || g_togglePos.x + sz + 8 > io.DisplaySize.x || g_togglePos.x < 0 || g_togglePos.y < 0))
+        ImGui::SetNextWindowPos(ImVec2(std::clamp(g_togglePos.x, 0.0f, io.DisplaySize.x - sz - 8), std::clamp(g_togglePos.y, 0.0f, io.DisplaySize.y - colH)), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4, 4));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
     ImGui::Begin("##dp_toggle2", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     ImVec2 p = ImGui::GetCursorScreenPos();
-    g_togglePos = ImGui::GetWindowPos();
+    g_togglePos = ImGui::GetWindowPos(); seen = true;
     static bool dragged = false;
     ImGui::InvisibleButton("##toggle", ImVec2(sz, sz));
     if (ImGui::IsItemActivated()) dragged = false;
