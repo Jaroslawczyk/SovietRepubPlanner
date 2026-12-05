@@ -1,4 +1,5 @@
 // Reads building definitions from media_soviet/buildings_types and names from the language file.
+#include <mutex>
 #include <array>
 #include "common.h"
 #include <fstream>
@@ -101,15 +102,33 @@ static void ComputeLoads(BuildingType& b) {
     if (b.powerNight < b.powerLoad) b.powerNight = b.powerLoad;
 }
 
-static std::map<int, std::wstring> g_namesRu, g_namesEn; static bool g_en = false;
+// names: English (fallback) and the current interface language; Arabic has no game file - English + i18n::ArabicName
+static std::map<int, std::wstring> g_namesEn, g_namesCur; static int g_lang = -1;
+static std::mutex g_namesMu;
+static void LoadLanguage(int lang) {
+    std::wstring media = GameDir() + L"media_soviet\\";
+    if (g_namesEn.empty()) g_namesEn = LoadNames(media + L"sovietEnglish.btf");
+    const wchar_t* f = i18n::GameFile(lang);
+    g_namesCur = f && lang != i18n::EN ? LoadNames(media + L"soviet" + f + L".btf") : std::map<int, std::wstring>();
+    g_lang = lang;
+}
+static std::string NameOf(int id) {
+    if (id < 0) return "";
+    if (g_lang != i18n::lang) LoadLanguage(i18n::lang);
+    auto it = g_namesCur.find(id);
+    if (it != g_namesCur.end() && !it->second.empty()) return WideToUtf8(it->second);
+    it = g_namesEn.find(id);
+    if (it == g_namesEn.end() || it->second.empty()) return "";
+    std::string en = WideToUtf8(it->second);
+    return g_lang == i18n::AR ? i18n::ArabicName(en) : en;
+}
 void Load() {
     DIAG_SCOPE("catalog.Load.body");
     g_types.clear();
     std::wstring media = GameDir() + L"media_soviet\\";
-    auto names = LoadNames(media + L"sovietRussian.btf");
-    auto namesEn = LoadNames(media + L"sovietEnglish.btf");
-    if (names.empty()) names = namesEn;
-    g_namesRu = names; g_namesEn = namesEn;
+    std::lock_guard<std::mutex> lk(g_namesMu);
+    LoadLanguage(i18n::lang);
+    const auto& names = g_namesEn;
     std::wstring dir = media + L"buildings_types\\";
     // definitions: media_soviet/buildings_types/<id>.ini + <id>.bbox, and the DLC folders
     // media_soviet/dlc*/buildings/<id>/building.ini + building.bbox + imagegui.png (user, 2026-11-29: the house list
@@ -269,10 +288,9 @@ void Load() {
             return false; }), b.conns.end());
         for (auto& cn : b.conns) if (cn.kind == 1 && b.category != "LIVING") b.needsRoad = true;
         ComputeLoads(b);
-        auto it = names.find(nameId);
-        b.name = (it != names.end() && !it->second.empty()) ? WideToUtf8(it->second) : b.id;
-        auto ie = namesEn.find(nameId);
-        b.nameRu = b.name; b.nameEn = (ie != namesEn.end() && !ie->second.empty()) ? WideToUtf8(ie->second) : b.name;
+        b.nameId = nameId;
+        b.name = NameOf(nameId);
+        if (b.name.empty()) b.name = b.id;
         g_types.push_back(b);
     }
     std::sort(g_types.begin(), g_types.end(), [](const BuildingType& a, const BuildingType& b) {
@@ -293,12 +311,14 @@ void SetReplaced(const std::vector<std::string>& ids) {
     for (auto& t : g_types) { std::string k = t.id; for (auto& c : k) c = (char)tolower((unsigned char)c);
         for (auto& r : ids) if (r == k) t.inMenu = false; }
 }
-void SetEnglish(bool en) { g_en = en; for (auto& t : g_types) t.name = en ? t.nameEn : t.nameRu; }
+void SetLanguage(int lang) {
+    std::lock_guard<std::mutex> lk(g_namesMu);
+    LoadLanguage(lang);
+    for (auto& t : g_types) { t.name = NameOf(t.nameId); if (t.name.empty()) t.name = t.id; }
+}
 std::string GameText(int id) {
-    auto& m = g_en ? g_namesEn : g_namesRu;
-    auto it = m.find(id);
-    if (it == m.end()) { auto& o = g_en ? g_namesRu : g_namesEn; it = o.find(id); if (it == o.end()) return ""; }
-    return WideToUtf8(it->second);
+    std::lock_guard<std::mutex> lk(g_namesMu);
+    return NameOf(id);
 }
 
 } // namespace catalog

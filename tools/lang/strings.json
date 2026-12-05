@@ -1,0 +1,3570 @@
+[
+ {
+  "ru": " Дороги и сети: пройдено кистью частей %d, пропущено %d.",
+  "en": " Roads and lines: %d parts swept with the brush, %d skipped."
+ },
+ {
+  "ru": " Остановлено (Esc).",
+  "en": " Stopped (Esc)."
+ },
+ {
+  "ru": "Снесено зданий: %d из %d.",
+  "en": "Buildings demolished: %d of %d."
+ },
+ {
+  "ru": " Деревьев снесено: %d.",
+  "en": " Trees removed: %d."
+ },
+ {
+  "ru": "Удаление##dp_delete",
+  "en": "Delete##dp_delete"
+ },
+ {
+  "ru": "Отметьте зону — всё в ней (здания и стройки, дороги, дорожки, ж/д, сети, деревья) будет снесено после подтверждения.",
+  "en": "Mark a zone - everything in it (buildings and sites, roads, footpaths, rail, lines, trees) is demolished after you confirm."
+ },
+ {
+  "ru": "Прямоугольник",
+  "en": "Rectangle"
+ },
+ {
+  "ru": "Многоугольник",
+  "en": "Polygon"
+ },
+ {
+  "ru": "Кисть",
+  "en": "Brush"
+ },
+ {
+  "ru": "Отмена",
+  "en": "Cancel"
+ },
+ {
+  "ru": "радиус кисти, м",
+  "en": "brush radius, m"
+ },
+ {
+  "ru": "Готово",
+  "en": "Done"
+ },
+ {
+  "ru": "Зона не выбрана.",
+  "en": "No zone selected."
+ },
+ {
+  "ru": "здания и стройки",
+  "en": "buildings and sites"
+ },
+ {
+  "ru": "%d (строек %d)",
+  "en": "%d (%d sites)"
+ },
+ {
+  "ru": "дороги, дорожки, ж/д, сети",
+  "en": "roads, footpaths, rail, lines"
+ },
+ {
+  "ru": "дорог %d, дорожек %d, ж/д %d, прочих %d кусков",
+  "en": "roads %d, footpaths %d, rail %d, other %d pieces"
+ },
+ {
+  "ru": "деревья и кусты",
+  "en": "trees and bushes"
+ },
+ {
+  "ru": "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.",
+  "en": "Trees are removed at once. Roads and lines - with the game's Demolish brush: the mod moves the view over the zone in 80 m parts and drags the mouse; do not touch the mouse, Esc stops."
+ },
+ {
+  "ru": "Удалить всё в зоне…",
+  "en": "Delete everything in the zone…"
+ },
+ {
+  "ru": "Снести всё отмеченное в зоне? Вернуть нельзя.",
+  "en": "Demolish everything checked in the zone? This cannot be undone."
+ },
+ {
+  "ru": "Да, снести",
+  "en": "Yes, demolish"
+ },
+ {
+  "ru": "Сносится…",
+  "en": "Demolishing…"
+ },
+ {
+  "ru": "Сбросить зону",
+  "en": "Clear the zone"
+ },
+ {
+  "ru": "~%d",
+  "en": "~%d"
+ },
+ {
+  "ru": "Цепочка пуста: выберите продукт и выпуск.",
+  "en": "The chain is empty: choose a product and an output."
+ },
+ {
+  "ru": "Размещено зданий %d из %d, остановок %d, улиц %d отрезков%s",
+  "en": "Placed buildings %d of %d, stops %d, streets %d pieces%s"
+ },
+ {
+  "ru": " — остальные не поместились, увеличьте зону",
+  "en": " — the rest did not fit, make the zone bigger"
+ },
+ {
+  "ru": " Выезд к дороге игры построится.",
+  "en": " A road to the game's road will be built."
+ },
+ {
+  "ru": " Дороги игры в 400 м нет — присоедините улицу сами.",
+  "en": " No game road within 400 m — join the street yourself."
+ },
+ {
+  "ru": "Выравнивание земли под заводами…",
+  "en": "Levelling the ground under the factories…"
+ },
+ {
+  "ru": "Построено: остановок %d/%d, улиц %d/%d, зданий %d/%d, подъездов %d/%d, конвейеров %d/%d, дорожек %d/%d (переходы — когда улицы достроят)",
+  "en": "Built: stops %d/%d, streets %d/%d, buildings %d/%d, driveways %d/%d, conveyors %d/%d, footpaths %d/%d (crossings — once the streets are finished)"
+ },
+ {
+  "ru": "Промзона на карте",
+  "en": "Industrial zone on the map"
+ },
+ {
+  "ru": "Отметьте зону: здания цепочки встанут рядами вдоль улиц, въездами к улице. Подъезды проверяются после постройки, неровная земля под заводами выравнивается, улица зоны присоединяется к ближайшей дороге игры, если игра принимает путь. Узлы сетей ставятся в зону; линии к ним от источников и склады пока не строятся.",
+  "en": "Mark a zone: the chain's buildings stand in rows along streets, entrances to the street. Driveways are checked after building, uneven ground under factories is levelled, the zone's street joins the nearest game road if the game accepts the path. Utility nodes go into the zone; lines to them from sources and warehouses are not built yet."
+ },
+ {
+  "ru": "отступ от улицы, м",
+  "en": "distance from the street, m"
+ },
+ {
+  "ru": "зазор между зданиями, м",
+  "en": "gap between buildings, m"
+ },
+ {
+  "ru": "узлы сетей в зоне (подстанция, вода, канализация, тепло)",
+  "en": "utility nodes in the zone (substation, water, sewage, heat)"
+ },
+ {
+  "ru": "конвейеры между заводами цепочки",
+  "en": "conveyors between the chain's factories"
+ },
+ {
+  "ru": "остановки и пешеходные дорожки (тип остановки и пешая доступность — из настроек района)",
+  "en": "stops and footpaths (stop type and walking reach — from the district settings)"
+ },
+ {
+  "ru": "Узлы обслуживают заводы в радиусе. Подвести к ним линии от источников (трансформатор, водокачка, котельная) пока нужно самому или вкладкой «Сети» района.",
+  "en": "Nodes serve factories within their radius. Lines to them from sources (transformer, pumping station, boiler house) still have to be laid by hand or with the district's \\\"Networks\\\" tab."
+ },
+ {
+  "ru": "Построить промзону",
+  "en": "Build the industrial zone"
+ },
+ {
+  "ru": "Разложить заново",
+  "en": "Lay out again"
+ },
+ {
+  "ru": "Сбросить##ind",
+  "en": "Reset##ind"
+ },
+ {
+  "ru": ":: Промышленность ::",
+  "en": ":: Industry ::"
+ },
+ {
+  "ru": "Цепочка и промзона",
+  "en": "Chain and zone"
+ },
+ {
+  "ru": "Готовые комплексы",
+  "en": "Ready complexes"
+ },
+ {
+  "ru": "Промышленность: цепочки производства и промзона",
+  "en": "Industry: production chains and industrial zone"
+ },
+ {
+  "ru": "клеверный лист («бабочка»)",
+  "en": "cloverleaf (\\\"butterfly\\\")"
+ },
+ {
+  "ru": "полуклеверный лист",
+  "en": "partial cloverleaf"
+ },
+ {
+  "ru": "ромб",
+  "en": "diamond"
+ },
+ {
+  "ru": "Т-образная",
+  "en": "T junction"
+ },
+ {
+  "ru": "кольцо",
+  "en": "roundabout"
+ },
+ {
+  "ru": "труба",
+  "en": "trumpet"
+ },
+ {
+  "ru": "полуклеверный лист (петли с другой стороны)",
+  "en": "partial cloverleaf (loops on the other side)"
+ },
+ {
+  "ru": "полуромб",
+  "en": "half diamond"
+ },
+ {
+  "ru": "диагональный клевер (петли + ромб)",
+  "en": "diagonal cloverleaf (loops + diamond)"
+ },
+ {
+  "ru": "кольцо с путепроводом, 5 сторон",
+  "en": "ring with a flyover, 5 sides"
+ },
+ {
+  "ru": "кольцо с путепроводом, 6 сторон",
+  "en": "ring with a flyover, 6 sides"
+ },
+ {
+  "ru": "Главная дорога внизу, вторая — над ней по мосту; четыре петли и четыре внешних съезда: все повороты без пересечений.",
+  "en": "The main road below, the second over it on a bridge; four loops and four outer ramps: every turn without crossings."
+ },
+ {
+  "ru": "Как «бабочка», но петли и съезды только с одной стороны второй дороги — вдвое меньше места.",
+  "en": "Like the cloverleaf, but loops and ramps on one side of the second road only - half the room."
+ },
+ {
+  "ru": "Вторая дорога по мосту над главной, четыре прямых съезда к ней ромбом; на концах съездов — перекрёстки.",
+  "en": "The second road on a bridge over the main one, four straight ramps as a diamond; junctions at the ramp ends."
+ },
+ {
+  "ru": "Вторая дорога примыкает к главной в одном уровне, два плавных съезда-уширения по сторонам.",
+  "en": "The second road meets the main one at grade, two smooth slip ramps at the sides."
+ },
+ {
+  "ru": "Круговое движение в одном уровне: кольцо и четыре въезда (две дороги под заданным углом).",
+  "en": "A roundabout at grade: a ring and four arms (two roads at the set angle)."
+ },
+ {
+  "ru": "Вторая дорога примыкает к главной без пересечений в одном уровне: левый поворот — по мосту над главной и полупетлёй назад, правый — плавным съездом.",
+  "en": "The second road meets the main one without level crossings: the left turn goes over the main road on a bridge and back in a half loop, the right turn by a smooth ramp."
+ },
+ {
+  "ru": "Как полуклеверный лист, но петли и съезды с другой стороны второй дороги.",
+  "en": "Like the partial cloverleaf, but the loops and ramps on the other side of the second road."
+ },
+ {
+  "ru": "Вторая дорога по мосту над главной, два съезда только с одной стороны — как половина ромба.",
+  "en": "The second road on a bridge over the main one, two ramps on one side only - half a diamond."
+ },
+ {
+  "ru": "Петли в двух противоположных четвертях, в двух других — прямые съезды ромбом; меньше места, чем у «бабочки».",
+  "en": "Loops in two opposite quadrants, diamond ramps in the other two; less room than the full cloverleaf."
+ },
+ {
+  "ru": "Пять дорог: главная идёт по мосту над кольцом, три другие примыкают к кольцу; четыре съезда с главной на кольцо.",
+  "en": "Five roads: the main one on a bridge over a ring, three others join the ring; four ramps from the main road to the ring."
+ },
+ {
+  "ru": "Шесть дорог (через 60°): главная по мосту над кольцом, четыре другие примыкают к кольцу; четыре съезда с главной на кольцо.",
+  "en": "Six roads (60 deg apart): the main one on a bridge over a ring, four others join the ring; four ramps from the main road to the ring."
+ },
+ {
+  "ru": "ж/д путепровод (пересечение в двух уровнях)",
+  "en": "rail flyover (grade-separated crossing)"
+ },
+ {
+  "ru": "ж/д ответвление (стрелка)",
+  "en": "rail branch (switch)"
+ },
+ {
+  "ru": "ж/д треугольник",
+  "en": "rail triangle (wye)"
+ },
+ {
+  "ru": "Вторая линия идёт над главной по ж/д мосту, подъёмы по 3 %; путей между ними нет.",
+  "en": "The second line crosses over the main one on a rail bridge, 3 % ramps; no track between them."
+ },
+ {
+  "ru": "От главной линии стрелкой отходит ветка по дуге заданного радиуса.",
+  "en": "A branch leaves the main line at a switch, along an arc of the given radius."
+ },
+ {
+  "ru": "Две стрелки: поезда с обеих сторон главной линии въезжают на ветку, треугольник путей.",
+  "en": "Two switches: trains from both directions of the main line enter the branch - a triangle of tracks."
+ },
+ {
+  "ru": "малая",
+  "en": "small"
+ },
+ {
+  "ru": "средняя",
+  "en": "medium"
+ },
+ {
+  "ru": "большая",
+  "en": "large"
+ },
+ {
+  "ru": "огромная",
+  "en": "huge"
+ },
+ {
+  "ru": "%s: %d кусков, дуг %d, мостов %d",
+  "en": "%s: %d pieces, %d arcs, %d bridges"
+ },
+ {
+  "ru": "%s: %d кусков, съездов %d, мостов %d",
+  "en": "%s: %d pieces, %d ramps, %d bridges"
+ },
+ {
+  "ru": "Клик — центр развязки (на дороге — по ней)   ПКМ — отмена",
+  "en": "Click - the interchange centre (on a road - along it)   RMB - cancel"
+ },
+ {
+  "ru": "Развязки##dp_icross",
+  "en": "Interchanges##dp_icross"
+ },
+ {
+  "ru": "дороги",
+  "en": "roads"
+ },
+ {
+  "ru": "железная дорога",
+  "en": "railway"
+ },
+ {
+  "ru": "вид развязки",
+  "en": "interchange kind"
+ },
+ {
+  "ru": "размер:",
+  "en": "size:"
+ },
+ {
+  "ru": "угол пересечения, °",
+  "en": "crossing angle, °"
+ },
+ {
+  "ru": "растянуть",
+  "en": "stretch"
+ },
+ {
+  "ru": "радиус петель / кольца, м",
+  "en": "loop / ring radius, m"
+ },
+ {
+  "ru": "радиус дуг, м",
+  "en": "curve radius, m"
+ },
+ {
+  "ru": "направление главной дороги, °",
+  "en": "main road direction, °"
+ },
+ {
+  "ru": "высота моста, м",
+  "en": "bridge height, m"
+ },
+ {
+  "ru": "главная дорога уже построена (не строить её)",
+  "en": "the main road is already built (do not build it)"
+ },
+ {
+  "ru": "главная дорога двойная (две параллельные)",
+  "en": "the main road is dual (two parallel roads)"
+ },
+ {
+  "ru": "вторая дорога двойная (две параллельные)",
+  "en": "the second road is dual (two parallel roads)"
+ },
+ {
+  "ru": "Шоссе из двух параллельных дорог: каждая идёт над главной по своему мосту, съезды примыкают к дороге со своей стороны.",
+  "en": "A highway of two parallel roads: each goes over the main road on its own bridge, ramps join the road on their side."
+ },
+ {
+  "ru": "расстояние между осями, м",
+  "en": "axis distance, m"
+ },
+ {
+  "ru": "полотно",
+  "en": "surface"
+ },
+ {
+  "ru": "как у трассы",
+  "en": "as the route"
+ },
+ {
+  "ru": "Двойные дороги — каждая в свою сторону (правостороннее движение), съезды — по ходу движения. Одиночные дороги остаются двусторонними.",
+  "en": "Dual roads - each one way (right-hand traffic), ramps along the traffic. Single roads stay two-way."
+ },
+ {
+  "ru": "Вид пути и ж/д моста — как в прокладке трассы.",
+  "en": "Track and rail bridge - as in the route settings."
+ },
+ {
+  "ru": "Мост — как в прокладке трассы.",
+  "en": "Bridge - as in the route settings."
+ },
+ {
+  "ru": "Поставить на карту",
+  "en": "Place on the map"
+ },
+ {
+  "ru": "Построить",
+  "en": "Build"
+ },
+ {
+  "ru": "Цвет: оранжевый — дорога, тёмно-оранжевый — насыпь, синий — мост, жёлтый — съезды, ярко-красный с крестиком — игра на этой земле не построит.",
+  "en": "Colour: orange - road, dark orange - embankment, blue - bridge, yellow - ramps, bright red with a cross - the game will not build it on this ground."
+ },
+ {
+  "ru": "Проверка плана в игре…",
+  "en": "Checking the plan in the game…"
+ },
+ {
+  "ru": "Проверено в игре: %d кусков, не построит: %d",
+  "en": "Checked in the game: %d pieces, will not be built: %d"
+ },
+ {
+  "ru": "регулярный",
+  "en": "regular"
+ },
+ {
+  "ru": "Сетка прямых дорожек, украшения в кварталах, деревья вразброс.",
+  "en": "A grid of straight paths, decorations in the blocks, scattered trees."
+ },
+ {
+  "ru": "пейзажный",
+  "en": "landscape"
+ },
+ {
+  "ru": "Кольцевая аллея по форме участка, изогнутые дорожки к круглой площади, тополя вдоль аллеи, рощи.",
+  "en": "A ring walk following the plot, curved paths to a round square, poplars along the walk, groves."
+ },
+ {
+  "ru": "сквер",
+  "en": "garden square"
+ },
+ {
+  "ru": "Круглая площадка с фонтаном или памятником, дорожки-лучи к краям, деревья по периметру.",
+  "en": "A round square with a fountain or monument, paths radiating to the edges, trees round the edge."
+ },
+ {
+  "ru": "мемориальный",
+  "en": "memorial"
+ },
+ {
+  "ru": "Прямая аллея по длинной стороне, площадь с главным памятником, памятники парами вдоль аллеи, ряды тополей.",
+  "en": "A straight alley along the long side, a square with the main monument, monuments in pairs along the alley, rows of poplars."
+ },
+ {
+  "ru": "бульвар",
+  "en": "boulevard"
+ },
+ {
+  "ru": "Длинная аллея с рядами деревьев с обеих сторон и поперечными выходами — для узких полос.",
+  "en": "A long alley lined with trees on both sides and cross exits — for narrow strips."
+ },
+ {
+  "ru": "площадь",
+  "en": "plaza"
+ },
+ {
+  "ru": "Частая сетка дорожек, сходящаяся к площади с памятником, деревья только по краю.",
+  "en": "A tight grid of paths leading into a square with a monument, trees only round the edge."
+ },
+ {
+  "ru": "спортивный",
+  "en": "sports"
+ },
+ {
+  "ru": "Сетка дорожек, в кварталах футбольные и теннисные площадки.",
+  "en": "A grid of paths with football and tennis pitches in the blocks."
+ },
+ {
+  "ru": "парк отдыха",
+  "en": "leisure park"
+ },
+ {
+  "ru": "Кольцевая аллея, колесо обозрения, спортивные площадки, рощи.",
+  "en": "A ring walk, a ferris wheel, sports pitches, groves."
+ },
+ {
+  "ru": "лесопарк",
+  "en": "forest park"
+ },
+ {
+  "ru": "Извилистые тропы через густой смешанный лес, почти без построек.",
+  "en": "Winding trails through a dense mixed wood, almost no buildings."
+ },
+ {
+  "ru": "Свободной земли в зоне почти нет.",
+  "en": "There is almost no free land in the zone."
+ },
+ {
+  "ru": "%.2f га свободно (обрезано %.2f га), дорожек %d, украшений %d, выходов к дорогам %d",
+  "en": "%.2f ha free (cut off %.2f ha), footpaths %d, decorations %d, exits to roads %d"
+ },
+ {
+  "ru": ", деревьев %d",
+  "en": ", trees %d"
+ },
+ {
+  "ru": "Построено: украшений %d/%d, дорожек %d/%d, деревьев %d/%d",
+  "en": "Built: decorations %d/%d, footpaths %d/%d, trees %d/%d"
+ },
+ {
+  "ru": ":: Парки ::",
+  "en": ":: Parks ::"
+ },
+ {
+  "ru": "Парк",
+  "en": "Park"
+ },
+ {
+  "ru": "Надпись из растений",
+  "en": "Text of plants"
+ },
+ {
+  "ru": "Посадка растений",
+  "en": "Planting"
+ },
+ {
+  "ru": "Готовые парки",
+  "en": "Ready parks"
+ },
+ {
+  "ru": "Нарисуйте линию, квадрат, круг, многоугольник или закрасьте кистью — растения посадятся полосой, по краю или по всей площади.",
+  "en": "Draw a line, a square, a circle, a polygon or paint with the brush - plants go in a strip, along the edge or over the whole area."
+ },
+ {
+  "ru": "Отметьте зону — в ней будет высажен текст из деревьев или кустов, без дорожек и украшений.",
+  "en": "Mark a zone: the text is planted in it with trees or bushes, no paths or decorations."
+ },
+ {
+  "ru": "Отметьте зону парка. Если она задевает рамку района, здания или дороги — зона обрезается по свободной земле, дорожки выводятся к ближайшим улицам и тротуарам.",
+  "en": "Mark the park zone. If it touches the district frame, buildings or roads, the zone is cut to the free land and footpaths are led to the nearest streets and pavements."
+ },
+ {
+  "ru": "обрезать по рамке района",
+  "en": "cut by the district frame"
+ },
+ {
+  "ru": "набор",
+  "en": "set"
+ },
+ {
+  "ru": "шаг дорожек, м",
+  "en": "footpath spacing, m"
+ },
+ {
+  "ru": "плотность: деревья, площадки",
+  "en": "density: trees, pitches"
+ },
+ {
+  "ru": "декор: памятники, статуи, фонтаны",
+  "en": "decor: monuments, statues, fountains"
+ },
+ {
+  "ru": "сид",
+  "en": "seed"
+ },
+ {
+  "ru": "тропа",
+  "en": "trail"
+ },
+ {
+  "ru": "гравий",
+  "en": "gravel"
+ },
+ {
+  "ru": "асфальт",
+  "en": "asphalt"
+ },
+ {
+  "ru": "покрытие дорожек",
+  "en": "footpath surface"
+ },
+ {
+  "ru": "фонтаны",
+  "en": "fountains"
+ },
+ {
+  "ru": "присоединять к ближайшим дорогам и дорожкам",
+  "en": "join the nearest roads and footpaths"
+ },
+ {
+  "ru": "отзеркаливать украшения (симметрично)",
+  "en": "mirror decorations (symmetric)"
+ },
+ {
+  "ru": "Украшения поворачиваются входом к дорожке; напротив такого же через дорожку ставится его зеркальная копия (как «Отзеркалить» в игре) — пара симметрична, дорожки к входам одинаковые.",
+  "en": "Decorations turn their entrance to the path; across a path from one of the same kind its mirror copy is placed (like the game's Mirror) - the pair is symmetric, the entrance paths alike."
+ },
+ {
+  "ru": "декоративное покрытие площади",
+  "en": "decorative surface on the square"
+ },
+ {
+  "ru": "плитка 1",
+  "en": "paving 1"
+ },
+ {
+  "ru": "плитка 2",
+  "en": "paving 2"
+ },
+ {
+  "ru": "плитка 3",
+  "en": "paving 3"
+ },
+ {
+  "ru": "по длинной стороне зоны",
+  "en": "along the zone's longest side"
+ },
+ {
+  "ru": "по улицам рядом",
+  "en": "along the streets nearby"
+ },
+ {
+  "ru": "оси парка",
+  "en": "park axes"
+ },
+ {
+  "ru": "поворот раскладки, °",
+  "en": "layout rotation, °"
+ },
+ {
+  "ru": "нет",
+  "en": "none"
+ },
+ {
+  "ru": "пешеходная дорожка",
+  "en": "footpath"
+ },
+ {
+  "ru": "автомобильная улица",
+  "en": "car street"
+ },
+ {
+  "ru": "дорога по контуру парка",
+  "en": "road around the park"
+ },
+ {
+  "ru": "водоподстанция рядом есть",
+  "en": "a water substation is near"
+ },
+ {
+  "ru": "нет водоподстанции в 240 м — без фонтанов",
+  "en": "no water substation within 240 m — no fountains"
+ },
+ {
+  "ru": "Построить парк",
+  "en": "Build the park"
+ },
+ {
+  "ru": "Сбросить",
+  "en": "Reset"
+ },
+ {
+  "ru": "Парки: дорожки, фонтаны, памятники",
+  "en": "Parks: footpaths, fountains, monuments"
+ },
+ {
+  "ru": "Картинка не загружена",
+  "en": "The picture is not loaded"
+ },
+ {
+  "ru": "Растений: %d (пропущено на зданиях, дорогах, воде: %d)",
+  "en": "Plants: %d (skipped on buildings, roads, water: %d)"
+ },
+ {
+  "ru": "сумма %d %% (доли считаются от суммы)",
+  "en": "total %d %% (shares are taken from the total)"
+ },
+ {
+  "ru": "авто:",
+  "en": "auto:"
+ },
+ {
+  "ru": "Линия",
+  "en": "Line"
+ },
+ {
+  "ru": "Квадрат",
+  "en": "Square"
+ },
+ {
+  "ru": "Круг",
+  "en": "Circle"
+ },
+ {
+  "ru": "Фигуры",
+  "en": "Figures"
+ },
+ {
+  "ru": "круг",
+  "en": "circle"
+ },
+ {
+  "ru": "квадрат",
+  "en": "square"
+ },
+ {
+  "ru": "треугольник",
+  "en": "triangle"
+ },
+ {
+  "ru": "звезда",
+  "en": "star"
+ },
+ {
+  "ru": "сердце",
+  "en": "heart"
+ },
+ {
+  "ru": "шестиугольник",
+  "en": "hexagon"
+ },
+ {
+  "ru": "группа фигур",
+  "en": "figure group"
+ },
+ {
+  "ru": "картинка",
+  "en": "picture"
+ },
+ {
+  "ru": "— выберите —",
+  "en": "- pick one -"
+ },
+ {
+  "ru": "Открыть папку",
+  "en": "Open folder"
+ },
+ {
+  "ru": "Положите картинки (PNG, JPG, BMP) в папку DistrictPlannerPictures рядом с игрой: тёмные линии, красные, жёлтые, зелёные, синие и серые места станут разными растениями, белый фон — пусто.",
+  "en": "Put pictures (PNG, JPG, BMP) into the folder DistrictPlannerPictures next to the game: dark lines, red, yellow, green, blue and grey parts become different plants, a white background stays empty."
+ },
+ {
+  "ru": "фигура",
+  "en": "shape"
+ },
+ {
+  "ru": "детализация, клеток",
+  "en": "detail, cells"
+ },
+ {
+  "ru": "На сколько клеток делится фигура по длинной стороне. Больше — тоньше линии и детали (поставьте расстояние между растениями поменьше).",
+  "en": "How many cells the figure is split into along its longer side. More - finer lines and details (set a smaller spacing of the plants)."
+ },
+ {
+  "ru": "авто",
+  "en": "auto"
+ },
+ {
+  "ru": "размер фигуры, м",
+  "en": "figure size, m"
+ },
+ {
+  "ru": "поворот фигуры, °",
+  "en": "figure turn, °"
+ },
+ {
+  "ru": "Линия: растения полосой вдоль неё.",
+  "en": "Line: plants in a strip along it."
+ },
+ {
+  "ru": "по краю фигуры",
+  "en": "along the edge"
+ },
+ {
+  "ru": "по всей площади",
+  "en": "over the whole area"
+ },
+ {
+  "ru": "как сажать",
+  "en": "how to plant"
+ },
+ {
+  "ru": "расстояние между растениями, м",
+  "en": "spacing of the plants, m"
+ },
+ {
+  "ru": "плотность посадки, %",
+  "en": "planting density, %"
+ },
+ {
+  "ru": "Сколько мест из возможных получат растение: 100 % — все подряд, 50 % — примерно каждое второе вразброс.",
+  "en": "How many of the possible spots get a plant: 100 % - all, 50 % - about every second, scattered."
+ },
+ {
+  "ru": "рядов",
+  "en": "rows"
+ },
+ {
+  "ru": "неровность посадки, %",
+  "en": "irregularity, %"
+ },
+ {
+  "ru": "Растения",
+  "en": "Plants"
+ },
+ {
+  "ru": "виды",
+  "en": "kinds"
+ },
+ {
+  "ru": "авто — смесь деревьев",
+  "en": "auto - a mix of trees"
+ },
+ {
+  "ru": "край отдельно (свои растения и шаг по периметру)",
+  "en": "edge apart (its own plants and spacing)"
+ },
+ {
+  "ru": "шаг по краю, м",
+  "en": "edge spacing, m"
+ },
+ {
+  "ru": "растения по краю",
+  "en": "edge plants"
+ },
+ {
+  "ru": "авто — как внутри",
+  "en": "auto - as inside"
+ },
+ {
+  "ru": "Нарисуйте линию или фигуру кнопками выше (Фигуры — клик на карте ставит выбранную фигуру).",
+  "en": "Draw a line or a shape with the buttons above (Figures - a click on the map puts the chosen figure)."
+ },
+ {
+  "ru": "Посадить",
+  "en": "Plant"
+ },
+ {
+  "ru": "серп и молот",
+  "en": "hammer and sickle"
+ },
+ {
+  "ru": "СССР",
+  "en": "USSR"
+ },
+ {
+  "ru": "молот и кирка",
+  "en": "hammer and pick"
+ },
+ {
+  "ru": "флаг",
+  "en": "flag"
+ },
+ {
+  "ru": "шестерня",
+  "en": "gear"
+ },
+ {
+  "ru": "завод",
+  "en": "factory"
+ },
+ {
+  "ru": "Кремль (замок)",
+  "en": "Kremlin (castle)"
+ },
+ {
+  "ru": "ракета",
+  "en": "rocket"
+ },
+ {
+  "ru": "спутник",
+  "en": "sputnik"
+ },
+ {
+  "ru": "космонавт в скафандре",
+  "en": "cosmonaut in a spacesuit"
+ },
+ {
+  "ru": "Белка и Стрелка",
+  "en": "Belka and Strelka"
+ },
+ {
+  "ru": "Луна",
+  "en": "Moon"
+ },
+ {
+  "ru": "планета с кольцом",
+  "en": "ringed planet"
+ },
+ {
+  "ru": "Земля",
+  "en": "Earth"
+ },
+ {
+  "ru": "комета",
+  "en": "comet"
+ },
+ {
+  "ru": "телескоп",
+  "en": "telescope"
+ },
+ {
+  "ru": "НЛО",
+  "en": "UFO"
+ },
+ {
+  "ru": "ёлка",
+  "en": "fir tree"
+ },
+ {
+  "ru": "дерево",
+  "en": "wood"
+ },
+ {
+  "ru": "цветок",
+  "en": "flower"
+ },
+ {
+  "ru": "подсолнух",
+  "en": "sunflower"
+ },
+ {
+  "ru": "роза",
+  "en": "rose"
+ },
+ {
+  "ru": "солнце",
+  "en": "sun"
+ },
+ {
+  "ru": "снежинка",
+  "en": "snowflake"
+ },
+ {
+  "ru": "кленовый лист",
+  "en": "maple leaf"
+ },
+ {
+  "ru": "гриб",
+  "en": "mushroom"
+ },
+ {
+  "ru": "собака",
+  "en": "dog"
+ },
+ {
+  "ru": "кошка",
+  "en": "cat"
+ },
+ {
+  "ru": "рыба",
+  "en": "fish"
+ },
+ {
+  "ru": "голубь",
+  "en": "dove"
+ },
+ {
+  "ru": "заяц",
+  "en": "hare"
+ },
+ {
+  "ru": "медведь",
+  "en": "bear"
+ },
+ {
+  "ru": "олень",
+  "en": "deer"
+ },
+ {
+  "ru": "конь",
+  "en": "horse"
+ },
+ {
+  "ru": "орёл",
+  "en": "eagle"
+ },
+ {
+  "ru": "слон",
+  "en": "elephant"
+ },
+ {
+  "ru": "белка",
+  "en": "squirrel"
+ },
+ {
+  "ru": "лиса",
+  "en": "fox"
+ },
+ {
+  "ru": "якорь",
+  "en": "anchor"
+ },
+ {
+  "ru": "парусник",
+  "en": "sailing boat"
+ },
+ {
+  "ru": "паровоз",
+  "en": "steam locomotive"
+ },
+ {
+  "ru": "трактор",
+  "en": "tractor"
+ },
+ {
+  "ru": "самолёт",
+  "en": "aeroplane"
+ },
+ {
+  "ru": "автомобиль",
+  "en": "car"
+ },
+ {
+  "ru": "велосипед",
+  "en": "bicycle"
+ },
+ {
+  "ru": "вертолёт",
+  "en": "helicopter"
+ },
+ {
+  "ru": "геометрия",
+  "en": "geometry"
+ },
+ {
+  "ru": "советские символы",
+  "en": "Soviet symbols"
+ },
+ {
+  "ru": "космос",
+  "en": "space"
+ },
+ {
+  "ru": "природа",
+  "en": "nature"
+ },
+ {
+  "ru": "животные",
+  "en": "animals"
+ },
+ {
+  "ru": "техника",
+  "en": "machines"
+ },
+ {
+  "ru": "картинки из папки",
+  "en": "pictures from the folder"
+ },
+ {
+  "ru": "тёмное / линии",
+  "en": "dark / lines"
+ },
+ {
+  "ru": "красное",
+  "en": "red"
+ },
+ {
+  "ru": "жёлтое / оранжевое",
+  "en": "yellow / orange"
+ },
+ {
+  "ru": "зелёное",
+  "en": "green"
+ },
+ {
+  "ru": "синее",
+  "en": "blue"
+ },
+ {
+  "ru": "серое",
+  "en": "grey"
+ },
+ {
+  "ru": " вид(ов)",
+  "en": " kind(s)"
+ },
+ {
+  "ru": "лиственное",
+  "en": "broadleaf"
+ },
+ {
+  "ru": "хвойное",
+  "en": "conifer"
+ },
+ {
+  "ru": "куст",
+  "en": "bush"
+ },
+ {
+  "ru": "Тополь",
+  "en": "Poplar"
+ },
+ {
+  "ru": "Лиственные",
+  "en": "Deciduous"
+ },
+ {
+  "ru": "Хвойные",
+  "en": "Conifers"
+ },
+ {
+  "ru": "Кусты",
+  "en": "Bushes"
+ },
+ {
+  "ru": "Акация",
+  "en": "Acacia"
+ },
+ {
+  "ru": "Южный куст",
+  "en": "Southern bush"
+ },
+ {
+  "ru": "Южное дерево",
+  "en": "Southern tree"
+ },
+ {
+  "ru": "Южное деревце",
+  "en": "Southern small tree"
+ },
+ {
+  "ru": "Высокий куст 1",
+  "en": "Tall bush 1"
+ },
+ {
+  "ru": "Высокий куст 2",
+  "en": "Tall bush 2"
+ },
+ {
+  "ru": "Лиственный куст",
+  "en": "Leafy bush"
+ },
+ {
+  "ru": "Северная старая сосна",
+  "en": "Northern old pine"
+ },
+ {
+  "ru": "Северная сосна",
+  "en": "Northern pine"
+ },
+ {
+  "ru": "Северный куст",
+  "en": "Northern bush"
+ },
+ {
+  "ru": "Северный кустик",
+  "en": "Northern small bush"
+ },
+ {
+  "ru": "Банановый куст",
+  "en": "Banana bush"
+ },
+ {
+  "ru": "Банановая пальма",
+  "en": "Banana palm"
+ },
+ {
+  "ru": "Кокосовая пальма",
+  "en": "Coconut palm"
+ },
+ {
+  "ru": "Тропическое дерево",
+  "en": "Tropical tree"
+ },
+ {
+  "ru": "Тропический куст",
+  "en": "Tropical bush"
+ },
+ {
+  "ru": "другие",
+  "en": "other"
+ },
+ {
+  "ru": "деревья",
+  "en": "trees"
+ },
+ {
+  "ru": "кусты",
+  "en": "bushes"
+ },
+ {
+  "ru": "виды растений",
+  "en": "plant kinds"
+ },
+ {
+  "ru": "авто — по набору",
+  "en": "auto - by the set"
+ },
+ {
+  "ru": "виды появятся, когда загружена карта",
+  "en": "kinds appear once a map is loaded"
+ },
+ {
+  "ru": "как в наборе",
+  "en": "as in the set"
+ },
+ {
+  "ru": "случайно",
+  "en": "random"
+ },
+ {
+  "ru": "вдоль дорожек и объектов",
+  "en": "along paths and objects"
+ },
+ {
+  "ru": "баланс",
+  "en": "balance"
+ },
+ {
+  "ru": "узоры и фигуры",
+  "en": "patterns and figures"
+ },
+ {
+  "ru": "посадка",
+  "en": "planting"
+ },
+ {
+  "ru": "текст (латиница или кириллица)",
+  "en": "text (Latin or Cyrillic)"
+ },
+ {
+  "ru": "толщина букв, растений",
+  "en": "letter thickness, plants"
+ },
+ {
+  "ru": "Сколько растений поперёк линии буквы: 1 — тонкая строка, 3–4 — жирные буквы (нужна зона побольше).",
+  "en": "How many plants across a letter stroke: 1 - a thin line, 3-4 - bold letters (needs a bigger zone)."
+ },
+ {
+  "ru": "растения для букв",
+  "en": "plants for the letters"
+ },
+ {
+  "ru": "авто — кусты",
+  "en": "auto - bushes"
+ },
+ {
+  "ru": "Деревня на 300 жителей",
+  "en": "Village for 300 residents"
+ },
+ {
+  "ru": "Сельские дома вдоль улиц, магазин и остановка; участок ~260 × 200 м.",
+  "en": "Rural houses along streets, a shop and a stop; area ~260 × 200 m."
+ },
+ {
+  "ru": "Посёлок на 1000 жителей",
+  "en": "Settlement for 1000 residents"
+ },
+ {
+  "ru": "Кирпичные дома на 10–50 жителей вдоль улиц, улица по контуру; ~420 × 320 м.",
+  "en": "Brick houses for 10–50 residents along streets, a street around the edge; ~420 × 320 m."
+ },
+ {
+  "ru": "Квартал хрущёвок на 3000",
+  "en": "Khrushchyovka block for 3000"
+ },
+ {
+  "ru": "Панельные дома серии 464 вокруг дворов, школа, детсад, магазин, кольцевая улица; ~420 × 360 м.",
+  "en": "Series 464 panel houses around courtyards, school, kindergarten, shop, ring street; ~420 × 360 m."
+ },
+ {
+  "ru": "Микрорайон на 7000",
+  "en": "Microdistrict for 7000"
+ },
+ {
+  "ru": "Панельные дома 464 и современные панельные, кольцевая и поперечная улицы; ~620 × 480 м.",
+  "en": "Series 464 and modern panel houses, ring and cross streets; ~620 × 480 m."
+ },
+ {
+  "ru": "Старый городской квартал на 2000",
+  "en": "Old town block for 2000"
+ },
+ {
+  "ru": "Старые городские дома на 75–135 жителей вокруг дворов; ~380 × 300 м.",
+  "en": "Old town houses for 75–135 residents around courtyards; ~380 × 300 m."
+ },
+ {
+  "ru": "Сквер у дома (70 × 50 м)",
+  "en": "Pocket square by a house (70 × 50 m)"
+ },
+ {
+  "ru": "Регулярный парк (200 × 150 м)",
+  "en": "Formal park (200 × 150 m)"
+ },
+ {
+  "ru": "Пейзажный парк (240 × 180 м)",
+  "en": "Landscape park (240 × 180 m)"
+ },
+ {
+  "ru": "Бульвар (300 × 50 м)",
+  "en": "Boulevard (300 × 50 m)"
+ },
+ {
+  "ru": "Площадь с памятником (120 × 120 м)",
+  "en": "Square with a monument (120 × 120 m)"
+ },
+ {
+  "ru": "Спортивный парк (220 × 150 м)",
+  "en": "Sports park (220 × 150 m)"
+ },
+ {
+  "ru": "Парк отдыха (260 × 200 м)",
+  "en": "Leisure park (260 × 200 m)"
+ },
+ {
+  "ru": "Лесопарк (300 × 240 м)",
+  "en": "Forest park (300 × 240 m)"
+ },
+ {
+  "ru": "Поля: урожай 2000 т/год",
+  "en": "Fields: harvest 2000 t/year"
+ },
+ {
+  "ru": "Поля и всё для них: склад урожая, гараж, узлы сетей.",
+  "en": "Fields and everything for them: crop storage, garage, utility nodes."
+ },
+ {
+  "ru": "Пищевой комбинат 5000 т/год",
+  "en": "Food plant 5000 t/year"
+ },
+ {
+  "ru": "Поля, вода, пищевой завод, буферные склады, склад продуктов, конвейеры, подстанции с трансформатором.",
+  "en": "Fields, water, food factory, buffer storages, food storage, conveyors, substations with a transformer."
+ },
+ {
+  "ru": "Мясокомбинат 1500 т/год",
+  "en": "Meat plant 1500 t/year"
+ },
+ {
+  "ru": "Скот, корм, мясокомбинат, склады, узлы сетей.",
+  "en": "Livestock, fodder, meat plant, storages, utility nodes."
+ },
+ {
+  "ru": "Кирпичный завод 10 000 т/год",
+  "en": "Brick plant 10 000 t/year"
+ },
+ {
+  "ru": "Карьер, кирпичный завод, склад кирпича, конвейеры.",
+  "en": "Quarry, brick factory, brick storage, conveyors."
+ },
+ {
+  "ru": "Бетонный узел 20 000 т/год",
+  "en": "Concrete plant 20 000 t/year"
+ },
+ {
+  "ru": "Гравий, цемент, бетонный завод, склады.",
+  "en": "Gravel, cement, concrete plant, storages."
+ },
+ {
+  "ru": "Лесопилка: доски 8000 т/год",
+  "en": "Sawmill: boards 8000 t/year"
+ },
+ {
+  "ru": "Лес, лесопилка, склад досок.",
+  "en": "Forest, sawmill, board storage."
+ },
+ {
+  "ru": "Металлургический комбинат 20 000 т/год",
+  "en": "Steel works 20 000 t/year"
+ },
+ {
+  "ru": "Руда, уголь, металлургия, склады и ленты.",
+  "en": "Ore, coal, steel mill, storages and belts."
+ },
+ {
+  "ru": "Швейная фабрика 1000 т/год",
+  "en": "Clothing factory 1000 t/year"
+ },
+ {
+  "ru": "Ткань, швейная фабрика, склад одежды.",
+  "en": "Fabric, clothing factory, clothes storage."
+ },
+ {
+  "ru": "Клик — поставить (%.0f × %.0f м), ПКМ — отмена",
+  "en": "Click — place (%.0f × %.0f m), RMB — cancel"
+ },
+ {
+  "ru": "поворот участка, °",
+  "en": "plot rotation, °"
+ },
+ {
+  "ru": "строить сразу после установки",
+  "en": "build right after placing"
+ },
+ {
+  "ru": "Участок следует за курсором: клик по карте ставит, ПКМ — отмена.",
+  "en": "The plot follows the cursor: a click on the map places it, RMB cancels."
+ },
+ {
+  "ru": "Готовые кварталы: выберите набор, наведите прямоугольник на карту и кликните — план строится и ставится в игру сразу.",
+  "en": "Ready districts: choose a set, move the rectangle over the map and click — the plan is made and put into the game at once."
+ },
+ {
+  "ru": "Готовые парки: выберите, наведите на карту и кликните — парк строится сразу (дорожки к улицам рядом проводятся сами).",
+  "en": "Ready parks: choose one, move it over the map and click — the park is built at once (footpaths to nearby streets are led by themselves)."
+ },
+ {
+  "ru": "дорожка по контуру",
+  "en": "footpath around the edge"
+ },
+ {
+  "ru": "улица по контуру",
+  "en": "street around the edge"
+ },
+ {
+  "ru": "Готовые комплексы: вся цепочка с буферными складами, складом готовой продукции, конвейерами, гаражом, подстанциями с трансформатором и узлами воды и тепла. Выберите, наведите на карту и кликните.",
+  "en": "Ready complexes: the whole chain with buffer warehouses, a finished-goods warehouse, conveyors, a garage, substations with a transformer and water and heat nodes. Choose one, move it over the map and click."
+ },
+ {
+  "ru": "%.0f × %.0f м",
+  "en": "%.0f × %.0f m"
+ },
+ {
+  "ru": "Автобус",
+  "en": "Bus"
+ },
+ {
+  "ru": "Трамвай",
+  "en": "Tram"
+ },
+ {
+  "ru": "Метро",
+  "en": "Metro"
+ },
+ {
+  "ru": "Поезд",
+  "en": "Train"
+ },
+ {
+  "ru": "Вертолёт",
+  "en": "Helicopter"
+ },
+ {
+  "ru": "Самолёт",
+  "en": "Plane"
+ },
+ {
+  "ru": "Троллейбус",
+  "en": "Trolleybus"
+ },
+ {
+  "ru": "Общественный транспорт: калькулятор",
+  "en": "Public transport: calculator"
+ },
+ {
+  "ru": "Готово (ПКМ)",
+  "en": "Done (RMB)"
+ },
+ {
+  "ru": "Точки на карте",
+  "en": "Points on the map"
+ },
+ {
+  "ru": "Очистить",
+  "en": "Clear"
+ },
+ {
+  "ru": "A, остановки, B — щелчками по земле",
+  "en": "A, stops, B — clicks on the ground"
+ },
+ {
+  "ru": "Длина маршрута, км",
+  "en": "Route length, km"
+ },
+ {
+  "ru": "Длина маршрута: %.1f км, остановок между A и B: %d",
+  "en": "Route length: %.1f km, stops between A and B: %d"
+ },
+ {
+  "ru": "Пассажиров в день в одну сторону",
+  "en": "Passengers a day one way"
+ },
+ {
+  "ru": "Доля часа пик, %",
+  "en": "Rush-hour share, %"
+ },
+ {
+  "ru": "Год",
+  "en": "Year"
+ },
+ {
+  "ru": "только доступные в этом году",
+  "en": "only those available this year"
+ },
+ {
+  "ru": "любая валюта",
+  "en": "any currency"
+ },
+ {
+  "ru": "за рубли",
+  "en": "for roubles"
+ },
+ {
+  "ru": "за доллары",
+  "en": "for dollars"
+ },
+ {
+  "ru": "валюта",
+  "en": "currency"
+ },
+ {
+  "ru": "страна",
+  "en": "country"
+ },
+ {
+  "ru": "все страны",
+  "en": "all countries"
+ },
+ {
+  "ru": "по пригодности",
+  "en": "by fitness"
+ },
+ {
+  "ru": "по цене всего маршрута",
+  "en": "by price of the whole route"
+ },
+ {
+  "ru": "по скорости",
+  "en": "by speed"
+ },
+ {
+  "ru": "по вместимости",
+  "en": "by capacity"
+ },
+ {
+  "ru": "по эффективности",
+  "en": "by efficiency"
+ },
+ {
+  "ru": "сортировка",
+  "en": "sort"
+ },
+ {
+  "ru": "Эффективность — сколько мест в час даёт весь парк машин на каждую 1000 цены покупки (считает мод).",
+  "en": "Efficiency: seats an hour the whole fleet gives per 1000 of purchase price (computed by the mod)."
+ },
+ {
+  "ru": "Задайте маршрут и число пассажиров.",
+  "en": "Set a route and the number of passengers."
+ },
+ {
+  "ru": "Лучше всего подходит: %s",
+  "en": "Fits best: %s"
+ },
+ {
+  "ru": "%d поездов по %d вагонов (%d мест), интервал %.0f мин",
+  "en": "%d trains of %d cars (%d seats), interval %.0f min"
+ },
+ {
+  "ru": "локомотив: %s (%.0f км/ч, цена %.0f %s)",
+  "en": "locomotive: %s (%.0f km/h, price %.0f %s)"
+ },
+ {
+  "ru": "руб.",
+  "en": "rub."
+ },
+ {
+  "ru": "%d шт. по %d мест, интервал %.0f мин",
+  "en": "%d pcs of %d seats, interval %.0f min"
+ },
+ {
+  "ru": "круг %.0f мин, %.0f пасс./ч на машину, скорость %.0f км/ч",
+  "en": "round trip %.0f min, %.0f pass./h per vehicle, speed %.0f km/h"
+ },
+ {
+  "ru": "цена ",
+  "en": "price "
+ },
+ {
+  "ru": "весь маршрут: %.0f %s, %.0f мест/ч, эффективность %.1f",
+  "en": "whole route: %.0f %s, %.0f seats/h, efficiency %.1f"
+ },
+ {
+  "ru": "грунтовая",
+  "en": "dirt"
+ },
+ {
+  "ru": "гравийная",
+  "en": "gravel"
+ },
+ {
+  "ru": "асфальт с тротуарами",
+  "en": "asphalt with sidewalks"
+ },
+ {
+  "ru": "панельная",
+  "en": "panel"
+ },
+ {
+  "ru": "брусчатка",
+  "en": "cobblestone"
+ },
+ {
+  "ru": "брусчатка с тротуарами",
+  "en": "cobblestone with pavements"
+ },
+ {
+  "ru": "однополосная",
+  "en": "single lane"
+ },
+ {
+  "ru": "асфальт с трамваем",
+  "en": "asphalt with tram"
+ },
+ {
+  "ru": "панельная с трамваем",
+  "en": "panel with tram"
+ },
+ {
+  "ru": "брусчатка с трамваем",
+  "en": "cobblestone with tram"
+ },
+ {
+  "ru": "асфальт с троллейбусом",
+  "en": "asphalt with trolleybus"
+ },
+ {
+  "ru": "брусчатка с троллейбусом",
+  "en": "cobblestone with trolleybus"
+ },
+ {
+  "ru": "мост стальной",
+  "en": "steel bridge"
+ },
+ {
+  "ru": "мост деревянный",
+  "en": "wooden bridge"
+ },
+ {
+  "ru": "мост сборный",
+  "en": "prefab bridge"
+ },
+ {
+  "ru": "мост бетонный",
+  "en": "concrete bridge"
+ },
+ {
+  "ru": "мост каменный",
+  "en": "stone bridge"
+ },
+ {
+  "ru": "мост новый 1",
+  "en": "new bridge 1"
+ },
+ {
+  "ru": "мост новый 2",
+  "en": "new bridge 2"
+ },
+ {
+  "ru": "мост новый 3",
+  "en": "new bridge 3"
+ },
+ {
+  "ru": "мост новый 4",
+  "en": "new bridge 4"
+ },
+ {
+  "ru": "ж/д на деревянных шпалах",
+  "en": "rail, wooden sleepers"
+ },
+ {
+  "ru": "ж/д на бетонных шпалах",
+  "en": "rail, concrete sleepers"
+ },
+ {
+  "ru": "ж/д электрифицированная",
+  "en": "electrified rail"
+ },
+ {
+  "ru": "ж/д электрифицированная, дерев. шпалы",
+  "en": "electrified rail, wooden sleepers"
+ },
+ {
+  "ru": "метро",
+  "en": "metro"
+ },
+ {
+  "ru": "ж/д мост",
+  "en": "rail bridge"
+ },
+ {
+  "ru": "ж/д мост новый",
+  "en": "new rail bridge"
+ },
+ {
+  "ru": "тоннель",
+  "en": "tunnel"
+ },
+ {
+  "ru": "тоннель с освещением",
+  "en": "lit tunnel"
+ },
+ {
+  "ru": "ж/д тоннель",
+  "en": "rail tunnel"
+ },
+ {
+  "ru": "Уклон до 8 %, умеренные повороты, мосты там, где обход намного длиннее.",
+  "en": "Grade up to 8 %, moderate bends, bridges where a detour is much longer."
+ },
+ {
+  "ru": "экономия",
+  "en": "economy"
+ },
+ {
+  "ru": "Меньше насыпей и мостов: держится рельефа, уклон до 10 %, обходит воду, даже если дорога выходит длиннее.",
+  "en": "Fewer embankments and bridges: follows the ground, grade up to 10 %, goes round water even if longer."
+ },
+ {
+  "ru": "кратчайший",
+  "en": "shortest"
+ },
+ {
+  "ru": "Почти прямо: уклон до 15 %, мосты через воду без обходов, обходы только вокруг зданий.",
+  "en": "Almost straight: grade up to 15 %, straight over water, detours only round buildings."
+ },
+ {
+  "ru": "по ландшафту",
+  "en": "follow the landscape"
+ },
+ {
+  "ru": "Уклон до 5 %, вдоль склонов и серпантином, плавные изгибы — для гор и живописных дорог.",
+  "en": "Grade up to 5 %, along slopes and in serpentines, smooth bends — for mountains and scenic roads."
+ },
+ {
+  "ru": "Путь не найден: на пути вода (мосты пока не строятся) или точки окружены зданиями.",
+  "en": "No route: water on the way (bridges are not built yet) or the points are surrounded by buildings."
+ },
+ {
+  "ru": "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d",
+  "en": "Route: %.0f m, %d pieces, steepest grade %.1f %%, embankments %d, cuttings %d, bridges %d, tunnels %d, stations %d, junctions %d"
+ },
+ {
+  "ru": "односторонние дороги, где нужно",
+  "en": "one-way roads where needed"
+ },
+ {
+  "ru": "однополосная дорога (узкая)",
+  "en": "one-lane road (narrow)"
+ },
+ {
+  "ru": "двухполосная со стрелками",
+  "en": "two lanes with arrows"
+ },
+ {
+  "ru": "Двухполосная односторонняя — только асфальт: на гравии игра направление не показывает (проверено).",
+  "en": "Two-lane one-way - asphalt only: on gravel the game shows no direction (checked)."
+ },
+ {
+  "ru": "В очереди %d кусков дороги",
+  "en": "%d road pieces in the queue"
+ },
+ {
+  "ru": "Инфраструктура: дорога между точками",
+  "en": "Infrastructure: a road between points"
+ },
+ {
+  "ru": "Трасса",
+  "en": "Route"
+ },
+ {
+  "ru": "Развязки",
+  "en": "Interchanges"
+ },
+ {
+  "ru": "Убрать последнюю",
+  "en": "Remove the last one"
+ },
+ {
+  "ru": "дорога",
+  "en": "road"
+ },
+ {
+  "ru": "сеть",
+  "en": "network"
+ },
+ {
+  "ru": "вид",
+  "en": "kind"
+ },
+ {
+  "ru": "мосты через воду",
+  "en": "bridges over water"
+ },
+ {
+  "ru": "мост",
+  "en": "bridge"
+ },
+ {
+  "ru": "тоннели через холмы",
+  "en": "tunnels through hills"
+ },
+ {
+  "ru": "Тоннель — прямой, от 80 м, там, где над путём не меньше 10 м земли и обход или подъём дороже. Порталы на 4 м ниже земли, подъезды к ним игра прокапывает сама.",
+  "en": "A tunnel is straight, 80 m or longer, where at least 10 m of ground lies above the way and a detour or climb costs more. Portals 4 m under the ground; the game digs the approaches."
+ },
+ {
+  "ru": "Ж/д: уклон режима × 0,35 (не больше 3,5 %), повороты плавнее.",
+  "en": "Rail: the mode's grade × 0.35 (at most 3.5 %), gentler curves."
+ },
+ {
+  "ru": "станции в промежуточных точках",
+  "en": "stations at the intermediate points"
+ },
+ {
+  "ru": "станция",
+  "en": "station"
+ },
+ {
+  "ru": "примыкать к своей сети у концов",
+  "en": "join the own network at the ends"
+ },
+ {
+  "ru": "сглаживать углы пути",
+  "en": "round the route's corners"
+ },
+ {
+  "ru": "развязки на пересечениях",
+  "en": "interchanges at crossings"
+ },
+ {
+  "ru": "Где трасса пересекает сама себя — клеверный лист (средний, если не помещается — малый или ромб): более поздний участок идёт по мосту. С параллельным путём обе дороги двойные. Где прямой участок трассы пересекает построенную дорогу — ромб, трасса над дорогой по мосту.",
+  "en": "Where the route crosses itself - a cloverleaf (medium; small or a diamond if it does not fit): the later stretch goes over on a bridge. With the parallel lane both roads are dual. Where a straight stretch crosses a built road - a diamond, the route over the road on a bridge."
+ },
+ {
+  "ru": "параллельный путь",
+  "en": "parallel route"
+ },
+ {
+  "ru": "встречное направление",
+  "en": "opposite direction"
+ },
+ {
+  "ru": "Параллельная линия строится от дальнего конца: для односторонних дорог и путей движение по ней идёт навстречу основной.",
+  "en": "The parallel line is drawn from the far end: on one-way roads and tracks its traffic runs against the main line."
+ },
+ {
+  "ru": "Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков.",
+  "en": "Checked in the game: closer than 22 m the game refuses the second road next to every bend and joint of the first - parts of the route will not be built. 10-14 m works only for lone straight pieces."
+ },
+ {
+  "ru": "Основная линия и параллельная — каждая в свою сторону (правостороннее движение), съезды развязок на пересечениях — по ходу движения.",
+  "en": "The main and the parallel line - each one way (right-hand traffic), interchange ramps along the traffic."
+ },
+ {
+  "ru": "Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка).",
+  "en": "A route end within 40 m of a road is moved onto it (junction), within 60 m of a joint of rail pieces onto that joint (switch)."
+ },
+ {
+  "ru": "режим",
+  "en": "mode"
+ },
+ {
+  "ru": "Точек: %d",
+  "en": "Points: %d"
+ },
+ {
+  "ru": "Проложить путь",
+  "en": "Find the route"
+ },
+ {
+  "ru": "Другой вариант",
+  "en": "Another variant"
+ },
+ {
+  "ru": "Цвет: зелёный — ровно, жёлтый — до 8 %, рыжий — круче, оранжевый — насыпь, коричневый — выемка, синий — мост, фиолетовый — тоннель, ярко-красный с крестиком — игра на этой земле не построит.",
+  "en": "Colour: green — level, yellow — up to 8 %, ginger — steeper, orange — embankment, brown — cutting, blue — bridge, purple — tunnel, bright red with a cross — the game will not build it on this ground."
+ },
+ {
+  "ru": "Магазин",
+  "en": "Shop"
+ },
+ {
+  "ru": "Пивная",
+  "en": "Pub"
+ },
+ {
+  "ru": "Детский сад",
+  "en": "Kindergarten"
+ },
+ {
+  "ru": "Школа",
+  "en": "School"
+ },
+ {
+  "ru": "Университет",
+  "en": "University"
+ },
+ {
+  "ru": "Кинотеатр / культура",
+  "en": "Cinema / culture"
+ },
+ {
+  "ru": "Спорт: футбольное поле",
+  "en": "Sport: football pitch"
+ },
+ {
+  "ru": "Спорт: теннис",
+  "en": "Sport: tennis court"
+ },
+ {
+  "ru": "Спорт: крытый зал",
+  "en": "Sport: indoor hall"
+ },
+ {
+  "ru": "Бассейн / пляж",
+  "en": "Swimming pool / beach"
+ },
+ {
+  "ru": "Памятник",
+  "en": "Monument"
+ },
+ {
+  "ru": "Фонтан",
+  "en": "Fountain"
+ },
+ {
+  "ru": "Парк / аттракцион",
+  "en": "Park / attraction"
+ },
+ {
+  "ru": "Горком",
+  "en": "Party committee (city hall)"
+ },
+ {
+  "ru": "Пожарная часть",
+  "en": "Fire station"
+ },
+ {
+  "ru": "Милиция",
+  "en": "Police"
+ },
+ {
+  "ru": "КГБ",
+  "en": "KGB"
+ },
+ {
+  "ru": "Тюрьма",
+  "en": "Prison"
+ },
+ {
+  "ru": "Суд",
+  "en": "Court"
+ },
+ {
+  "ru": "Больница",
+  "en": "Hospital"
+ },
+ {
+  "ru": "Автозаправка",
+  "en": "Gas station"
+ },
+ {
+  "ru": "Парковка",
+  "en": "Parking"
+ },
+ {
+  "ru": "Церковь",
+  "en": "Church"
+ },
+ {
+  "ru": "Сид: та же строка на том же участке даёт тот же результат. Впишите и нажмите Enter.",
+  "en": "Seed: the same string on the same plot gives the same result. Type it and press Enter."
+ },
+ {
+  "ru": "Копировать",
+  "en": "Copy"
+ },
+ {
+  "ru": "Вставить",
+  "en": "Paste"
+ },
+ {
+  "ru": "Вода",
+  "en": "Water"
+ },
+ {
+  "ru": "Канализация",
+  "en": "Sewage"
+ },
+ {
+  "ru": "Отопление",
+  "en": "Heating"
+ },
+ {
+  "ru": "Электричество",
+  "en": "Power"
+ },
+ {
+  "ru": "водораспределитель",
+  "en": "water distributor"
+ },
+ {
+  "ru": "канализационная станция",
+  "en": "sewage station"
+ },
+ {
+  "ru": "тепловой пункт",
+  "en": "heat exchanger"
+ },
+ {
+  "ru": "трансформатор",
+  "en": "transformer"
+ },
+ {
+  "ru": "ед. бака",
+  "en": "tank units"
+ },
+ {
+  "ru": "МВт",
+  "en": "MW"
+ },
+ {
+  "ru": "открытые площадки",
+  "en": "open grounds"
+ },
+ {
+  "ru": "крытые (работают зимой)",
+  "en": "indoor (work in winter)"
+ },
+ {
+  "ru": "вперемешку",
+  "en": "mixed"
+ },
+ {
+  "ru": "спорт",
+  "en": "sport"
+ },
+ {
+  "ru": "План пересобран (%d): %d зданий, %d отброшено как оторванные.",
+  "en": "Plan rebuilt (%d): %d buildings, %d dropped as cut off."
+ },
+ {
+  "ru": "Остановка",
+  "en": "Stop"
+ },
+ {
+  "ru": "Перетащите остановку — район перестроится",
+  "en": "Drag the stop — the district is rebuilt"
+ },
+ {
+  "ru": "Клик — размер фигуры   (ПКМ — отмена)",
+  "en": "Click - the size of the shape   (RMB - cancel)"
+ },
+ {
+  "ru": "Клик — где поставить фигуру   (ПКМ — отмена)",
+  "en": "Click - where to put the figure   (RMB - cancel)"
+ },
+ {
+  "ru": "Клик — центр круга   (ПКМ — отмена)",
+  "en": "Click - the centre of the circle   (RMB - cancel)"
+ },
+ {
+  "ru": "Клик — первый угол прямоугольника   (ПКМ — отмена)",
+  "en": "Click — first corner of the rectangle   (RMB — cancel)"
+ },
+ {
+  "ru": "Клик — противоположный угол",
+  "en": "Click — the opposite corner"
+ },
+ {
+  "ru": "Зажмите ЛКМ и закрашивайте участок, Enter — готово   (ПКМ — отмена)",
+  "en": "Hold LMB and paint the area, Enter — done   (RMB — cancel)"
+ },
+ {
+  "ru": "Клик — первая точка контура   (ПКМ — отмена)",
+  "en": "Click — first outline point   (RMB — cancel)"
+ },
+ {
+  "ru": "Клик — следующая точка   (ПКМ — убрать последнюю)",
+  "en": "Click — next point   (RMB — remove the last one)"
+ },
+ {
+  "ru": "Клик — замкнуть контур",
+  "en": "Click — close the outline"
+ },
+ {
+  "ru": "Клик — точка, клик по первой точке или Enter — замкнуть   (ПКМ — убрать последнюю)",
+  "en": "Click — point, click the first point or Enter — close   (RMB — remove the last one)"
+ },
+ {
+  "ru": "Клик — следующая точка линии, Enter — готово   (ПКМ — убрать последнюю)",
+  "en": "Click - next point of the line, Enter - done   (RMB - remove the last)"
+ },
+ {
+  "ru": "кирпич",
+  "en": "brick"
+ },
+ {
+  "ru": "панели",
+  "en": "panels"
+ },
+ {
+  "ru": "бетон",
+  "en": "concrete"
+ },
+ {
+  "ru": "сталь",
+  "en": "steel"
+ },
+ {
+  "ru": "Как в меню стройки игры. Клик — выбрать / снять.",
+  "en": "As in the game build menu. Click — select / unselect."
+ },
+ {
+  "ru": "%s\\n%d жит. · %.0fx%.0f м · %s",
+  "en": "%s\\n%d res. · %.0fx%.0f m · %s"
+ },
+ {
+  "ru": "Выбрано домов: %d",
+  "en": "Houses selected: %d"
+ },
+ {
+  "ru": "Вес этого типа. Потяните мышью или дважды кликните и введите число.\\nСправа — получившаяся доля среди домов района.",
+  "en": "Weight of this type. Drag with the mouse or double-click and type a number.\\nOn the right — the resulting share among the district's houses."
+ },
+ {
+  "ru": "нет грузовиков для этого груза в этом году",
+  "en": "no trucks for this cargo in this year"
+ },
+ {
+  "ru": "%d × %s (%d т, %.0f км/ч), круг %.1f ч",
+  "en": "%d × %s (%d t, %.0f km/h), round trip %.1f h"
+ },
+ {
+  "ru": "Цепочка производства по данным игры: сколько заводов, рабочих и сырья нужно на заданный выпуск в год. Для каждого звена выберите завод (если их несколько), как везти сырьё и нужен ли склад.",
+  "en": "Production chain from the game data: factories, workers and raw materials for the yearly output. For each link pick the factory (if there are several), how the goods travel and whether a warehouse is needed."
+ },
+ {
+  "ru": "продукт",
+  "en": "product"
+ },
+ {
+  "ru": "т в год",
+  "en": "t per year"
+ },
+ {
+  "ru": "год",
+  "en": "year"
+ },
+ {
+  "ru": "Год для выбора грузовиков, которые продаются.",
+  "en": "Year for picking the trucks on sale."
+ },
+ {
+  "ru": "авто: лента или грузовики",
+  "en": "auto: belt or trucks"
+ },
+ {
+  "ru": "грузовики",
+  "en": "trucks"
+ },
+ {
+  "ru": "привоз (не строить)",
+  "en": "delivered (not built)"
+ },
+ {
+  "ru": "своё здание",
+  "en": "own building"
+ },
+ {
+  "ru": "что",
+  "en": "what"
+ },
+ {
+  "ru": "т в сутки",
+  "en": "t per day"
+ },
+ {
+  "ru": "зданий",
+  "en": "buildings"
+ },
+ {
+  "ru": "рабочих",
+  "en": "workers"
+ },
+ {
+  "ru": "доставка",
+  "en": "delivery"
+ },
+ {
+  "ru": "склад",
+  "en": "storage"
+ },
+ {
+  "ru": "  (%.0f т/сут, %d раб.)",
+  "en": "  (%.0f t/day, %d workers)"
+ },
+ {
+  "ru": "привоз / своя добыча",
+  "en": "imported / own extraction"
+ },
+ {
+  "ru": "Авто — лента, если у поставщика есть выход на конвейер, а у завода вход; иначе грузовики.\\nГрузовики — поставщик встаёт у улицы, грузовики возят напрямую (у обоих зданий есть стоянки погрузки).\\nПривоз — звено не строится (ж/д, импорт, другой район).\\nСвоё здание — уже стоящее здание игрока: мод находит ближайшее и считает грузовики.",
+  "en": "Auto — a belt if the supplier has a conveyor output and the factory an input; otherwise trucks.\\nTrucks — the supplier stands at the street, trucks drive directly (both buildings have loading bays).\\nDelivered — the link is not built (rail, import, another district).\\nOwn building — a building of yours that already stands: the mod finds the nearest one and counts trucks."
+ },
+ {
+  "ru": "Буферный склад этого груза у улицы зоны (тип склада — по виду груза).",
+  "en": "Buffer warehouse for this cargo at the zone street (type by cargo kind)."
+ },
+ {
+  "ru": "Склад готовой продукции у улицы зоны.",
+  "en": "Warehouse for the final product at the zone street."
+ },
+ {
+  "ru": "Урожай в промзоне: %d средних полей и %d средних совхозов (оценка ~450 т с поля в год)",
+  "en": "Crops in the industrial zone: %d medium fields and %d medium farms (estimate ~450 t per field a year)"
+ },
+ {
+  "ru": "Всего рабочих %d  ·  электричество ≈ %.1f МВт",
+  "en": "Workers in total %d  ·  power ≈ %.1f MW"
+ },
+ {
+  "ru": "в зону: подстанций %d (по 2,5 МВт), трансформаторов %d (19 МВт), провода от трансформатора к подстанциям",
+  "en": "in the zone: substations %d (2.5 MW each), transformers %d (19 MW), wires from the transformer to the substations"
+ },
+ {
+  "ru": "Свободных рабочих в спланированном районе ≈ %d",
+  "en": "Free workers in the planned district ≈ %d"
+ },
+ {
+  "ru": "Грузовики",
+  "en": "Trucks"
+ },
+ {
+  "ru": "%s: своё здание не найдено на карте — поставьте его",
+  "en": "%s: own building not found on the map — build it"
+ },
+ {
+  "ru": "%s, %.0f т/сут, %.1f км%s: %s",
+  "en": "%s, %.0f t/day, %.1f km%s: %s"
+ },
+ {
+  "ru": " (своё здание)",
+  "en": " (own building)"
+ },
+ {
+  "ru": " (внутри зоны)",
+  "en": " (inside the zone)"
+ },
+ {
+  "ru": "В промзону ставится гараж для грузовиков; маршруты грузовикам игрок задаёт сам.",
+  "en": "A truck garage is put into the zone; the player sets the truck routes."
+ },
+ {
+  "ru": "Парки и благоустройство: памятники, фонтаны, аттракционы и площадки берутся из вкладки «Службы» (строки «Памятник», «Фонтан», «Парк», спорт). Здесь — сколько их на жителей.",
+  "en": "Parks and amenities: monuments, fountains, attractions and pitches come from the «Services» tab (rows Monument, Fountain, Park, sport). Here — how many per residents."
+ },
+ {
+  "ru": "на N жит.",
+  "en": "per N res."
+ },
+ {
+  "ru": "Язык интерфейса и названий зданий (названия берутся из файлов игры).",
+  "en": "Language of the interface and building names (names come from the game files)."
+ },
+ {
+  "ru": "Жильё",
+  "en": "Housing"
+ },
+ {
+  "ru": "расставлять остановки автоматически",
+  "en": "place stops automatically"
+ },
+ {
+  "ru": "Данные игры",
+  "en": "Game data"
+ },
+ {
+  "ru": "Перечитать местность и постройки игры",
+  "en": "Re-read the terrain and the game's buildings"
+ },
+ {
+  "ru": "Мод читает рельеф, здания и дороги участка один раз; после своих построек нажмите это.",
+  "en": "The mod reads the terrain, buildings and roads of the area once; press this after building something yourself."
+ },
+ {
+  "ru": "Территория",
+  "en": "Territory"
+ },
+ {
+  "ru": "%.1f га, %d точек",
+  "en": "%.1f ha, %d points"
+ },
+ {
+  "ru": "К плану",
+  "en": "To the plan"
+ },
+ {
+  "ru": "Перенести камеру к участку плана.",
+  "en": "Move the camera to the plan's area."
+ },
+ {
+  "ru": "участок не выбран",
+  "en": "no area selected"
+ },
+ {
+  "ru": "Кликайте по карте углы района любой формы, замкните кликом по первой точке.",
+  "en": "Click the corners of a district of any shape on the map, close it by clicking the first point."
+ },
+ {
+  "ru": "выровнять сетку по дорогам игры",
+  "en": "align the grid to game roads"
+ },
+ {
+  "ru": "Улицы плана идут вдоль дорог, которые уже есть в игре, главная улица ложится на самую длинную из них.",
+  "en": "Plan streets follow roads already in the game, the main street lies on the longest of them."
+ },
+ {
+  "ru": "по %d отрезкам дорог",
+  "en": "by %d road pieces"
+ },
+ {
+  "ru": "дорог игры рядом нет",
+  "en": "no game roads nearby"
+ },
+ {
+  "ru": "поворот застройки, °",
+  "en": "layout rotation, °"
+ },
+ {
+  "ru": "Рельеф",
+  "en": "Terrain"
+ },
+ {
+  "ru": "показывать крутые склоны (оранжевый > 12 %, красный > 25 %)",
+  "en": "show steep slopes (orange > 12 %, red > 25 %)"
+ },
+ {
+  "ru": "показывать выравнивание: объёмные здания и жёлтые линии среза / насыпи",
+  "en": "show levelling: solid buildings and yellow cut / fill lines"
+ },
+ {
+  "ru": "допустимый перепад под зданием, м",
+  "en": "allowed height difference under a building, m"
+ },
+ {
+  "ru": "Население",
+  "en": "Population"
+ },
+ {
+  "ru": "жителей",
+  "en": "residents"
+ },
+ {
+  "ru": "всего жителей",
+  "en": "all residents"
+ },
+ {
+  "ru": "свободных (без работающих в службах района × 3,1)",
+  "en": "free (without those working in the district's services × 3.1)"
+ },
+ {
+  "ru": "число выше — это",
+  "en": "the number above is"
+ },
+ {
+  "ru": "План на ~%d жителей: %d свободных + работающие в службах района",
+  "en": "Plan for ~%d residents: %d free + those working in the district's services"
+ },
+ {
+  "ru": "плотность застройки, %",
+  "en": "building density, %"
+ },
+ {
+  "ru": "Сжимает промежутки между зданиями (14 → 3 м) и полосы дорожек между рядами (9 → 5 м).\\nНа большой плотности игре может не хватить места под площадки у входов.",
+  "en": "Shrinks the gaps between buildings (14 → 3 m) and the footpath strips between rows (9 → 5 m).\\nAt high density the game may lack room for the aprons at the entrances."
+ },
+ {
+  "ru": "авто (по размеру домов)",
+  "en": "auto (by house size)"
+ },
+ {
+  "ru": "деревня / пригород: дома вдоль улиц",
+  "en": "village / suburb: houses along streets"
+ },
+ {
+  "ru": "микрорайоны: кварталы с дворами",
+  "en": "microdistricts: blocks with courtyards"
+ },
+ {
+  "ru": "параллельные полосы",
+  "en": "parallel strips"
+ },
+ {
+  "ru": "кварталы по периметру: дома по краю, двор под школу, сад и сквер",
+  "en": "perimeter blocks: houses along the edges, the courtyard for school, kindergarten and a square"
+ },
+ {
+  "ru": "тип застройки",
+  "en": "layout type"
+ },
+ {
+  "ru": "угловые секции (Г-образные дома на углах кварталов)",
+  "en": "corner sections (L-shaped houses in the block corners)"
+ },
+ {
+  "ru": "На тесном участке угловые секции забирают место у рядов — снимите галочку, если жители не помещаются.",
+  "en": "On a tight area the corner sections take room from the rows - untick if the residents do not fit."
+ },
+ {
+  "ru": "В игре нет Г-образных домов (нужно DLC с угловыми секциями).",
+  "en": "The game has no L-shaped houses (a DLC with corner sections is needed)."
+ },
+ {
+  "ru": "Деревня — улицы через две глубины участка, дома с обеих сторон фасадом к улице, службы раскиданы равномерно.\\nМикрорайоны — для многоэтажек: кварталы, дома по краю, во дворах школы и сады.",
+  "en": "Village — streets two lot depths apart, houses on both sides facing the street, services spread evenly.\\nMicrodistricts — for blocks of flats: blocks, houses on the edges, schools and kindergartens in the courtyards."
+ },
+ {
+  "ru": "своя котельная (а не только тепловые пункты)",
+  "en": "own boiler house (not only heat exchangers)"
+ },
+ {
+  "ru": "Малая котельная встаёт на участке дальше всего от центра (дым подальше от жилья), от неё тянется труба к тепловым пунктам.",
+  "en": "A small boiler house goes to the lot farthest from the centre (smoke away from the homes); a pipe runs from it to the heat exchangers."
+ },
+ {
+  "ru": "дорога по периметру зоны",
+  "en": "road round the zone"
+ },
+ {
+  "ru": "мягкие углы (дуга)",
+  "en": "soft corners (arc)"
+ },
+ {
+  "ru": "перекрёсток с усиками",
+  "en": "crossing with stubs"
+ },
+ {
+  "ru": "углы кольца",
+  "en": "ring corners"
+ },
+ {
+  "ru": "Улица вдоль всей границы участка (режим «деревня»); улицы внутри примыкают к ней.",
+  "en": "A street along the whole border of the area (village layout); the inner streets join it."
+ },
+ {
+  "ru": "застроить весь участок",
+  "en": "build up the whole area"
+ },
+ {
+  "ru": "Дома ставятся, пока помещаются, без оглядки на число жителей выше.",
+  "en": "Houses are placed while they fit, regardless of the number of residents above."
+ },
+ {
+  "ru": "зеркалить часть домов",
+  "en": "mirror some houses"
+ },
+ {
+  "ru": "Примерно каждый второй ряд домов (выбор по сиду) ставится зеркально — вход остаётся к дорожке, улица выглядит разнообразнее.",
+  "en": "About every other row of houses (chosen by the seed) is mirrored - the entrance still faces the footpath, the street looks less uniform."
+ },
+ {
+  "ru": "доворот домов, °",
+  "en": "house tilt, °"
+ },
+ {
+  "ru": "Каждый дом поворачивается на случайный угол до заданного (по сиду), насколько позволяет его участок. 0 — ровные ряды.",
+  "en": "Each house turns by a random angle up to this (by the seed), as far as its lot allows. 0 = straight rows."
+ },
+ {
+  "ru": "сид застройки",
+  "en": "layout seed"
+ },
+ {
+  "ru": "H-0 — обычный порядок. Другой номер перемешивает, какой дом и какая служба где стоит (при нескольких типах домов).",
+  "en": "H-0 — the plain order. Another number shuffles which house and which service stands where (with several house types)."
+ },
+ {
+  "ru": "Выбранные дома",
+  "en": "Selected houses"
+ },
+ {
+  "ru": "%s — %d жит.",
+  "en": "%s — %d res."
+ },
+ {
+  "ru": "Не выбрано ни одного дома — откройте вкладку «Дома».",
+  "en": "No house selected — open the «Houses» tab."
+ },
+ {
+  "ru": "брутализм",
+  "en": "brutalism"
+ },
+ {
+  "ru": "функционализм",
+  "en": "functionalism"
+ },
+ {
+  "ru": "модернизм",
+  "en": "modernism"
+ },
+ {
+  "ru": "современная промышленность",
+  "en": "modern industry"
+ },
+ {
+  "ru": "поиск по названию",
+  "en": "search by name"
+ },
+ {
+  "ru": "только выбранные",
+  "en": "selected only"
+ },
+ {
+  "ru": "жителей в доме",
+  "en": "residents per house"
+ },
+ {
+  "ru": "от %d",
+  "en": "from %d"
+ },
+ {
+  "ru": "до %d",
+  "en": "to %d"
+ },
+ {
+  "ru": "любой материал",
+  "en": "any material"
+ },
+ {
+  "ru": "Выбрать по фильтру",
+  "en": "Select by filter"
+ },
+ {
+  "ru": "Отмечает все дома, подходящие под фильтр, и снимает остальные.",
+  "en": "Ticks every house that passes the filter and unticks the rest."
+ },
+ {
+  "ru": "Снять все",
+  "en": "Clear all"
+ },
+ {
+  "ru": "иконки",
+  "en": "icons"
+ },
+ {
+  "ru": "таблица",
+  "en": "table"
+ },
+ {
+  "ru": "Дом",
+  "en": "House"
+ },
+ {
+  "ru": "Доля",
+  "en": "Share"
+ },
+ {
+  "ru": "Жителей",
+  "en": "Residents"
+ },
+ {
+  "ru": "Размер, м",
+  "en": "Size, m"
+ },
+ {
+  "ru": "Кач.",
+  "en": "Qual."
+ },
+ {
+  "ru": "Материал",
+  "en": "Material"
+ },
+ {
+  "ru": "Стиль",
+  "en": "Style"
+ },
+ {
+  "ru": "м³ на жит.",
+  "en": "m³ per res."
+ },
+ {
+  "ru": "Объём здания на одного жителя — чем меньше, тем дешевле стройка на человека\\n(игра считает стоимость по стенам и крыше модели).",
+  "en": "Building volume per resident — the smaller, the cheaper the construction per person\\n(the game prices walls and roof of the model)."
+ },
+ {
+  "ru": "Что строить в квартале и на сколько жителей одно здание.",
+  "en": "What to build in the district and how many residents per building."
+ },
+ {
+  "ru": "Что строить",
+  "en": "What to build"
+ },
+ {
+  "ru": "Здание",
+  "en": "Building"
+ },
+ {
+  "ru": "1 на N жит.",
+  "en": "1 per N res."
+ },
+ {
+  "ru": "нет в игре",
+  "en": "not in the game"
+ },
+ {
+  "ru": "%s  (%.0fx%.0f м)##%d",
+  "en": "%s  (%.0fx%.0f m)##%d"
+ },
+ {
+  "ru": "%s: нечего строить%s",
+  "en": "%s: nothing to build%s"
+ },
+ {
+  "ru": " (всё за экраном или за холмом)",
+  "en": " (all off screen or behind a hill)"
+ },
+ {
+  "ru": "Проложить в игре %s — %d отрезков (не видно ещё %d)",
+  "en": "Lay %s in the game — %d pieces (%d more not visible)"
+ },
+ {
+  "ru": "Проложить в игре %s — %d отрезков",
+  "en": "Lay %s in the game — %d pieces"
+ },
+ {
+  "ru": "Сначала выберите в игровом меню «Транспортная отрасль» %s.\\nМод сам протянет каждый отрезок игровым инструментом: двигает настоящий курсор и зажимает кнопку.\\nПанель на это время прячется, мышь не трогайте. Esc — остановить. Платит игра.\\nОтрезок к зданию начинается точно в его точке подключения, чтобы игра к ней привязалась.\\nПорядок: сначала улицы и подъезды, потом дорожки.\\nОтрезки, концы которых за экраном, под панелями игры или закрыты холмом, пропускаются —\\nподнимите камеру выше и смотрите на участок сверху. Камеру во время работы не двигайте.",
+  "en": "First pick %s in the game menu «Transport».\\nThe mod draws every piece with the game tool: it moves the real cursor and holds the button.\\nThe panel hides meanwhile, do not touch the mouse. Esc — stop. The game pays.\\nA piece to a building starts exactly at its connection point so the game snaps to it.\\nOrder: streets and driveways first, then footpaths.\\nPieces with ends off screen, under game panels or behind a hill are skipped —\\nraise the camera and look at the area from above. Do not move the camera while it works."
+ },
+ {
+  "ru": "Нечего строить.",
+  "en": "Nothing to build."
+ },
+ {
+  "ru": "Построено (проверено по сети игры): зданий %d из %d, дорог %d из %d отрезков, дорожек %d из %d отрезков, сетей %d из %d отрезков.",
+  "en": "Built (checked against the game network): buildings %d of %d, roads %d of %d pieces, footpaths %d of %d pieces, utilities %d of %d pieces."
+ },
+ {
+  "ru": " План закреплён: новый план — кнопкой «Пересобрать план».",
+  "en": " The plan is kept as built: a new plan comes from \\\"Rebuild plan\\\"."
+ },
+ {
+  "ru": " Разрывы: %d вход(ов) не связаны с улицей — отмечены красным.",
+  "en": " Gaps: %d entrance(s) not joined to the street — marked red."
+ },
+ {
+  "ru": "Выравниваю площадки под отклонённые здания…",
+  "en": "Levelling the sites of refused buildings…"
+ },
+ {
+  "ru": "Строю…",
+  "en": "Building…"
+ },
+ {
+  "ru": "строить коммуникации (вода, канализация, отопление, электричество)",
+  "en": "build utilities (water, sewage, heating, power)"
+ },
+ {
+  "ru": "Узлы: водораспределитель, канализационная станция, тепловой пункт, подстанция;\\nпо отдельности и с радиусами — во вкладке «Сети». Уже стоящие узлы рядом учитываются.",
+  "en": "Nodes: water distributor, sewage station, heat exchanger, substation;\\nindividually and with radii — on the «Utilities» tab. Nodes already standing nearby are taken into account."
+ },
+ {
+  "ru": "Построить всё сразу — %d зданий, улицы, подъезды, дорожки",
+  "en": "Build everything at once — %d buildings, streets, driveways, footpaths"
+ },
+ {
+  "ru": "Построить набросок — только улицы и %d остановок",
+  "en": "Build the sketch - streets and %d stops only"
+ },
+ {
+  "ru": "Считаю план… осталось ~%.0f с (прошло %.0f с, игра не замирает)",
+  "en": "Computing the plan... ~%.0f s left (%.0f s so far, the game keeps running)"
+ },
+ {
+  "ru": "Считаю план… заканчиваю (прошло %.0f с)",
+  "en": "Computing the plan... finishing (%.0f s so far)"
+ },
+ {
+  "ru": "Весь план ставится в игру одним действием, тем же способом, каким игра вставляет скопированную зону:\\nничего выбирать в меню стройки и кликать не нужно, камера может стоять как угодно.\\nПорядок: улицы, здания, подъезды, дорожки. Игра сама проверяет каждое место и берёт плату\\nв текущем режиме стройки. Где земля слишком неровная, мод выравнивает площадку и повторяет.",
+  "en": "The whole plan is put into the game in one action, the same way the game pastes a copied area:\\nno need to pick anything in the build menu or click, the camera can be anywhere.\\nOrder: streets, buildings, driveways, footpaths. The game checks every spot itself and charges\\nin the current construction mode. Where the ground is too uneven the mod levels the site and retries."
+ },
+ {
+  "ru": "Набросок: строятся только улицы и остановки / автостанции плана — кварталы остаются пустыми, дома, службы, дорожки и сети вы ставите сами.",
+  "en": "Sketch: only the plan's streets and stops / bus stations are built - the blocks stay empty, you place the houses, services, footpaths and networks yourself."
+ },
+ {
+  "ru": "строить только улицы и остановки",
+  "en": "build only the streets and stops"
+ },
+ {
+  "ru": "Вид остановки (обычная или автостанция) — во вкладке «Дороги».",
+  "en": "The stop kind (bus stop or bus station) is on the Roads tab."
+ },
+ {
+  "ru": "В наброске: улиц %.0f м, остановок %d",
+  "en": "In the sketch: streets %.0f m, stops %d"
+ },
+ {
+  "ru": "Кнопка внизу панели строит набросок, пока галочка стоит.",
+  "en": "The button at the bottom of the panel builds the sketch while this is ticked."
+ },
+ {
+  "ru": "Покрытие",
+  "en": "Surface"
+ },
+ {
+  "ru": "гравийная дорога",
+  "en": "gravel road"
+ },
+ {
+  "ru": "асфальтовая дорога",
+  "en": "asphalt road"
+ },
+ {
+  "ru": "асфальтовая с тротуарами",
+  "en": "asphalt with pavements"
+ },
+ {
+  "ru": "тропинка",
+  "en": "dirt trail"
+ },
+ {
+  "ru": "гравийная дорожка",
+  "en": "gravel footpath"
+ },
+ {
+  "ru": "асфальтовая дорожка",
+  "en": "asphalt footpath"
+ },
+ {
+  "ru": "улицы и подъезды",
+  "en": "streets and driveways"
+ },
+ {
+  "ru": "дорожки",
+  "en": "footpaths"
+ },
+ {
+  "ru": "Используется кнопкой «Построить всё сразу» внизу панели.",
+  "en": "Used by the «Build everything at once» button at the bottom of the panel."
+ },
+ {
+  "ru": "Зелёные точки — пешеходные входы зданий, оранжевые квадраты — подъезды для машин.",
+  "en": "Green dots — pedestrian entrances, orange squares — vehicle driveways."
+ },
+ {
+  "ru": "Зданиям нужна автодорога: %d — включите улицу ниже.",
+  "en": "Buildings that need a road: %d — enable the street below."
+ },
+ {
+  "ru": "Не удалось подвести автодорогу к зданиям: %d.",
+  "en": "Could not bring a road to buildings: %d."
+ },
+ {
+  "ru": "Не удалось подвести дорожку к зданиям: %d.",
+  "en": "Could not bring a footpath to buildings: %d."
+ },
+ {
+  "ru": "Построить в игре",
+  "en": "Build in the game"
+ },
+ {
+  "ru": "Стоп  ·  кликов сделано %d, шагов осталось %d",
+  "en": "Stop  ·  clicks done %d, steps left %d"
+ },
+ {
+  "ru": "улицы",
+  "en": "streets"
+ },
+ {
+  "ru": "тип дороги",
+  "en": "road type"
+ },
+ {
+  "ru": "подъезды к зданиям",
+  "en": "driveways to buildings"
+ },
+ {
+  "ru": "тип дороги (подъезд можно попроще)",
+  "en": "road type (a driveway can be simpler)"
+ },
+ {
+  "ru": "тип пешеходной дорожки",
+  "en": "footpath type"
+ },
+ {
+  "ru": "Улица через район",
+  "en": "Street through the district"
+ },
+ {
+  "ru": "без дороги (только дорожки)",
+  "en": "no road (footpaths only)"
+ },
+ {
+  "ru": "улица, 2 полосы",
+  "en": "street, 2 lanes"
+ },
+ {
+  "ru": "проспект, 4 полосы",
+  "en": "avenue, 4 lanes"
+ },
+ {
+  "ru": "вторая улица поперёк (перекрёсток в середине)",
+  "en": "second street across (crossroads in the middle)"
+ },
+ {
+  "ru": "улица через каждые, м (0 — одна)",
+  "en": "a street every, m (0 — one)"
+ },
+ {
+  "ru": "Вдоль улицы идут тротуары, дорожки кварталов сходятся к переходу у остановки.",
+  "en": "Pavements run along the street, the blocks' footpaths meet at the crossing by the stop."
+ },
+ {
+  "ru": "Остановки",
+  "en": "Stops"
+ },
+ {
+  "ru": "Пока есть дома дальше пешей доступности, мод добавляет остановку и заново делит главную улицу поровну между всеми.\\nПеретаскивание или ручное добавление выключает это.",
+  "en": "While houses are beyond walking distance the mod adds a stop and divides the main street evenly among all of them.\\nDragging or adding a stop by hand switches this off."
+ },
+ {
+  "ru": " — до %d пассажиров",
+  "en": " - up to %d passengers"
+ },
+ {
+  "ru": "только отметить место",
+  "en": "only mark the place"
+ },
+ {
+  "ru": "вид остановки",
+  "en": "stop type"
+ },
+ {
+  "ru": "Остановка ставится прямо на улицу: дорога проходит сквозь неё.\\nТроллейбусной нужна контактная сеть, трамвайной — рельсы на улице:\\nвыберите им подходящее покрытие улицы ниже.",
+  "en": "The stop is placed right on the street: the road runs through it.\\nA trolleybus stop needs overhead wires, a tram stop needs rails in the street:\\npick a fitting street surface below."
+ },
+ {
+  "ru": "Остановка %d",
+  "en": "Stop %d"
+ },
+ {
+  "ru": "убрать",
+  "en": "remove"
+ },
+ {
+  "ru": "Добавить остановку",
+  "en": "Add a stop"
+ },
+ {
+  "ru": "Остановку (синий кружок на карте) можно перетащить мышью:\\nулица пройдёт через неё, район перестроится.",
+  "en": "The stop (blue circle on the map) can be dragged with the mouse:\\nthe street will run through it, the district is rebuilt."
+ },
+ {
+  "ru": "Пешая доступность",
+  "en": "Walking distance"
+ },
+ {
+  "ru": "сколько идут до остановки, м",
+  "en": "walk to the stop, m"
+ },
+ {
+  "ru": "Дома дальше этого расстояния обводятся красным.",
+  "en": "Houses farther than this are outlined red."
+ },
+ {
+  "ru": "По правилам игры: дома берут воду, тепло и свет от узла в радиусе обслуживания, к самим домам линии не нужны. Труба соединяет только два здания, поэтому узлы висят на распределителях, а те идут цепочкой; провод среднего напряжения идёт от трансформатора прямо к подстанции (до 6 на трансформатор). Начало каждой цепочки и высокую сторону трансформатора подключаете вы — к своему источнику. Радиусы взяты из кода игры: вода, канализация и электричество 250 м, отопление 380 м (по прямой).",
+  "en": "By the game rules: houses take water, heat and power from a node within its service radius, the houses need no lines. A pipe joins only two buildings, so nodes hang on distributors which form a chain; a medium-voltage wire runs from a transformer straight to a substation (up to 6 per transformer). You connect the start of each chain and the high side of the transformer to your own source. Radii are taken from the game code: water, sewage and power 250 m, heating 380 m (straight line)."
+ },
+ {
+  "ru": "показывать",
+  "en": "show"
+ },
+ {
+  "ru": "кабель под землёй",
+  "en": "cable underground"
+ },
+ {
+  "ru": "своя подстанция",
+  "en": "own substation"
+ },
+ {
+  "ru": "учитывать уже стоящие узлы (свои или поставлю сам)",
+  "en": "take nodes already standing into account (mine or ones I place)"
+ },
+ {
+  "ru": "Узлы этой сети, которые уже стоят рядом, обслуживают дома в своём радиусе —\\nтам план новых узлов не ставит. Чтобы поставить узел самому, поставьте его и пересоберите план.",
+  "en": "Nodes of this network already standing nearby serve the houses in their radius —\\nthe plan places no new nodes there. To place a node yourself, build it and rebuild the plan."
+ },
+ {
+  "ru": "радиус узла, м",
+  "en": "node radius, m"
+ },
+ {
+  "ru": "Нагрузка по формуле игры: жилой дом — жители × 0,045; службы — (рабочие + специалисты) × 0,02.",
+  "en": "Load by the game formula: house — residents × 0.045; services — (workers + specialists) × 0.02."
+ },
+ {
+  "ru": "Нагрузка по формуле игры: жилой дом — жители × 0,7; службы — по рабочим и посетителям.",
+  "en": "Load by the game formula: house — residents × 0.7; services — by workers and visitors."
+ },
+ {
+  "ru": "Нагрузка по формуле игры: жилой дом — жители × 0,002 МВт; службы — по рабочим и посетителям, не меньше 0,05 МВт.",
+  "en": "Load by the game formula: house — residents × 0.002 MW; services — by workers and visitors, at least 0.05 MW."
+ },
+ {
+  "ru": "Узлов (%s): %d  ·  %s: %d  ·  линий %.0f м  ·  нагрузка %.0f %s",
+  "en": "Nodes (%s): %d  ·  %s: %d  ·  lines %.0f m  ·  load %.0f %s"
+ },
+ {
+  "ru": "трансформаторов",
+  "en": "transformers"
+ },
+ {
+  "ru": "распределителей",
+  "en": "distributors"
+ },
+ {
+  "ru": "Вне радиуса зданий: %d.",
+  "en": "Buildings out of radius: %d."
+ },
+ {
+  "ru": "Спрос района %.*f %s · самый загруженный узел %.0f %% (игра предупреждает с 90 %%, ёмкость узла %g)",
+  "en": "District demand %.*f %s · most loaded node %.0f %% (the game warns from 90 %%, node capacity %g)"
+ },
+ {
+  "ru": "Перегружено узлов: %d.",
+  "en": "Overloaded nodes: %d."
+ },
+ {
+  "ru": "Ночью район берёт из сети до %.2f МВт (освещение служб); ёмкость узлов это не меняет — учитывайте для электростанции.",
+  "en": "At night the district draws up to %.2f MW (service lighting); node capacity is unaffected — count it for the power plant."
+ },
+ {
+  "ru": "Не удалось проложить соединений: %d.",
+  "en": "Connections that could not be laid: %d."
+ },
+ {
+  "ru": "связать узлы трубами через распределители (опыт: игра гнёт такие трубы петлями)",
+  "en": "join nodes with pipes through distributors (experimental: the game bends such pipes into loops)"
+ },
+ {
+  "ru": "Отмеченные сети ставятся вместе со всем планом кнопкой мгновенной постройки. Каждый узел воды, канализации и тепла подключите к своей магистрали сами.",
+  "en": "Ticked networks are built together with the whole plan by the instant build button. Connect each water, sewage and heating node to your own main line yourself."
+ },
+ {
+  "ru": "Нарисуйте участок на карте.",
+  "en": "Draw the area on the map."
+ },
+ {
+  "ru": "Ничего не поместилось: отметьте дома, увеличьте участок или допустимый перепад.",
+  "en": "Nothing fits: tick houses, enlarge the area or the allowed height difference."
+ },
+ {
+  "ru": "Домов %d  ·  мест %d из %d  ·  служб %d",
+  "en": "Houses %d  ·  places %d of %d  ·  services %d"
+ },
+ {
+  "ru": "Свободных жителей ≈ %d (без работающих в службах района: %d мест × 3,1)",
+  "en": "Free residents ≈ %d (without those working in the district's services: %d jobs × 3.1)"
+ },
+ {
+  "ru": "Дорог %.0f м  ·  дорожек %.0f м  ·  срезать %.0f м³  ·  насыпать %.0f м³",
+  "en": "Roads %.0f m  ·  footpaths %.0f m  ·  cut %.0f m³  ·  fill %.0f m³"
+ },
+ {
+  "ru": "Рабочих мест в службах %d  ·  работников ≈ %d (60 %% жителей)",
+  "en": "Jobs in services %d  ·  workers ≈ %d (60 %% of residents)"
+ },
+ {
+  "ru": "Свободных рабочих для промышленности ≈ %d (95 %% заселения, минус службы района)",
+  "en": "Workers free for industry ≈ %d (95 %% occupancy, minus the district's services)"
+ },
+ {
+  "ru": "Дома подобраны автоматически: %s",
+  "en": "Houses picked automatically: %s"
+ },
+ {
+  "ru": "Переходы дорожек через улицы: готово %d, ждут достройки улиц %d (мод пробует каждые 30 с)",
+  "en": "Footpath crossings over the streets: done %d, waiting for the streets to be finished %d (the mod retries every 30 s)"
+ },
+ {
+  "ru": "Пешком до остановки до %.0f м — %d домов дальше %.0f м (обведены красным), добавьте остановку.",
+  "en": "On foot to a stop up to %.0f m — %d houses farther than %.0f m (red outline), add a stop."
+ },
+ {
+  "ru": "Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  до магазина не дальше %.0f м",
+  "en": "On foot along paths and streets: to a stop no farther than %.0f m  ·  to a shop no farther than %.0f m"
+ },
+ {
+  "ru": "До магазина не дальше %.0f м",
+  "en": "To a shop no farther than %.0f m"
+ },
+ {
+  "ru": "Домов без запланированного пути к остановке: %d (расстояние оценено по прямой)",
+  "en": "Houses with no planned way to a stop: %d (distance estimated straight)"
+ },
+ {
+  "ru": "магазина",
+  "en": "the shop"
+ },
+ {
+  "ru": "детсада",
+  "en": "the kindergarten"
+ },
+ {
+  "ru": "школы",
+  "en": "the school"
+ },
+ {
+  "ru": "До %s до %.0f м: %d домов дальше нормы %.0f м",
+  "en": "To %s up to %.0f m: %d houses beyond the norm of %.0f m"
+ },
+ {
+  "ru": "До %s не дальше %.0f м (норма %.0f м)",
+  "en": "To %s no farther than %.0f m (norm %.0f m)"
+ },
+ {
+  "ru": "Вмещается около %d жит., не влезло зданий: %d — нужен участок больше.",
+  "en": "Room for about %d residents, buildings that did not fit: %d — a bigger area is needed."
+ },
+ {
+  "ru": "Обойдено: крутые места %d раз, существующая застройка %d раз.",
+  "en": "Avoided: steep spots %d times, existing buildings %d times."
+ },
+ {
+  "ru": "Улицы обходят крутые места (> 15 %%): не проложено %.0f м.",
+  "en": "Streets go round steep spots (> 15 %%): %.0f m left out."
+ },
+ {
+  "ru": "Дороги игры: %d концов улиц подведено к ним, %d отрезков плана уже построено.",
+  "en": "Game roads: %d street ends joined to them, %d plan pieces already built."
+ },
+ {
+  "ru": "Загрязнение воздуха над участком: %.3f / %.3f (сетка игры, 200 м) — жителям вредно.",
+  "en": "Air pollution over the area: %.3f / %.3f (game grid, 200 m) — harmful to residents."
+ },
+ {
+  "ru": "Воздух над участком чистый (сетка загрязнения игры).",
+  "en": "The air over the area is clean (game pollution grid)."
+ },
+ {
+  "ru": "Пересобрать план",
+  "en": "Rebuild plan"
+ },
+ {
+  "ru": "Сначала нарисуйте участок на карте.",
+  "en": "Draw the area on the map first."
+ },
+ {
+  "ru": "Заново читает рельеф и расставляет здания, улицу и дорожки по всему участку.",
+  "en": "Re-reads the terrain and places buildings, the street and footpaths over the whole area."
+ },
+ {
+  "ru": "Выравниваю… осталось точек: %d",
+  "en": "Levelling… points left: %d"
+ },
+ {
+  "ru": "Выровнять землю под зданиями (сразу, бесплатно)",
+  "en": "Level the ground under the buildings (instant, free)"
+ },
+ {
+  "ru": "Землю под зданиями плана сразу ставит на высоту площадок. Бесплатно, без техники; отменить нельзя — сохранитесь заранее.",
+  "en": "Sets the ground under the plan's buildings to the site heights at once. Free, no machinery; cannot be undone — save first."
+ },
+ {
+  "ru": "Стоп  ·  поставлено %d, не вышло %d, осталось %d",
+  "en": "Stop  ·  placed %d, failed %d, left %d"
+ },
+ {
+  "ru": "Выберите в меню стройки игры: %s",
+  "en": "Pick in the game build menu: %s"
+ },
+ {
+  "ru": "Обычно мод сам замечает выбор и начинает ставить. Если не заметил — нажмите «Уже выбрано — ставить».",
+  "en": "Usually the mod notices the choice and starts placing. If not — press «Already picked — place»."
+ },
+ {
+  "ru": "Уже выбрано — ставить",
+  "en": "Already picked — place"
+ },
+ {
+  "ru": "Пропустить",
+  "en": "Skip"
+ },
+ {
+  "ru": "Стоп",
+  "en": "Stop"
+ },
+ {
+  "ru": "Повторить для пропущенных и не вставших зданий",
+  "en": "Retry the skipped and refused buildings"
+ },
+ {
+  "ru": "Построить в игре всё по очереди — %d зданий",
+  "en": "Build everything in the game one by one — %d buildings"
+ },
+ {
+  "ru": "Поставьте камеру так, чтобы весь участок был на экране, и не двигайте её.\\nМод по очереди называет здание — выберите его в игровом меню строительства.\\nДальше он сам поворачивает здание как на плане, наводит игровой курсор и кликает\\nво всех местах этого типа, затем называет следующее. Платит игра как обычно.\\nНа неровном месте мод удерживает кнопку, чтобы игра выровняла площадку.",
+  "en": "Put the camera so that the whole area is on screen and do not move it.\\nThe mod names the buildings one by one — pick each in the game build menu.\\nThen it turns the building as in the plan, aims the game cursor and clicks\\nat every spot of this type, then names the next one. The game pays as usual.\\nOn uneven ground the mod holds the button so the game levels the site."
+ },
+ {
+  "ru": "Все здания плана уже стоят в игре.",
+  "en": "All buildings of the plan already stand in the game."
+ },
+ {
+  "ru": ":: Планировщик квартала ::",
+  "en": ":: District Planner ::"
+ },
+ {
+  "ru": "Загрузите карту или сохранение, чтобы выбрать участок.",
+  "en": "Load a map or a save to choose an area."
+ },
+ {
+  "ru": "Участок",
+  "en": "Area"
+ },
+ {
+  "ru": "Дома",
+  "en": "Houses"
+ },
+ {
+  "ru": "Службы",
+  "en": "Services"
+ },
+ {
+  "ru": "Дороги",
+  "en": "Roads"
+ },
+ {
+  "ru": "Сети",
+  "en": "Utilities"
+ },
+ {
+  "ru": "Парки",
+  "en": "Parks"
+ },
+ {
+  "ru": "Готовые",
+  "en": "Ready"
+ },
+ {
+  "ru": "Набросок",
+  "en": "Sketch"
+ },
+ {
+  "ru": "Планировщик квартала (F8). Можно перетащить.",
+  "en": "District Planner (F8). Can be dragged."
+ },
+ {
+  "ru": "Настройки",
+  "en": "Settings"
+ },
+ {
+  "ru": "Инфраструктура: дороги по точкам",
+  "en": "Infrastructure: roads through points"
+ },
+ {
+  "ru": "Зона: что нужно, чтобы достроить, работники, выпуск",
+  "en": "Zone: what it takes to finish, workers, output"
+ },
+ {
+  "ru": "Удаление: снести всё в отмеченной зоне",
+  "en": "Delete: demolish everything in a marked zone"
+ },
+ {
+  "ru": "работа, чел.-дней",
+  "en": "work, man-days"
+ },
+ {
+  "ru": "доски",
+  "en": "boards"
+ },
+ {
+  "ru": "мех. компоненты",
+  "en": "mech. components"
+ },
+ {
+  "ru": "эл. компоненты",
+  "en": "el. components"
+ },
+ {
+  "ru": "цемент",
+  "en": "cement"
+ },
+ {
+  "ru": "алюминий",
+  "en": "aluminium"
+ },
+ {
+  "ru": "пластик",
+  "en": "plastics"
+ },
+ {
+  "ru": "электроника",
+  "en": "electronics"
+ },
+ {
+  "ru": "продукты",
+  "en": "food"
+ },
+ {
+  "ru": "одежда",
+  "en": "clothes"
+ },
+ {
+  "ru": "мясо",
+  "en": "meat"
+ },
+ {
+  "ru": "алкоголь",
+  "en": "alcohol"
+ },
+ {
+  "ru": "топливо",
+  "en": "fuel"
+ },
+ {
+  "ru": "нефть",
+  "en": "oil"
+ },
+ {
+  "ru": "уголь",
+  "en": "coal"
+ },
+ {
+  "ru": "железо",
+  "en": "iron"
+ },
+ {
+  "ru": "химикаты",
+  "en": "chemicals"
+ },
+ {
+  "ru": "ткань",
+  "en": "fabric"
+ },
+ {
+  "ru": "битум",
+  "en": "bitumen"
+ },
+ {
+  "ru": "урожай",
+  "en": "crops"
+ },
+ {
+  "ru": "скот",
+  "en": "livestock"
+ },
+ {
+  "ru": "вода",
+  "en": "water"
+ },
+ {
+  "ru": "электричество",
+  "en": "electricity"
+ },
+ {
+  "ru": "тепло",
+  "en": "heat"
+ },
+ {
+  "ru": "Сети и снабжение (когда всё достроено)",
+  "en": "Networks and supply (when everything is built)"
+ },
+ {
+  "ru": "Мест в жилье: %d, рабочих мест: %d (как выше, «когда всё достроено»)",
+  "en": "Housing places: %d, jobs: %d (as above, \\\"when everything is built\\\")"
+ },
+ {
+  "ru": "нужно",
+  "en": "needed"
+ },
+ {
+  "ru": "узлы в зоне",
+  "en": "nodes in the zone"
+ },
+ {
+  "ru": "%.2f МВт днём, %.2f ночью",
+  "en": "%.2f MW by day, %.2f at night"
+ },
+ {
+  "ru": "подстанций %d (%.1f МВт), нужно %d; трансформаторов %d",
+  "en": "substations %d (%.1f MW), needed %d; transformers %d"
+ },
+ {
+  "ru": "%.0f ед. (тепловой пункт = 1000)",
+  "en": "%.0f units (heating station = 1000)"
+ },
+ {
+  "ru": "тепловых пунктов %d (%.0f), нужно %d",
+  "en": "heating stations %d (%.0f), needed %d"
+ },
+ {
+  "ru": "%.1f м³",
+  "en": "%.1f m³"
+ },
+ {
+  "ru": "водоразборных узлов %d",
+  "en": "water distribution nodes %d"
+ },
+ {
+  "ru": "резервуаров стоков %d",
+  "en": "sewage tanks %d"
+ },
+ {
+  "ru": "канализация",
+  "en": "sewage"
+ },
+ {
+  "ru": "мусор",
+  "en": "waste"
+ },
+ {
+  "ru": "%.2f т в день",
+  "en": "%.2f t a day"
+ },
+ {
+  "ru": "контейнеров %d (радиус 125 м)",
+  "en": "containers %d (radius 125 m)"
+ },
+ {
+  "ru": "Электричество, тепло, вода и канализация — по формулам игры (ёмкость зданий: вода и стоки = жители × 0,045). Еда, товары и мусор — оценка по нормам на жителя, поправьте их ниже.",
+  "en": "Electricity, heat, water and sewage — by the game's formulas (building capacity: water and sewage = residents × 0.045). Food, goods and garbage — an estimate by per-resident norms, adjust them below."
+ },
+ {
+  "ru": "Зданий без данных в каталоге мода: %d",
+  "en": "Buildings without data in the mod's catalog: %d"
+ },
+ {
+  "ru": "Нормы на жителя, кг в день",
+  "en": "Per-resident norms, kg a day"
+ },
+ {
+  "ru": "Обведите зону: мод покажет, сколько нужно ресурсов, работы и денег, чтобы достроить всё в ней, и сколько зданиям нужно работников, что они потребляют и выпускают.",
+  "en": "Outline a zone: the mod shows the resources, work and money needed to finish everything in it, and the workers its buildings need, what they consume and produce."
+ },
+ {
+  "ru": "загрузка рабочих мест, %",
+  "en": "workplace load, %"
+ },
+ {
+  "ru": "людей на место (смены, круглосуточно)",
+  "en": "people per workplace (shifts, round the clock)"
+ },
+ {
+  "ru": "Слои карты и легенда",
+  "en": "Map layers and legend"
+ },
+ {
+  "ru": "здания",
+  "en": "buildings"
+ },
+ {
+  "ru": "названия",
+  "en": "names"
+ },
+ {
+  "ru": "входы и подключения",
+  "en": "entrances and connections"
+ },
+ {
+  "ru": "ж/д",
+  "en": "rail"
+ },
+ {
+  "ru": "конвейеры",
+  "en": "conveyors"
+ },
+ {
+  "ru": "вода / канализация",
+  "en": "water / sewage"
+ },
+ {
+  "ru": "отопление",
+  "en": "heating"
+ },
+ {
+  "ru": "провода",
+  "en": "wires"
+ },
+ {
+  "ru": "прочие сети",
+  "en": "other networks"
+ },
+ {
+  "ru": "деревья / кусты",
+  "en": "trees / bushes"
+ },
+ {
+  "ru": "жильё",
+  "en": "housing"
+ },
+ {
+  "ru": "магазины",
+  "en": "shops"
+ },
+ {
+  "ru": "школы, сады",
+  "en": "schools, kindergartens"
+ },
+ {
+  "ru": "медицина",
+  "en": "health care"
+ },
+ {
+  "ru": "культура",
+  "en": "culture"
+ },
+ {
+  "ru": "склады",
+  "en": "warehouses"
+ },
+ {
+  "ru": "транспорт",
+  "en": "transport"
+ },
+ {
+  "ru": "электростанции",
+  "en": "power plants"
+ },
+ {
+  "ru": "нефть, топливо",
+  "en": "oil, fuel"
+ },
+ {
+  "ru": "руда, металл",
+  "en": "ore, metal"
+ },
+ {
+  "ru": "лес, доски",
+  "en": "wood, boards"
+ },
+ {
+  "ru": "еда, сельхоз",
+  "en": "food, farming"
+ },
+ {
+  "ru": "химия, пластик",
+  "en": "chemicals, plastics"
+ },
+ {
+  "ru": "стройматериалы",
+  "en": "building materials"
+ },
+ {
+  "ru": "ткани, одежда",
+  "en": "fabric, clothes"
+ },
+ {
+  "ru": "ширина дорог с тротуарами, м",
+  "en": "width of roads with pavements, m"
+ },
+ {
+  "ru": "Стройплощадка — оранжевая штриховая обводка. Подключение: залитое — присоединено, полое с красной точкой — свободно. Въезд — серый шестиугольник, вход — синий круг, конвейер — фиолетовые треугольники, вода/канализация/отопление/провод — квадраты своего цвета.",
+  "en": "Construction site — orange dashed outline. Connection: filled — attached, hollow with a red dot — free. Vehicle entry — grey hexagon, entrance — blue circle, conveyor — purple triangles, water/sewage/heating/wire — squares of their colour."
+ },
+ {
+  "ru": "Зданий в зоне: %d, из них стройплощадок: %d",
+  "en": "Buildings in the zone: %d, construction sites: %d"
+ },
+ {
+  "ru": "Жильё: %d мест, из них в готовых домах %d, на стройках %d",
+  "en": "Housing: %d places, %d in finished houses, %d on sites"
+ },
+ {
+  "ru": "Живёт сейчас: %d взрослых (с детьми %d), свободно мест в готовых домах %d",
+  "en": "Living now: %d adults (%d with children), free places in finished houses %d"
+ },
+ {
+  "ru": "Рабочих мест: сейчас %d (занято %d)  ·  когда всё достроено %d",
+  "en": "Jobs: now %d (%d taken)  ·  when everything is built %d"
+ },
+ {
+  "ru": "Чтобы достроить",
+  "en": "To finish"
+ },
+ {
+  "ru": "Недостроенного в зоне нет.",
+  "en": "Nothing unfinished in the zone."
+ },
+ {
+  "ru": "ресурс",
+  "en": "resource"
+ },
+ {
+  "ru": "осталось",
+  "en": "left"
+ },
+ {
+  "ru": "всего",
+  "en": "total"
+ },
+ {
+  "ru": "купить остаток ₽ / $",
+  "en": "buy the rest ₽ / $"
+ },
+ {
+  "ru": "Материалы завезены на %.0f %%",
+  "en": "Materials delivered: %.0f %%"
+ },
+ {
+  "ru": "Купить недостающее: %.0f ₽ или %.0f $ (без работы)",
+  "en": "Buy what is missing: %.0f ₽ or %.0f $ (work not included)"
+ },
+ {
+  "ru": "Цены — закупочные из игры (меняются со временем). Какая из двух колонок цен игры — рубли, а какая — доллары, сверено не с окном торговли, а по коду; работа (чел.-дни) в деньги не пересчитана.",
+  "en": "Prices — the game's purchase prices (they change over time). Which of the game's two price columns is roubles and which is dollars was checked in the code, not in the trade window; labour (man-days) is not converted to money."
+ },
+ {
+  "ru": "Работники",
+  "en": "Workers"
+ },
+ {
+  "ru": "сейчас (готовые)",
+  "en": "now (finished)"
+ },
+ {
+  "ru": "когда всё достроено",
+  "en": "when everything is built"
+ },
+ {
+  "ru": "рабочих мест",
+  "en": "jobs"
+ },
+ {
+  "ru": "занято",
+  "en": "taken"
+ },
+ {
+  "ru": "свободно",
+  "en": "free"
+ },
+ {
+  "ru": "Когда всё достроено, при загрузке %d %%: %.0f работников, людей с учётом смен (×%.1f): %.0f",
+  "en": "When everything is built, at %d %% load: %.0f workers, people with shifts (×%.1f): %.0f"
+ },
+ {
+  "ru": "Потребление и выпуск в день",
+  "en": "Consumption and output a day"
+ },
+ {
+  "ru": "Производств в зоне нет.",
+  "en": "No production in the zone."
+ },
+ {
+  "ru": "потребление",
+  "en": "consumption"
+ },
+ {
+  "ru": "выпуск",
+  "en": "output"
+ },
+ {
+  "ru": "выпуск сейчас",
+  "en": "output now"
+ },
+ {
+  "ru": "Выпуск и потребление — по нормам зданий из файлов игры (на работника в день при полной работе); «сейчас» — по числу работающих.",
+  "en": "Output and consumption — by the buildings' norms from the game files (per worker a day at full work); \\\"now\\\" — by the number working."
+ },
+ {
+  "ru": "Зона##dp_zone",
+  "en": "Zone##dp_zone"
+ }
+]

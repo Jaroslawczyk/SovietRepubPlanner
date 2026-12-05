@@ -307,10 +307,19 @@ static bool InitOverlay(IDXGISwapChain* sc) {
     io.IniFilename = g_iniPath.c_str();
     ui::ApplyStyle();
     wchar_t win[MAX_PATH]; GetWindowsDirectoryW(win, MAX_PATH);
-    std::string font = WideToUtf8(std::wstring(win) + L"\\Fonts\\segoeui.ttf");
-    if (GetFileAttributesW((std::wstring(win) + L"\\Fonts\\segoeui.ttf").c_str()) == INVALID_FILE_ATTRIBUTES ||
-        !io.Fonts->AddFontFromFileTTF(font.c_str(), 19.0f, nullptr, io.Fonts->GetGlyphRangesCyrillic()))
-        io.Fonts->AddFontDefault();
+    // Segoe UI (Latin, Cyrillic, Arabic) with fallbacks merged in: Microsoft YaHei for Chinese, Tahoma for Arabic
+    // presentation forms. The atlas is dynamic (ImGui 1.92+), glyphs are rasterised when first used.
+    auto fontPath = [&](const wchar_t* f) { std::wstring p = std::wstring(win) + L"\\Fonts\\" + f;
+        return GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES ? std::string() : WideToUtf8(p); };
+    std::string font = fontPath(L"segoeui.ttf");
+    if (font.empty() || !io.Fonts->AddFontFromFileTTF(font.c_str(), 19.0f)) io.Fonts->AddFontDefault();
+    for (const wchar_t* f : { L"tahoma.ttf", L"msyh.ttc", L"simsun.ttc" }) {
+        std::string p = fontPath(f);
+        if (p.empty()) continue;
+        ImFontConfig cfg; cfg.MergeMode = true;
+        io.Fonts->AddFontFromFileTTF(p.c_str(), 19.0f, &cfg);
+        if (wcscmp(f, L"msyh.ttc") == 0) break;   // simsun only when YaHei is missing
+    }
 
     ImGui_ImplWin32_Init(g_hwnd);
     ImGui_ImplDX11_Init(g_dev, g_ctx);
