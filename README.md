@@ -320,7 +320,7 @@ at a pinned, tested commit. Output: `build\dinput8.dll` and `build\dinput8.map`.
 `SOVIET64.exe`.
 
 `powershell -NoProfile -File tools\make_release.ps1` builds and packs the player download
-`buildelease\DistrictPlanner-<version>.zip` (the DLL + `INSTALL.txt`), the file attached to a GitHub release.
+`build\release\DistrictPlanner-<version>.zip` (the DLL + `INSTALL.txt`), the file attached to a GitHub release.
 
 Offline test harnesses (no game needed): `tools\plan_test.bat` and `tools\park_test.bat` compile the planner with
 a stubbed engine and render the plan to a PNG.
