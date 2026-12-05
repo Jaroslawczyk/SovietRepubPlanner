@@ -890,5 +890,13 @@
  "брутализм": "Brutalismus",
  "функционализм": "Funktionalismus",
  "модернизм": "Moderne",
- "современная промышленность": "moderne Industrie"
+ "современная промышленность": "moderne Industrie",
+ ", входы украшений подключены: %d/%d": ", Eingänge der Dekorationen angeschlossen: %d/%d",
+ "Какие памятники и сколько": "Welche Denkmäler und wie viele",
+ "Галочка — можно ставить. Число: 0 — сколько решит набор, иначе ровно столько (если поместятся). Фонтаны — только с водой рядом.": "Angehakt - darf gesetzt werden. Zahl: 0 - so viele, wie das Set entscheidet, sonst genau so viele (wenn sie passen). Brunnen nur mit Wasser in der Nähe.",
+ "Все": "Alle",
+ "Ни одного": "Keine",
+ "Сбросить##deco": "Zurücksetzen##deco",
+ "подключений у объекта": "Anschlüsse pro Objekt",
+ "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Wie viele Eingänge jedes Denkmals mit einem Fußweg verbunden werden: von 1 bis zu allen Anschlusspunkten. Es werden die kürzesten Verbindungen im Park genommen."
 }

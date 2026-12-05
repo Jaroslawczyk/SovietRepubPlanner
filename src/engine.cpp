@@ -1411,6 +1411,7 @@ static void TreeResult(size_t slot, int code) { std::lock_guard<std::mutex> l(g_
 void InstantResults(std::vector<int>& codes) { std::lock_guard<std::mutex> l(g_instMx); codes = g_instRes; }
 // Runs on the game's own update thread (from one of its per-frame input polls).
 static bool RoadRepair(V3 at, int roadType);
+static bool PedRepair(V3 at, int pathType, int want);
 // Access street (job kind 7): from a loose street end at `a` to the end of a game road within 400 m. The nearest
 // ends are tried in turn; every piece (<= 50 m) is asked of the game first (probe), and only a way the game accepts
 // as a whole is built - a half-built access would leave a dead stub.
@@ -2018,6 +2019,9 @@ static void GameThreadTick() {
             { std::lock_guard<std::mutex> l(g_treeMx); g_treeQ.push_back({ j.type, j.a, at }); }
             continue;
         }
+        if (j.kind == 19) {     // footpath entrance check / repair for the building standing at j.a (j.lineType path kind)
+            code = PedRepair(j.a, j.lineType, j.sub) ? 1 : 0;
+        } else
         if (j.kind == 5) {      // driveway check / repair for the building standing at j.a
             code = RoadRepair(j.a, j.lineType) ? 1 : 0;
             diag::Count("build.driveway", code == 1);
@@ -2734,6 +2738,66 @@ static bool RoadRepair(V3 at, int roadType) {
     }
     Log("road repair: '%s' at %.0f %.0f - no driveway the game accepts (%d probes)", nm, at.x, at.z, probes);
     return false;
+}
+// Footpath entrances (connection kind 2) of the building standing at `at` that the game left unattached
+// (+0x28 null) get a footpath to the nearest footpath net point the game accepts (probe first) - straight, else
+// through one bend. Parks (user, 2026-12-05: "the footpath is there but not joined to the monument"): the planned
+// links were refused when the game snapped their start onto a path. Returns true when every entrance is attached.
+static bool PedJoined(BYTE* bl, V3 ex) {
+    BYTE* cv[2]; if (!ReadMem(bl + 0xa10, cv, 16)) return false;
+    for (BYTE* c = cv[0]; c && c < cv[1]; c += gx::CS()) {
+        int kind; V3 p; void* att;
+        if (!ReadMem(c, &kind, 4) || !ReadMem(c + 8, &p, 12) || !ReadMem(c + 0x28, &att, 8)) continue;
+        if (kind == 2 && hypotf(p.x - ex.x, p.z - ex.z) < 1.0f) return att != nullptr;
+    }
+    return false;
+}
+static bool PedRepair(V3 at, int pathType, int want) {   // want: entrances that must be joined (0 = all)
+    int n = gx::NearBuildings(at, 4.0f);
+    BYTE* bl = nullptr;
+    static NodeVec_t gp = (NodeVec_t)GetProcAddress(GetModuleHandleW(L"C3DDLL64.dll"), "?GetPosition@C3D_NODE@@QEAA?AVC3DVECTOR3@@XZ");
+    for (int q = 0; q < n && gp; ++q) { V3 p{}; gp(gx::g_near[q] + 0x320, &p); if (hypotf(p.x - at.x, p.z - at.z) < 2.5f) { bl = gx::g_near[q]; break; } }
+    if (!bl) { Log("path repair: no building at %.0f %.0f", at.x, at.z); return false; }
+    const char* nm = *(const char**)(bl + 0x318);
+    std::vector<V3> loose; int joinedNow = 0, total = 0;
+    {   BYTE* c0 = *(BYTE**)(bl + 0xa10); BYTE* c1 = *(BYTE**)(bl + 0xa18);
+        for (BYTE* c = c0; c && c < c1; c += gx::CS()) if (*(int*)c == 2) { ++total; if (*(void**)(c + 0x28)) ++joinedNow; else loose.push_back(*(V3*)(c + 8)); } }
+    int need = want > 0 ? std::min(want, total) : total;
+    if (joinedNow >= need) return true;
+    // entrances of one object closer than 8 m share a link: the game attaches both to one piece
+    const char* tn = pathType < 0 ? "pedestrianway_mud" : pathType == 0 ? "pedestrianway" : "pedestrianway_asplhalt";
+    std::vector<std::vector<V3>> L; ListNetLines(0xf968, L);
+    int probes = 0, fixed = 0;
+    auto P = [&](V3 p, V3 q) { if (probes >= 30 || g_repairBudget <= 0) return false; ++probes; --g_repairBudget; return gx::LineProbe(0xf968, pathType, 0, -20, tn, p, q); };
+    auto Bd = [&](V3 p, V3 q) { return gx::LineRaw(0xf968, pathType, 0, -20, tn, p, q) == 1; };
+    for (auto& ex : loose) {
+        if (joinedNow + fixed >= need) break;
+        if (PedJoined(bl, ex)) { ++fixed; continue; }       // joined by the previous entrance's link
+        std::vector<V3> T;
+        for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
+            float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, len = hypotf(dx, dz);
+            for (float t = 0; t <= len; t += 2.5f) { V3 p{ l[k].x + dx * t / std::max(len, 0.01f), 0, l[k].z + dz * t / std::max(len, 0.01f) }; float d = hypotf(p.x - ex.x, p.z - ex.z); if (d >= 6 && d <= 45) { p.y = TerrainHeight(p.x, p.z); T.push_back(p); } }
+        }
+        std::sort(T.begin(), T.end(), [&](const V3& p, const V3& q) { return hypotf(p.x - ex.x, p.z - ex.z) < hypotf(q.x - ex.x, q.z - ex.z); });
+        bool ok = false;
+        for (size_t k = 0; k < T.size() && k < 20 && !ok; ++k) if (P(ex, T[k]) && Bd(ex, T[k])) ok = PedJoined(bl, ex);
+        for (float rad : { 7.0f, 10.0f }) for (int a2 = 0; a2 < 16 && !ok; ++a2) {
+            float an = a2 * 0.3927f; V3 m{ ex.x + cosf(an) * rad, 0, ex.z + sinf(an) * rad }; m.y = TerrainHeight(m.x, m.z);
+            if (!P(ex, m)) continue;
+            for (size_t k = 0, tried = 0; k < T.size() && tried < 8; ++k) {
+                float d1x = m.x - ex.x, d1z = m.z - ex.z, d2x = T[k].x - m.x, d2z = T[k].z - m.z, l2 = hypotf(d2x, d2z);
+                if (l2 < 6 || (d1x * d2x + d1z * d2z) / (rad * l2) < 0.3f) continue;
+                ++tried;
+                if (!P(m, T[k])) continue;
+                if (Bd(ex, m)) { Bd(m, T[k]); ok = PedJoined(bl, ex); }
+                break;
+            }
+        }
+        if (ok) ++fixed;
+        Log("path repair: '%s' entrance %.1f %.1f %s (%d probes)", nm, ex.x, ex.z, ok ? "joined" : "NOT JOINED", probes);
+    }
+    diag::Count("path.entrance_attached", joinedNow + fixed >= need);
+    return joinedNow + fixed >= need;
 }
 void ListBuildings(std::vector<WorldBld>& out) {
     out.clear();

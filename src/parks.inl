@@ -56,6 +56,28 @@ int   g_parkStyle = 1;
 int   g_parkDensity = 50, g_parkDecor = 50;     // 0..100: trees and pitches (0 = no trees); statues and fountains (0 = none)
 unsigned g_parkSeed = 1;                        // variant number in the seed P-<style>-<step>-<density>-<decor>-<n>
 char  g_parkSeedText[64] = "";
+// Which monuments / statues / fountains a park may use and how many of each (user, 2026-12-05: "in a park you cannot
+// choose which monuments may be used and which not, and how many of them"). Key = building id; count 0 = as the
+// set decides, N = exactly N (as far as they fit). Nothing in the map = every one allowed, set's choice.
+// how many footpath links each decoration gets (user, 2026-12-05: "choose the number of connections to objects, from 1
+// to the object's number of connection points"); 0 = all its entrances
+int g_parkLinksPer = 0;
+// a link stays inside the park: sampled every 1.5 m from 2 m off the entrance (paths that went round outside the
+// park's frame to an entrance on its outer side, user screenshot 2026-12-05)
+bool ParkFree(float u, float v);
+static bool ParkLinkInside(float u1, float v1, float u2, float v2) {
+    float L = hypotf(u2 - u1, v2 - v1); if (L < 0.1f) return true;
+    for (float t = std::min(2.0f, L); t <= L; t += 1.5f) { float u = u1 + (u2 - u1) * t / L, v = v1 + (v2 - v1) * t / L; if (!ParkFree(u, v)) return false; }
+    return true;
+}
+struct ParkDecoPick { bool use = true; int count = 0; };
+std::map<std::string, ParkDecoPick> g_parkDecoPick;
+static bool IsParkDeco(const std::string& id) {
+    std::string k = id; for (auto& c : k) c = (char)tolower((unsigned char)c);
+    return k.rfind("monument", 0) == 0 || k.rfind("fountain", 0) == 0 || k.rfind("statue", 0) == 0;
+}
+static bool ParkDecoAllowed(const std::string& id) { auto it = g_parkDecoPick.find(id); return it == g_parkDecoPick.end() || it->second.use; }
+static int ParkDecoCount(const std::string& id) { auto it = g_parkDecoPick.find(id); return it == g_parkDecoPick.end() || !it->second.use ? 0 : it->second.count; }
 struct ParkRnd { unsigned s; float operator()() { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; } };
 void ParkSeedCompose() { snprintf(g_parkSeedText, sizeof(g_parkSeedText), "P-%d-%d-%d-%d-%u", g_parkStyle + 1, (int)g_parkStep, g_parkDensity, g_parkDecor, g_parkSeed); }
 bool ParkSeedParse(const char* s) {
@@ -70,7 +92,7 @@ int   g_parkJobsT = 0;
 const char* kParkTrees[] = { "strom", "strom", "topol", "pine2", "pine3", "kriak", "kriak2" };
 int   g_parkPathKind = 1;                       // 0 trail, 1 gravel, 2 asphalt
 int   g_parkRun = 0;                            // 1 = jobs queued
-int   g_parkJobsB = 0, g_parkJobsP = 0;
+int   g_parkJobsB = 0, g_parkJobsP = 0, g_parkJobsE = 0;   // E: decoration entrance checks (job kind 19)
 std::vector<int> g_parkKinds;      // per queued park job: 0 decoration, 1 footpath piece, 2 tree
 std::vector<eng::InstantJob> g_parkJobList;      // the queued jobs (refused footpaths go to g_crossPending)
 extern std::vector<eng::InstantJob> g_crossPending;
@@ -208,13 +230,27 @@ void GenPark() {
     }
     // the style's decorations: the main one in the middle, small ones over the park, pitches and attractions
     std::vector<int> centre, small, sport;
-    auto add = [&](std::vector<int>& to, std::initializer_list<const char*> ids) { for (auto id : ids) { int t = ParkType(id); if (t >= 0) to.push_back(t); } };
+    auto add = [&](std::vector<int>& to, std::initializer_list<const char*> ids) { for (auto id : ids) { int t = ParkType(id); if (t >= 0 && ParkDecoAllowed(id)) to.push_back(t); } };
     const bool fount = g_parkFount && p.water, statues = deco > 0.01f;
     if (S.decor == 2 && statues) add(centre, { "monument_statue_big", "monument_star" });
     if (fount) add(centre, { "fountain1", "fountain2", "fountain3" });
     if (statues) add(centre, { "monument_statue_big", "monument_star", "monument_statue_small" });
     if (fount && S.decor != 2) add(small, { "fountain3" });
     if (statues) add(small, { "monument_statue_small", "monument_molotok1", "monument_molotok2", "monument_emblem", "monument_star" });
+    // decorations given a fixed count (any monument / statue of the game, DLC too); fountains only with water
+    std::vector<std::pair<int, int>> fixedDeco;             // type, wanted count
+    for (size_t t = 0; t < all.size(); ++t) {
+        int n = IsParkDeco(all[t].id) ? ParkDecoCount(all[t].id) : 0;
+        if (n <= 0) continue;
+        std::string k = all[t].id; for (auto& c : k) c = (char)tolower((unsigned char)c);
+        if (k.rfind("fountain", 0) == 0 && !p.water) continue;
+        fixedDeco.push_back({ (int)t, n });
+        if (std::find(small.begin(), small.end(), (int)t) == small.end() && std::find(centre.begin(), centre.end(), (int)t) == centre.end()) small.push_back((int)t);
+    }
+    auto decoFull = [&](int t) {                            // a fixed count reached
+        for (auto& f : fixedDeco) if (f.first == t) { int n = 0; for (auto& it : p.items) n += it.type == t; return n >= f.second; }
+        return false;
+    };
     int wheel = S.sport == 2 ? ParkType("co_ferris_wheel") : -1;
     if (S.sport >= 1) add(sport, { "playground_football", "playground_tenis2" });   // the big old court is not in the game's menu
     if (centre.size() > 1 && rnd() < 0.5f) std::swap(centre[0], centre[1]);        // variant: the other main decoration
@@ -462,6 +498,7 @@ void GenPark() {
     auto place = [&](float bu, float bv, const std::vector<int>& list, int start) {
         for (size_t k = 0; k < list.size(); ++k) {
             int t = list[(start + k) % list.size()];
+            if (decoFull(t)) continue;
             // the partner across the nearest path, and the orientation that mirrors it
             int wantRot = -1; bool wantMir = false;
             {   float bd = 1e9f; const PathSeg* ns = nullptr;
@@ -487,6 +524,7 @@ void GenPark() {
                     // an entrance closer than 7.5 m to a path cannot be linked: the game snaps the link's start onto the
                     // path and refuses it (entrance 5.4 m off - 4 links refused; 8 m off - built, 2026-12-01)
                     sc += md < 7.5f ? 40 + (7.5f - md) : md; ++ne;
+                    if (!ParkFree(eu, ev)) sc += 100;            // entrance outside the park: its link would leave the frame
                 }
                 if (ne) sc /= ne;
                 if (rot == wantRot && (mir != 0) == wantMir) sc -= g_parkMirror ? 4.0f : 1.0f;   // the symmetric partner
@@ -523,12 +561,25 @@ void GenPark() {
         for (auto& s : spots) if (place(s.at.u, s.at.v, small, s.hint < 0 ? smallNo : s.hint)) ++smallNo;
         for (auto& b : blocks) if (rnd() < deco * 0.8f && place(b.u, b.v, small, smallNo)) ++smallNo;
     }
+    // fixed counts not reached yet: more spots over the free ground, near the paths first (short links)
+    for (auto& f : fixedDeco) {
+        int have = 0; for (auto& it : p.items) have += it.type == f.first;
+        if (have >= f.second) continue;
+        std::vector<std::pair<float, V2>> cand;
+        for (float v = a.minV + 6; v < a.maxV; v += 6) for (float u = a.minU + 6; u < a.maxU; u += 6) if (ParkFree(u, v)) {
+            float md = 1e9f; for (auto& s : p.paths) md = std::min(md, SegDist(s, u, v));
+            cand.push_back({ fabsf(md - 12) + rnd() * 4, { u, v } });
+        }
+        std::sort(cand.begin(), cand.end(), [](auto& x, auto& y) { return x.first < y.first; });
+        for (auto& c : cand) { if (have >= f.second) break; if (place(c.second.u, c.second.v, { f.first }, 0)) ++have; }
+        if (have < f.second) Log("park: %s - %d of %d fit", all[f.first].id.c_str(), have, f.second);
+    }
     // every footpath entrance of every decoration joined to the nearest path (user, 2026-11-30: "buildings in parks
     // are not joined to the footpath, or not all"); entrances under 6 m apart share one link; a link shorter than the
     // game's 5.5 m minimum lands further along the path
     int itemLinks = 0, itemFree = 0;
     for (auto& it : p.items) {
-        std::vector<V2> done;
+        std::vector<V2> done; std::vector<std::pair<float, PathSeg>> got;
         for (auto& c : all[it.type].conns) {
             if (c.kind != 0) continue;
             V2 o = ParkTurn(it.rot, c.x, it.mir ? -c.z : c.z);
@@ -552,10 +603,13 @@ void GenPark() {
                 if (hypotf(qu - s.u1, qv - s.v1) < 5 && hypotf(s.u1 - su, s.v1 - sv) >= 6.5f) { qu = s.u1; qv = s.v1; }
                 else if (hypotf(qu - s.u2, qv - s.v2) < 5 && hypotf(s.u2 - su, s.v2 - sv) >= 6.5f) { qu = s.u2; qv = s.v2; }
                 d = hypotf(qu - su, qv - sv);
-                if (d >= 6.0f && d < bestL) { bestL = d; best = { su, sv, qu, qv }; }
+                if (d >= 6.0f && d < bestL && ParkLinkInside(su, sv, qu, qv)) { bestL = d; best = { su, sv, qu, qv }; }
             }
-            if (bestL < 45) { p.links.push_back(best); done.push_back({ su, sv }); ++itemLinks; } else ++itemFree;
+            if (bestL < 45) { got.push_back({ bestL, best }); done.push_back({ su, sv }); } else ++itemFree;
         }
+        std::sort(got.begin(), got.end(), [](auto& x, auto& y) { return x.first < y.first; });
+        size_t keep = g_parkLinksPer > 0 ? std::min(got.size(), (size_t)g_parkLinksPer) : got.size();
+        for (size_t k = 0; k < keep; ++k) { p.links.push_back(got[k].second); ++itemLinks; }
     }
     // outer ends led to the nearest street (crossing it: the game joins a footpath to a finished road only by a
     // crossing) or footpath, up to 35 m away
@@ -939,6 +993,15 @@ void ParkBuild() {
     }
     for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] < (int)p.paths.size()) addPiece(pieces[k]);
     for (size_t k = 0; k < pieces.size(); ++k) if (lineOf[k] >= (int)p.paths.size()) addPiece(pieces[k]);
+    // then every decoration's footpath entrances are read back from the game and joined where the game left them
+    // loose (user, 2026-12-05: "the footpath is there but not joined to the monument")
+    g_parkJobsE = 0;
+    for (auto& it : p.items) {
+        bool ped = false; for (auto& c : all[it.type].conns) ped |= c.kind == 0;
+        if (!ped) continue;
+        eng::InstantJob j; j.kind = 19; j.lineType = g_parkPathKind - 1; j.sub = g_parkLinksPer;   // sub: entrances wanted (0 = all) j.a = LocalToWorld(p.a, it.ou, it.ov, 0);
+        jobs.push_back(j); g_parkKinds.push_back(3); ++g_parkJobsE;
+    }
     g_parkJobsB = (int)p.items.size();
     g_parkJobsP = (int)pieces.size() + (int)p.ringRoads.size() + (int)p.surf.size();
     for (auto& t : p.trees) {           // trees last: the game plants saplings that grow over time
@@ -955,10 +1018,11 @@ void ParkBuild() {
 void ParkTick() {
     if (g_parkRun == 1 && !eng::InstantBusy()) {
         std::vector<int> c; eng::InstantResults(c);
-        int b = 0, l = 0, tr = 0;
-        for (size_t i = 0; i < c.size() && i < g_parkKinds.size(); ++i) { int k = g_parkKinds[i]; if (k == 0) b += c[i] == -1; else if (k == 1) l += c[i] == 1; else tr += c[i] == 1; }
-        char t[200]; snprintf(t, sizeof(t), T("Построено: украшений %d/%d, дорожек %d/%d, деревьев %d/%d"), b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
-        g_parkNote = t; g_parkRun = 0;
+        int b = 0, l = 0, tr = 0, en = 0;
+        for (size_t i = 0; i < c.size() && i < g_parkKinds.size(); ++i) { int k = g_parkKinds[i]; if (k == 0) b += c[i] == -1; else if (k == 1) l += c[i] == 1; else if (k == 3) en += c[i] == 1; else tr += c[i] == 1; }
+        char t[300]; snprintf(t, sizeof(t), T("Построено: украшений %d/%d, дорожек %d/%d, деревьев %d/%d"), b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
+        g_parkNote = t;
+        if (g_parkJobsE) { snprintf(t, sizeof(t), T(", входы украшений подключены: %d/%d"), en, g_parkJobsE); g_parkNote += t; } g_parkRun = 0;
         {   // refused footpath pieces (links over streets still under construction) are retried every 30 s like the
             // district's crossings (user, 2026-12-01: park paths stopped short of the road)
             // only pieces ending at a road (a crossing waiting for the street); others would never be taken
@@ -971,7 +1035,7 @@ void ParkTick() {
                 if (g_parkKinds[i] == 1 && c[i] != 1 && g_parkJobList[i].kind == 2 && (nearRoad(g_parkJobList[i].a) || nearRoad(g_parkJobList[i].b))) { g_crossPending.push_back(g_parkJobList[i]); ++w; }
             if (w) Log("park: %d refused footpath pieces wait for their streets (retried every 30 s)", w);
         }
-        Log("park summary: decorations %d/%d, footpaths %d/%d, trees %d/%d", b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT);
+        Log("park summary: decorations %d/%d, footpaths %d/%d, trees %d/%d, entrances joined %d/%d", b, g_parkJobsB, l, g_parkJobsP, tr, g_parkJobsT, en, g_parkJobsE);
         diag::Count("park.trees_all_ok", tr == g_parkJobsT);
     }
     // test: DistrictPlanner.parktest = a 160 x 110 m park in the middle of the screen, generated and built
@@ -1130,6 +1194,32 @@ void ParkPanel() {
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("шаг дорожек, м")), &g_parkStep, 16, 90, "%.0f");
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("плотность: деревья, площадки")), &g_parkDensity, 0, 100, "%d %%");
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderInt(NL(T("декор: памятники, статуи, фонтаны")), &g_parkDecor, 0, 100, "%d %%");
+    {   int maxE = 1;                                   // the most footpath entrances any decoration has
+        for (auto& t : catalog::All()) if (IsParkDeco(t.id)) { int n = 0; for (auto& c : t.conns) n += c.kind == 0; maxE = std::max(maxE, n); }
+        int v = g_parkLinksPer > 0 ? g_parkLinksPer : maxE;
+        ImGui::SetNextItemWidth(FitW(200));
+        if (ImGui::SliderInt(NL(T("подключений у объекта")), &v, 1, maxE)) { g_parkLinksPer = v >= maxE ? 0 : v; re = true; }
+        ImGui::SetItemTooltip("%s", T("Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка."));
+    }
+    if (ImGui::CollapsingHeader(T("Какие памятники и сколько"))) {
+        ImGui::TextDisabled("%s", T("Галочка — можно ставить. Число: 0 — сколько решит набор, иначе ровно столько (если поместятся). Фонтаны — только с водой рядом."));
+        if (ImGui::SmallButton(T("Все"))) { for (auto& e : g_parkDecoPick) e.second.use = true; re = true; }
+        FlowSameLine(); if (ImGui::SmallButton(T("Ни одного"))) { for (auto& t : catalog::All()) if (IsParkDeco(t.id)) g_parkDecoPick[t.id].use = false; re = true; }
+        FlowSameLine(); if (ImGui::SmallButton(T("Сбросить##deco"))) { g_parkDecoPick.clear(); re = true; }
+        const auto& all = catalog::All();
+        for (size_t t = 0; t < all.size(); ++t) {
+            if (!IsParkDeco(all[t].id)) continue;
+            ImGui::PushID((int)t);
+            ParkDecoPick& pk = g_parkDecoPick[all[t].id];
+            if (void* ic = Icon(all[t].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(28, 28)); FlowSameLine(); }
+            re |= ImGui::Checkbox("##use", &pk.use); FlowSameLine();
+            ImGui::BeginDisabled(!pk.use);
+            ImGui::SetNextItemWidth(90); if (ImGui::InputInt("##n", &pk.count, 1, 5)) { pk.count = std::clamp(pk.count, 0, 50); re = true; }
+            ImGui::EndDisabled();
+            FlowSameLine(); ImGui::TextUnformatted(all[t].name.c_str());
+            ImGui::PopID();
+        }
+    }
     ImGui::TextUnformatted(T("сид")); FlowSameLine();
     re |= SeedRow("park", g_parkSeedText, sizeof(g_parkSeedText), ParkSeedCompose, ParkSeedParse, g_parkSeed);
     const char* kinds[] = { T("тропа"), T("гравий"), T("асфальт") };

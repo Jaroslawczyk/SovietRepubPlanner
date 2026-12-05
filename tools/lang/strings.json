@@ -520,6 +520,10 @@
   "en": "Built: decorations %d/%d, footpaths %d/%d, trees %d/%d"
  },
  {
+  "ru": ", входы украшений подключены: %d/%d",
+  "en": ", decoration entrances joined: %d/%d"
+ },
+ {
   "ru": ":: Парки ::",
   "en": ":: Parks ::"
  },
@@ -570,6 +574,34 @@
  {
   "ru": "декор: памятники, статуи, фонтаны",
   "en": "decor: monuments, statues, fountains"
+ },
+ {
+  "ru": "подключений у объекта",
+  "en": "connections per object"
+ },
+ {
+  "ru": "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.",
+  "en": "How many entrances of each monument to join with a footpath: from 1 to all its connection points. The shortest links inside the park are taken."
+ },
+ {
+  "ru": "Какие памятники и сколько",
+  "en": "Which monuments and how many"
+ },
+ {
+  "ru": "Галочка — можно ставить. Число: 0 — сколько решит набор, иначе ровно столько (если поместятся). Фонтаны — только с водой рядом.",
+  "en": "Ticked - may be placed. Number: 0 - as many as the set decides, otherwise exactly that many (if they fit). Fountains only with water nearby."
+ },
+ {
+  "ru": "Все",
+  "en": "All"
+ },
+ {
+  "ru": "Ни одного",
+  "en": "None"
+ },
+ {
+  "ru": "Сбросить##deco",
+  "en": "Reset##deco"
  },
  {
   "ru": "сид",
