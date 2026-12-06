@@ -83,6 +83,8 @@ namespace eng {
     bool LookAtNow(V3& out);                       // the point the view looks at (last frame)
     void MoveCamera(float dx, float dy, float dz); // shift the game view
     void MoveEye(float dx, float dy, float dz);    // test: shift only the eye (a tilted view)
+    bool GamePaused();                              // the game is on pause (G+0x5cc = 0, found 2026-12-06 by comparing memory before / after the pause key)
+    void TogglePause();                             // the game's own TOGGLE_PAUSE button, pressed once
     void MoveCameraTo(float x, float z);           // put the view centre on this world point (read from the game at move time)                            // debug: where the game keeps the camera look-at / position   // debug: every view position is shifted by (dx, dz)                 // debug: 0 = snap footpath ends like the area paste, 1 = like the building tool
     void DebugSetTool(const char* name);            // debug: make this game tool the current one
     void InstallPathLogging();

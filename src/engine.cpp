@@ -1106,7 +1106,9 @@ static int DemolishBrush(int mgrOffset, V3 a) {
     BYTE* G = Game();
     static const int kMgrs[] = { 0xf7a0, 0xf7a8, 0xf908, 0xf9c0, 0xf968, 0xf800, 0xf858, 0xf8b0, 0xfa98, 0xfa20, 0xfa18, 0xfa40, 0xfa30 };
     V3 sp = *(V3*)(G + F(0xf6c)); void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
-    if (!FindTool("terrain_demolish", &tool)) return -101;
+    static char tn[64] = ""; static DWORD tnT = 0;      // RE: DistrictPlanner.brushtool "name" - another game tool instead of terrain_demolish
+    if (GetTickCount() - tnT > 500) { tnT = GetTickCount(); tn[0] = 0; if (FILE* f = _wfopen((GameDir() + L"DistrictPlanner.brushtool").c_str(), L"r")) { fscanf(f, "%63s", tn); fclose(f); } }
+    if (!FindTool(tn[0] ? tn : "terrain_demolish", &tool)) return -101;
     *(void**)(G + F(0xd428)) = tool;
     int r = 0;
     a.y = eng::TerrainHeight(a.x, a.z);
@@ -1118,6 +1120,7 @@ static int DemolishBrush(int mgrOffset, V3 a) {
             SnapNear(G, m, mo, 101, 0); V3 q = *(V3*)(G + F(0xf6c));     // the piece under the "cursor", as the game's pick
             ((PUpdate_t)(Base() + R(0x4fca80)))(m, &q, 101, 0, 0, 0, 0, 0, 0, 0);
             void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
+            if (mgrOffset && !(p430 && p428 != p430)) Log("demolish brush probe mgr 0x%x: asked %.1f %.1f, snapped %.1f %.1f, preview %p %p, flag315 %d", mo, a.x, a.z, q.x, q.z, p428, p430, (int)*((BYTE*)m + 0x315));
             static int nUp[16], nMark[16], nCall = 0; int ix = 0; while (ix < 13 && kMgrs[ix] != mo) ++ix; ++nUp[ix];
             if (p430 && p428 != p430) { ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0); ++r; ++nMark[ix]; }
             if (++nCall % 1000 == 0) LogBrushStats(kMgrs, nMark, nUp);
@@ -1816,6 +1819,16 @@ static void GameThreadTick() {
     if (g_dumpLoad.exchange(false)) DumpLoadNow();
     if (g_dumpRoads.exchange(false)) DumpRoadsNow();
     if (g_camMove.exchange(false)) CamMoveNow();
+    {   // RE: DistrictPlanner.snap1 / snap2 - memory of G before / after a change (e.g. the pause key); the words that differ are logged
+        static std::vector<BYTE> snap; const int N = 0x14000;
+        std::wstring f1 = GameDir() + L"DistrictPlanner.snap1", f2 = GameDir() + L"DistrictPlanner.snap2";
+        if (GetFileAttributesW(f1.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(f1.c_str())) { snap.assign(N, 0); for (int o = 0; o < N; o += 0x100) ReadMem(gx::Game() + o, &snap[o], 0x100); Log("snap1 taken"); }
+        if (GetFileAttributesW(f2.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(f2.c_str()) && !snap.empty()) {
+            std::vector<BYTE> now(N, 0); for (int o = 0; o < N; o += 0x100) ReadMem(gx::Game() + o, &now[o], 0x100);
+            int n = 0; for (int o = 0; o < N && n < 1500; o += 4) if (*(int*)&snap[o] != *(int*)&now[o]) { Log("snap diff G+0x%x: %d (%g) -> %d (%g)", o, *(int*)&snap[o], *(float*)&snap[o], *(int*)&now[o], *(float*)&now[o]); ++n; }
+            Log("snap2: %d differing words", n);
+        }
+    }
     PendingCrossTick();
     if (g_dbgToolSet.exchange(false)) {
         void* tool = nullptr; const char* nm = g_dbgTool[0] ? gx::FindTool(g_dbgTool, &tool) : "(none)";
@@ -3089,6 +3102,8 @@ bool LookAtNow(V3& out) { out = g_lastLook; return g_lastLook.x != 0 || g_lastLo
 // absolute target: the delta is taken on the game thread from the game's own view target G+0xe48 (the look-at seen
 // in ViewSetLookAt is not refreshed every frame: after the player dragged the view, moves were made from a stale point)
 static std::atomic<bool> g_camAbs{ false }; static float g_camGoalX = 0, g_camGoalZ = 0;
+bool GamePaused() { return gx::Supported() && *(int*)(gx::Game() + 0x5cc) == 0; }
+void TogglePause() { strcpy_s(g_fakeBtn, "TOGGLE_PAUSE"); g_fakeLeft = 1; Log("pause toggled by the mod (was %s)", GamePaused() ? "paused" : "running"); }
 void MoveCameraTo(float x, float z) {
     if (!gx::Supported()) return;
     g_camGoalX = x; g_camGoalZ = z; g_camAbs = true; g_camMove = true;
