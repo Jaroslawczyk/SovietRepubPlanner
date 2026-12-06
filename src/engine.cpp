@@ -1095,26 +1095,36 @@ static bool LineProbe(int mgrOffset, int type, int sub, int arg, const char* too
 // type 100, commit. With the user's construction settings the stretch went at once. 1 = the network changed.
 // The game's area demolition (tool terrain_demolish, recorded from a mouse drag 2026-12-01): every frame it hovers the
 // line manager (update type 101), presses (start r8 1, -20) and commits - whatever line lies under the cursor goes.
+static void LogBrushStats(const int* mg, const int* mark, const int* up) {
+    std::string t; char b[40]; for (int k = 0; k < 13; ++k) { snprintf(b, sizeof(b), " %x:%d/%d", mg[k], mark[k], up[k]); t += b; }
+    Log("demolish brush marked/updated per manager:%s", t.c_str());
+}
 static int DemolishBrush(int mgrOffset, V3 a) {
+    // Recorded 2026-12-06 from a real stroke (path logging): with terrain_demolish selected the game calls update(type 101)
+    // on EVERY network manager each frame at the cursor and commit (r8 0, no start!) on those that have a marked preview.
+    // The old start+commit on one manager marked pieces that never went.
     BYTE* G = Game();
-    void* m = *(void**)(G + F(mgrOffset));
-    if (!m) return -100;
+    static const int kMgrs[] = { 0xf7a0, 0xf7a8, 0xf908, 0xf9c0, 0xf968, 0xf800, 0xf858, 0xf8b0, 0xfa98, 0xfa20, 0xfa18, 0xfa40, 0xfa30 };
     V3 sp = *(V3*)(G + F(0xf6c)); void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
     if (!FindTool("terrain_demolish", &tool)) return -101;
     *(void**)(G + F(0xd428)) = tool;
-    int r = -200;
-    __try {
-        a.y = eng::TerrainHeight(a.x, a.z);
-        *(V3*)(G + F(0xf6c)) = a; V3 out{};
-        SnapNear(G, m, mgrOffset, 101, 0); a = *(V3*)(G + F(0xf6c));     // the piece under the "cursor", as the game's pick
-        ((PUpdate_t)(Base() + R(0x4fca80)))(m, &a, 101, 0, 0, 0, 0, 0, 0, 0);
-        ((PStart_t)(Base() + R(0x4fbfd0)))(m, &a, 1, 0, -20, 0, &out);
-        void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
-        if (p430 && p428 != p430) { ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0); r = 1; }
-        else { ((PCancel_t)(Base() + R(0x520530)))(m); r = 0; }
-    } __except (CrashInfo(GetExceptionInformation(), "demolish brush", 0)) { r = -300; }
+    int r = 0;
+    a.y = eng::TerrainHeight(a.x, a.z);
+    for (int mo : kMgrs) {
+        if (mgrOffset && mgrOffset != mo) continue;
+        void* m = *(void**)(G + F(mo)); if (!m) continue;
+        __try {
+            *(V3*)(G + F(0xf6c)) = a;
+            SnapNear(G, m, mo, 101, 0); V3 q = *(V3*)(G + F(0xf6c));     // the piece under the "cursor", as the game's pick
+            ((PUpdate_t)(Base() + R(0x4fca80)))(m, &q, 101, 0, 0, 0, 0, 0, 0, 0);
+            void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
+            static int nUp[16], nMark[16], nCall = 0; int ix = 0; while (ix < 13 && kMgrs[ix] != mo) ++ix; ++nUp[ix];
+            if (p430 && p428 != p430) { ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0); ++r; ++nMark[ix]; }
+            if (++nCall % 1000 == 0) LogBrushStats(kMgrs, nMark, nUp);
+        } __except (CrashInfo(GetExceptionInformation(), "demolish brush", 0)) { r = -300; break; }
+    }
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
-    return r;
+    return r > 0 ? 1 : r;
 }
 static int LineRemove(int mgrOffset, V3 a, V3 b) {
     BYTE* G = Game();
@@ -1880,7 +1890,7 @@ static void GameThreadTick() {
             continue;
         }
         if (j.kind == 16) {     // the area demolition brush at j.a on the line manager j.mgr
-            code = gx::DemolishBrush(j.mgr ? j.mgr : 0xf7a0, j.a);
+            code = gx::DemolishBrush(j.mgr, j.a);
             { static int nl = 0; if (nl++ < 60) Log("demolish brush mgr 0x%x at %.0f %.0f: %s", j.mgr, j.a.x, j.a.z, code == 1 ? "committed" : code == 0 ? "nothing there" : "failed"); }
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
             continue;

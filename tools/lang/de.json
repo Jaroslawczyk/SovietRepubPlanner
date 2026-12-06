@@ -1,5 +1,4 @@
 {
- " Дороги и сети: пройдено кистью частей %d, пропущено %d.": " Straßen und Leitungen: %d Teile mit dem Pinsel abgerissen, %d übersprungen.",
  " Остановлено (Esc).": " Gestoppt (Esc).",
  "Снесено зданий: %d из %d.": "Gebäude abgerissen: %d von %d.",
  " Деревьев снесено: %d.": " Bäume entfernt: %d.",
@@ -17,7 +16,6 @@
  "дороги, дорожки, ж/д, сети": "Straßen, Fußwege, Schienen, Leitungen",
  "дорог %d, дорожек %d, ж/д %d, прочих %d кусков": "Straßen %d, Fußwege %d, Schienen %d, sonstige %d Teile",
  "деревья и кусты": "Bäume und Büsche",
- "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.": "Bäume werden sofort entfernt. Straßen und Leitungen mit dem Abrisspinsel des Spiels: Die Mod bewegt die Ansicht in 80-m-Abschnitten über die Zone und zieht die Maus; Maus nicht berühren, Esc stoppt.",
  "Удалить всё в зоне…": "Alles in der Zone löschen…",
  "Снести всё отмеченное в зоне? Вернуть нельзя.": "Alles Markierte in der Zone abreißen? Das lässt sich nicht rückgängig machen.",
  "Да, снести": "Ja, abreißen",
@@ -898,5 +896,7 @@
  "Ни одного": "Keine",
  "Сбросить##deco": "Zurücksetzen##deco",
  "подключений у объекта": "Anschlüsse pro Objekt",
- "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Wie viele Eingänge jedes Denkmals mit einem Fußweg verbunden werden: von 1 bis zu allen Anschlusspunkten. Es werden die kürzesten Verbindungen im Park genommen."
+ "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Wie viele Eingänge jedes Denkmals mit einem Fußweg verbunden werden: von 1 bis zu allen Anschlusspunkten. Es werden die kürzesten Verbindungen im Park genommen.",
+ " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Straßen und Leitungen: mit Aufrufen des Spiels abgerissen, %d Teile übrig.",
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Bäume werden sofort entfernt. Straßen und Leitungen werden mit den Abriss-Aufrufen des Spiels ohne Maus abgerissen; die Teile verschwinden nach wenigen Sekunden."
 }

@@ -1,5 +1,4 @@
 {
- " Дороги и сети: пройдено кистью частей %d, пропущено %d.": " Routes et lignes : %d tronçons balayés au pinceau, %d ignorés.",
  " Остановлено (Esc).": " Arrêté (Échap).",
  "Снесено зданий: %d из %d.": "Bâtiments démolis : %d sur %d.",
  " Деревьев снесено: %d.": " Arbres supprimés : %d.",
@@ -17,7 +16,6 @@
  "дороги, дорожки, ж/д, сети": "routes, chemins piétonniers, voies ferrées, lignes",
  "дорог %d, дорожек %d, ж/д %d, прочих %d кусков": "routes %d, chemins piétonniers %d, voies ferrées %d, autres %d tronçons",
  "деревья и кусты": "arbres et buissons",
- "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.": "Les arbres sont supprimés immédiatement. Routes et lignes : avec le pinceau de démolition du jeu. Le mod déplace la vue sur la zone par parties de 80 m et fait glisser la souris ; ne touchez pas à la souris, Échap arrête.",
  "Удалить всё в зоне…": "Tout supprimer dans la zone…",
  "Снести всё отмеченное в зоне? Вернуть нельзя.": "Démolir tout ce qui est coché dans la zone ? Cette action est irréversible.",
  "Да, снести": "Oui, démolir",
@@ -898,5 +896,7 @@
  "Ни одного": "Aucun",
  "Сбросить##deco": "Réinitialiser##deco",
  "подключений у объекта": "raccordements par objet",
- "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Combien d'entrées de chaque monument relier par un chemin : de 1 à tous ses points de raccordement. Les liaisons les plus courtes dans le parc sont choisies."
+ "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Combien d'entrées de chaque monument relier par un chemin : de 1 à tous ses points de raccordement. Les liaisons les plus courtes dans le parc sont choisies.",
+ " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Routes et réseaux : démolis par les appels du jeu, %d tronçons restants.",
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Les arbres disparaissent aussitôt. Routes et réseaux sont démolis par les appels « Démolition » du jeu, sans souris ; les tronçons disparaissent en quelques secondes."
 }

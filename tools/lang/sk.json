@@ -1,5 +1,4 @@
 {
- " Дороги и сети: пройдено кистью частей %d, пропущено %d.": " Cesty a vedenia: %d úsekov zmetených štetcom, %d vynechaných.",
  " Остановлено (Esc).": " Zastavené (Esc).",
  "Снесено зданий: %d из %d.": "Zbúrané budovy: %d z %d.",
  " Деревьев снесено: %d.": " Odstránené stromy: %d.",
@@ -17,7 +16,6 @@
  "дороги, дорожки, ж/д, сети": "cesty, chodníky, železnica, vedenia",
  "дорог %d, дорожек %d, ж/д %d, прочих %d кусков": "cesty %d, chodníky %d, železnica %d, iné %d úsekov",
  "деревья и кусты": "stromy a kríky",
- "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.": "Stromy sa odstránia hneď. Cesty a vedenia – štetcom hry Zbúrať: modifikácia posúva pohľad nad zónou po úsekoch 80 m a ťahá myšou; nehýbte myšou, Esc zastaví.",
  "Удалить всё в зоне…": "Zbúrať všetko v zóne…",
  "Снести всё отмеченное в зоне? Вернуть нельзя.": "Zbúrať všetko označené v zóne? Nedá sa vrátiť späť.",
  "Да, снести": "Áno, zbúrať",
@@ -898,5 +896,7 @@
  "Ни одного": "Žiadny",
  "Сбросить##deco": "Obnoviť##deco",
  "подключений у объекта": "pripojení na objekt",
- "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Koľko vchodov každého pomníka spojiť chodníkom: od 1 po všetky jeho body pripojenia. Berú sa najkratšie spojenia vnútri parku."
+ "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Koľko vchodov každého pomníka spojiť chodníkom: od 1 po všetky jeho body pripojenia. Berú sa najkratšie spojenia vnútri parku.",
+ " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Cesty a siete: zbúrané volaniami hry, zostalo kusov: %d.",
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Stromy zmiznú hneď. Cesty a siete sa búrajú volaniami hry „Demolácia“ bez myši; kusy zmiznú za pár sekúnd."
 }

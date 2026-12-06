@@ -5,10 +5,8 @@
 // How the game removes things (in game 2026-12-01, sandbox without limits):
 // - a building or a construction site: the call behind the script command Building_Demolish (11012),
 //   exe 0x181190(G, building, 1, 1, 0, 0, 0) - the mod's build job kind 15; the kiosk site was gone at once;
-// - roads, footpaths, rails, wires and trees: the game's area demolition tool terrain_demolish dragged with the mouse
-//   (a brush of ~7 m: a drag across four test roads removed them, the trees under it too). Called directly (update
-//   type 101 / start / commit on the road manager) it committed but removed nothing, so the mod drags the real mouse
-//   in lanes 10 m apart over the zone, as the line tools are driven - the zone has to be on the screen.
+// - roads, footpaths, rails, wires: the game's own demolition calls (update type 101 + commit on every network manager at points
+//   2 m apart along each piece, see gx::DemolishBrush in engine.cpp) - no mouse, no camera; trees: the forest editor, at once.
 
 bool g_delOpen = false, g_pickDel = false;
 static ZoneArea g_del;
@@ -37,7 +35,7 @@ static void DelScan() {
         std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);
         int slot = kZoneNets[k].mgr == 0xf7a0 ? 0 : kZoneNets[k].mgr == 0xf968 ? 1 : kZoneNets[k].mgr == 0xf908 ? 2 : 3;
         for (auto& pc : P) { bool in = false;     // points every 8 m along the piece (a straight piece has few of its own)
-            for (size_t i = 0; i + 1 < pc.pts.size(); ++i) { const V3 &a = pc.pts[i], &c = pc.pts[i + 1]; int n = std::max(1, (int)(hypotf(c.x - a.x, c.z - a.z) / 8));
+            for (size_t i = 0; i + 1 < pc.pts.size(); ++i) { const V3 &a = pc.pts[i], &c = pc.pts[i + 1]; int n = std::max(1, (int)(hypotf(c.x - a.x, c.z - a.z) / 2));
                 for (int q = 0; q <= n; ++q) { V3 p{ a.x + (c.x - a.x) * q / n, 0, a.z + (c.z - a.z) * q / n }; if (DelInside(p)) { if (!in) ++g_delNets[slot]; in = true; g_delLinePts.push_back(p); } } } }
     }
     std::vector<V3> tr; if (eng::TakeTreeScan(tr)) { g_delTrees.clear(); for (auto& t : tr) if (DelInside(t)) g_delTrees.push_back(t); }
@@ -92,17 +90,12 @@ static void DelRun() {
 // sweeps it (user, 2026-12-01: a zone larger than the screen kept its trees - the brush could not run at all).
 static std::vector<std::array<float, 4>> g_delTiles; static size_t g_delTile = 0; static int g_delWait = 0, g_delRaise = 0, g_delSkipped = 0, g_delSwept = 0, g_delAim = 0;
 static void DelFinish() {
-    // a second sweep when lines are still there (one of six test roads stayed after the first, in game 2026-12-01)
-    if (g_delPass == 0 && !g_delTiles.empty()) {
-        DelScan(); g_delPass = 1;
-        if (g_delWantLines && (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3]) > 0) {
-            g_delTiles.clear(); g_delStage = 4; Log("delete: lines left (%d pieces), second sweep", g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3]); return; }
-    }
     eng::DebugSetTool("");
     g_delStage = 0; g_delScanT = 0;
-    char t[200]; snprintf(t, sizeof(t), T(" Дороги и сети: пройдено кистью частей %d, пропущено %d."), g_delSwept, g_delSkipped);
-    if (!g_delTiles.empty()) g_delNote += t;
-    Log("delete: done, %d tiles swept, %d skipped", g_delSwept, g_delSkipped);
+    int left = g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3];
+    char t[200]; snprintf(t, sizeof(t), T(" Дороги и сети: сносились вызовами игры, осталось кусков %d."), left);
+    if (g_delWantLines) g_delNote += t;
+    Log("delete: done, %d pieces left", left);
 }
 void DeleteTick() {
     if (g_delPending) {        // the run waits for the tree count of the zone (asked of the forest, comes a frame later)
@@ -111,11 +104,7 @@ void DeleteTick() {
         return;
     }
     const bool lines = g_delWantLines && (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3]) > 0;
-    if (g_delStage >= 5 && (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) {     // Esc stops the whole sweep, not just one tile
-        if (eng::ScriptActive()) eng::StopAutoBuild();
-        g_delNote += T(" Остановлено (Esc)."); g_delTiles.clear(); DelFinish(); return;
-    }
-    if (g_delStage == 1 && !eng::InstantBusy()) {
+        if (g_delStage == 1 && !eng::InstantBusy()) {
         int done = 0; if (g_delQueued > 0) { std::vector<int> c; eng::InstantResults(c); for (int x : c) done += x == 1; }   // (results of this delete only)
         char t[160]; snprintf(t, sizeof(t), T("Снесено зданий: %d из %d."), done, g_delQueued); g_delNote = t;
         g_delTiles.clear(); g_delSwept = g_delSkipped = 0;
@@ -126,32 +115,19 @@ void DeleteTick() {
         } else g_delStage = 4;
     } else if (g_delStage == 3) {
         int n = 0; if (eng::TreeDeleteDone(&n)) { char t[120]; snprintf(t, sizeof(t), T(" Деревьев снесено: %d."), n); g_delNote += t; g_delStage = 4; g_delTrees.clear(); }
-    } else if (g_delStage == 4) {
+    } else if (g_delStage == 4) {         // roads and lines: the game's own demolition calls at every point of every piece, no mouse
         if (!lines) { DelFinish(); return; }
-        V3 mn{ 1e9f, 0, 1e9f }, mx{ -1e9f, 0, -1e9f };
-        for (auto& p : g_del.pts) { mn.x = std::min(mn.x, p.x); mn.z = std::min(mn.z, p.z); mx.x = std::max(mx.x, p.x); mx.z = std::max(mx.z, p.z); }
-        for (float z = mn.z; z < mx.z; z += 80) for (float x = mn.x; x < mx.x; x += 80) {
-            bool any = false; for (auto& q : g_delLinePts) if (q.x >= x - 8 && q.x < x + 88 && q.z >= z - 8 && q.z < z + 88) { any = true; break; }
-            if (any) g_delTiles.push_back({ x, z, x + 80, z + 80 });      // only tiles with a line in them (or within 8 m)
-        }
-        g_delTile = 0; g_delStage = 5;
-        Log("delete: lines in %d tiles of 80 m", (int)g_delTiles.size());
-    } else if (g_delStage == 5) {          // next tile: lanes, then the view over it
-        for (; g_delTile < g_delTiles.size(); ++g_delTile) { auto& t = g_delTiles[g_delTile]; DelLanes(g_delJob, t[0], t[1], t[2], t[3]); if (!g_delJob.pos.empty()) break; }
-        if (g_delTile >= g_delTiles.size()) { DelFinish(); return; }
-        auto& t = g_delTiles[g_delTile]; ViewGoTo((t[0] + t[2]) / 2, (t[1] + t[3]) / 2);     // the view centre (ground under the screen middle), not the camera eye
-        g_delWait = 0; g_delRaise = 0; g_delAim = 0; g_delStage = 6;
-    } else if (g_delStage == 6) {          // the view settles; the tile must be all on the screen
-        if (++g_delWait < 40) return;
-        { auto& t = g_delTiles[g_delTile]; V3 c; float gx = (t[0] + t[2]) / 2, gz = (t[1] + t[3]) / 2;
-          if (g_delAim < 4 && (!ViewCentre(c) || hypotf(c.x - gx, c.z - gz) > 8)) { ++g_delAim; ViewGoTo(gx, gz); g_delWait = 0; return; } }     // not centred yet: aim again
-        if (DelOnScreen(g_delJob)) {
-            eng::DebugSetTool("terrain_demolish");
-            ImVec2 d = ImGui::GetIO().DisplaySize; eng::StartScript(g_delJob.pos, g_delJob.action, g_delJob.frames, d.x, d.y);
-            g_delStage = 7; Log("delete: tile %d of %d, %d lanes, %d steps", (int)g_delTile + 1, (int)g_delTiles.size(), g_delJob.lines, (int)g_delJob.pos.size());
-        } else if (g_delRaise < 3) { eng::MoveCamera(0, 80, 0); ++g_delRaise; g_delWait = 0; }
-        else { ++g_delSkipped; ++g_delTile; g_delStage = 5; Log("delete: tile %d not on the screen, skipped", (int)g_delTile); }
-    } else if (g_delStage == 7 && !eng::ScriptActive()) { ++g_delSwept; ++g_delTile; g_delStage = 5; }
+        std::vector<eng::InstantJob> jobs; std::set<std::pair<int, int>> seen;
+        for (auto& q : g_delLinePts) { if (!seen.insert({ (int)(q.x / 1.5f), (int)(q.z / 1.5f) }).second) continue;
+            eng::InstantJob j; j.kind = 16; j.mgr = 0; j.a = q; jobs.push_back(j); }
+        eng::QueueInstant(jobs); g_delStage = 8;
+        Log("delete: %d demolition points queued (pass %d)", (int)jobs.size(), g_delPass + 1);
+    } else if (g_delStage == 8 && !eng::InstantBusy()) {
+        static DWORD t8 = 0; if (!t8) t8 = GetTickCount(); if (GetTickCount() - t8 < 8000) return; t8 = 0;     // the game finishes the marked pieces in a few seconds
+        DelScan(); int left = g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3];
+        if (left > 0 && g_delPass < 3) { ++g_delPass; g_delStage = 4; Log("delete: %d pieces left, second pass", left); }
+        else DelFinish();
+    }
     // test: DistrictPlanner.deltest2 "x z half [b l t]" - the zone square, everything chosen deleted at once (no confirmation)
     std::wstring fn = GameDir() + L"DistrictPlanner.deltest2";
     if (g_delStage == 0 && GetFileAttributesW(fn.c_str()) != INVALID_FILE_ATTRIBUTES && !eng::InstantBusy()) {
@@ -193,7 +169,7 @@ void DeleteWindow() {
     ImGui::Checkbox(T("дороги, дорожки, ж/д, сети"), &g_delWantLines); ImGui::SameLine();
     ImGui::TextDisabled(T("дорог %d, дорожек %d, ж/д %d, прочих %d кусков"), g_delNets[0], g_delNets[1], g_delNets[2], g_delNets[3]);
     ImGui::Checkbox(T("деревья и кусты"), &g_delWantTrees); ImGui::SameLine(); ImGui::TextDisabled(T("~%d"), (int)g_delTrees.size());
-    ImGui::TextDisabled("%s", T("Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить."));
+    ImGui::TextDisabled("%s", T("Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд."));
     ImGui::BeginDisabled(g_delStage != 0 || eng::InstantBusy() || !(g_delWantB || g_delWantLines || g_delWantTrees));
     if (ImGui::Button(T("Удалить всё в зоне…"), ImVec2(-FLT_MIN, 0))) ImGui::OpenPopup("##delconfirm");
     ImGui::EndDisabled();

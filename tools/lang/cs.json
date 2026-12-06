@@ -1,5 +1,4 @@
 {
- " Дороги и сети: пройдено кистью частей %d, пропущено %d.": " Silnice a vedení: štětcem ošetřeno %d dílů, přeskočeno %d.",
  " Остановлено (Esc).": " Zastaveno (Esc).",
  "Снесено зданий: %d из %d.": "Zbourané budovy: %d z %d.",
  " Деревьев снесено: %d.": " Odstraněno stromů: %d.",
@@ -17,7 +16,6 @@
  "дороги, дорожки, ж/д, сети": "silnice, chodníky, železnice, vedení",
  "дорог %d, дорожек %d, ж/д %d, прочих %d кусков": "silnic %d, chodníků %d, železnic %d, ostatních %d dílů",
  "деревья и кусты": "stromy a keře",
- "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.": "Stromy se odstraní hned. Silnice a vedení – herním štětcem Zbourat: mod posouvá pohled nad oblastí po úsecích 80 m a táhne myší; nehýbej myší, Esc zastaví.",
  "Удалить всё в зоне…": "Smazat vše v oblasti…",
  "Снести всё отмеченное в зоне? Вернуть нельзя.": "Zbourat vše zaškrtnuté v oblasti? Nelze vrátit zpět.",
  "Да, снести": "Ano, zbourat",
@@ -898,5 +896,7 @@
  "Ни одного": "Žádný",
  "Сбросить##deco": "Obnovit##deco",
  "подключений у объекта": "připojení na objekt",
- "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Kolik vchodů každého pomníku spojit cestou: od 1 po všechny jeho body připojení. Berou se nejkratší spojení uvnitř parku."
+ "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Kolik vchodů každého pomníku spojit cestou: od 1 po všechny jeho body připojení. Berou se nejkratší spojení uvnitř parku.",
+ " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Silnice a sítě: zbořeno voláními hry, zbývá kusů: %d.",
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Stromy zmizí hned. Silnice a sítě se bourají voláními hry „Demolice“ bez myši; kusy zmizí za pár sekund."
 }

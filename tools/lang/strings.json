@@ -1,7 +1,7 @@
 [
  {
-  "ru": " Дороги и сети: пройдено кистью частей %d, пропущено %d.",
-  "en": " Roads and lines: %d parts swept with the brush, %d skipped."
+  "ru": " Дороги и сети: сносились вызовами игры, осталось кусков %d.",
+  "en": " Roads and networks: demolished with the game's own calls, %d pieces left."
  },
  {
   "ru": " Остановлено (Esc).",
@@ -72,8 +72,8 @@
   "en": "trees and bushes"
  },
  {
-  "ru": "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.",
-  "en": "Trees are removed at once. Roads and lines - with the game's Demolish brush: the mod moves the view over the zone in 80 m parts and drags the mouse; do not touch the mouse, Esc stops."
+  "ru": "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.",
+  "en": "Trees go at once. Roads and networks are demolished with the game's Demolish calls, no mouse needed; the pieces vanish within a few seconds."
  },
  {
   "ru": "Удалить всё в зоне…",

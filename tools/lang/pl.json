@@ -1,5 +1,4 @@
 {
- " Дороги и сети: пройдено кистью частей %d, пропущено %d.": " Drogi i linie: %d fragmentów przejechanych pędzlem, %d pominięto.",
  " Остановлено (Esc).": " Zatrzymano (Esc).",
  "Снесено зданий: %d из %d.": "Zburzono budynków: %d z %d.",
  " Деревьев снесено: %d.": " Usunięto drzew: %d.",
@@ -17,7 +16,6 @@
  "дороги, дорожки, ж/д, сети": "drogi, ścieżki, tory, linie",
  "дорог %d, дорожек %d, ж/д %d, прочих %d кусков": "drogi %d, ścieżki %d, tory %d, inne %d elementów",
  "деревья и кусты": "drzewa i krzewy",
- "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.": "Drzewa są usuwane od razu. Drogi i linie – pędzlem Burzenia z gry: mod przesuwa widok nad strefą co 80 m i przeciąga myszą; nie ruszaj myszy, Esc zatrzymuje.",
  "Удалить всё в зоне…": "Usunąć wszystko w strefie…",
  "Снести всё отмеченное в зоне? Вернуть нельзя.": "Zburzyć wszystko, co zaznaczono w strefie? Tej operacji nie można cofnąć.",
  "Да, снести": "Tak, zburz",
@@ -898,5 +896,7 @@
  "Ни одного": "Żaden",
  "Сбросить##deco": "Resetuj##deco",
  "подключений у объекта": "połączeń na obiekt",
- "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Ile wejść każdego pomnika połączyć ścieżką: od 1 do wszystkich jego punktów podłączenia. Wybierane są najkrótsze połączenia wewnątrz parku."
+ "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Ile wejść każdego pomnika połączyć ścieżką: od 1 do wszystkich jego punktów podłączenia. Wybierane są najkrótsze połączenia wewnątrz parku.",
+ " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Drogi i sieci: rozebrane wywołaniami gry, pozostało kawałków: %d.",
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Drzewa znikają od razu. Drogi i sieci są burzone wywołaniami gry „Rozbiórka”, bez myszy; kawałki znikają w kilka sekund."
 }

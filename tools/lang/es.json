@@ -1,5 +1,4 @@
 {
- " Дороги и сети: пройдено кистью частей %d, пропущено %d.": " Carreteras y líneas: %d tramos barridos con el pincel, %d omitidos.",
  " Остановлено (Esc).": " Detenido (Esc).",
  "Снесено зданий: %d из %d.": "Edificios demolidos: %d de %d.",
  " Деревьев снесено: %d.": " Árboles eliminados: %d.",
@@ -17,7 +16,6 @@
  "дороги, дорожки, ж/д, сети": "carreteras, senderos, ferrocarril, líneas",
  "дорог %d, дорожек %d, ж/д %d, прочих %d кусков": "carreteras %d, senderos %d, ferrocarril %d, otros %d tramos",
  "деревья и кусты": "árboles y arbustos",
- "Деревья сносятся сразу. Дороги и сети — кистью игры «Снос»: мод сам ведёт камеру по зоне частями по 80 м и проводит мышью; не трогайте мышь, Esc — остановить.": "Los árboles se eliminan al instante. Carreteras y líneas, con el pincel de demolición del juego: el mod desplaza la vista sobre la zona en tramos de 80 m y arrastra el ratón; no toques el ratón, Esc detiene.",
  "Удалить всё в зоне…": "Eliminar todo en la zona…",
  "Снести всё отмеченное в зоне? Вернуть нельзя.": "¿Demoler todo lo marcado en la zona? No se puede deshacer.",
  "Да, снести": "Sí, demoler",
@@ -898,5 +896,7 @@
  "Ни одного": "Ninguno",
  "Сбросить##deco": "Restablecer##deco",
  "подключений у объекта": "conexiones por objeto",
- "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Cuántas entradas de cada monumento unir con un sendero: de 1 a todos sus puntos de conexión. Se toman las conexiones más cortas dentro del parque."
+ "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Cuántas entradas de cada monumento unir con un sendero: de 1 a todos sus puntos de conexión. Se toman las conexiones más cortas dentro del parque.",
+ " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Carreteras y redes: demolidas con las llamadas del propio juego, quedan %d tramos.",
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Los árboles desaparecen al instante. Carreteras y redes se demuelen con las llamadas «Demolición» del juego, sin ratón; los tramos desaparecen en unos segundos."
 }
