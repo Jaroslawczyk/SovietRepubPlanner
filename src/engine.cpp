@@ -1823,7 +1823,7 @@ static void GameThreadTick() {
         Log("debug: current tool set to '%s' -> %p", g_dbgTool, tool);
     }
     if (!g_instBusy) return;
-    for (int k = 0; k < 12; ++k) {
+    for (int k = 0, lim = 12; k < lim; ++k) {
         InstantJob j; size_t at;
         { std::lock_guard<std::mutex> l(g_instMx); if (g_instAt >= g_inst.size() && !g_instRetried) {
                 g_instRetried = true; g_inst.resize(g_instN);
@@ -1854,6 +1854,7 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { int ow = ApplyOneWays(g_inst); if (ow) Log("instant build: %d road pieces made one-way", ow);
                 g_instBusy = false; Log("instant build: done (%d probes so far, game %.2f GB)", gx::g_probeCount, GameMemGB()); return; } at = g_instAt++; j = g_inst[at]; }
+        if (j.kind == 16) lim = 300; else if (j.kind == 15) lim = 60;      // demolition calls are cheap: many per frame
         if (at % 200 == 0 || (j.kind >= 3 && at % 10 == 0)) {   // memory of the game while the build goes on (user, 2026-11-30: a big district froze the PC)
             PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof(pm);
             GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm));
