@@ -1902,13 +1902,20 @@ static void GameThreadTick() {
             const gx::GameBuild* gb = gx::Build();
             if (gb && gb->gRva == 0xa1ef20) {
                 int n = gx::NearBuildings(j.a, 3.0f);
-                for (int q = 0; q < n && code == 0; ++q) {
+                if (j.ptr) {      // the building itself (taken from the zone scan of this frame's list): no matching by place and name
+                    BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10)); bool inList = false;
+                    for (BYTE** it = v; it && it < e; ++it) if ((uintptr_t)*it == j.ptr) { inList = true; break; }
+                    if (inList) { BYTE* bl = (BYTE*)j.ptr; code = gx::DemolishRaw(bl) ? 1 : -2; if (code != 1) Log("demolish %p: CRASH caught", bl); }
+                    else code = 1;    // already gone
+                    n = 0;
+                }
+                for (int q = 0; q < n && code == 0 && !j.ptr; ++q) {
                     BYTE* bl = gx::g_near[q]; const char* nm = *(const char**)(bl + 0x318);
                     if (!j.type.empty() && (!nm || (j.type != nm && std::string("MIRRORZ_") + j.type != nm))) continue;
                     code = gx::DemolishRaw(bl) ? 1 : -2;
                     Log("demolish '%s' at %.0f %.0f: %s", nm ? nm : "?", j.a.x, j.a.z, code == 1 ? "done" : "CRASH caught");
                 }
-                if (code == 0) Log("demolish at %.0f %.0f: no building '%s' there", j.a.x, j.a.z, j.type.c_str());
+                if (code == 0 && !j.ptr) Log("demolish at %.0f %.0f: no building '%s' there", j.a.x, j.a.z, j.type.c_str());
             } else Log("demolish: not supported in this game build");
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
             continue;
@@ -2845,7 +2852,7 @@ void ZoneScan(std::vector<ZoneBld>& out) {
     for (BYTE** it = v; it && it < e; ++it) {
         BYTE* b = *it; char nm[64]; ZoneBld z; float yaw;
         if (!b || !ReadWorldBld(b, gp, gr, nm, z.pos, yaw)) continue;
-        z.mirror = strncmp(nm, "MIRRORZ_", 8) == 0;
+        z.ptr = (uintptr_t)b; z.mirror = strncmp(nm, "MIRRORZ_", 8) == 0;
         z.id = z.mirror ? std::string(nm + 8) : std::string(nm);
         z.yaw = yaw;
         {   BYTE* cv[2] = {}; ReadMem(b + 0xa10, cv, 16);
