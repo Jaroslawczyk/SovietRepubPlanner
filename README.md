@@ -368,7 +368,7 @@ screenshot of the game window. `tools\*test.ps1` are one-command in-game tests.
 The mod is free and will stay free. If it saves you time, a voluntary donation helps me keep it working after game updates. Donations give no extra features. Bug reports on GitHub are just as valuable.
 
 - [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
-- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Ko-fi](https://ko-fi.com/jaroslaw_moder)
 - [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
 - [Patreon](https://www.patreon.com/c/Jaroslaw_moder)
 - [DonationAlerts](https://www.donationalerts.com/r/jaroslaw_moder)

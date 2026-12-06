@@ -367,7 +367,7 @@ ekranu okna gry. `tools\*test.ps1` to testy w grze uruchamiane jednym poleceniem
 Mod jest darmowy i taki pozostanie. Jeśli oszczędza Ci czas, dobrowolna darowizna pomaga mi utrzymywać go po aktualizacjach gry. Darowizna nie daje dodatkowych funkcji. Zgłoszenia błędów na GitHubie są równie cenne.
 
 - [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
-- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Ko-fi](https://ko-fi.com/jaroslaw_moder)
 - [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
 - [Patreon](https://www.patreon.com/c/Jaroslaw_moder)
 - [DonationAlerts](https://www.donationalerts.com/r/jaroslaw_moder)

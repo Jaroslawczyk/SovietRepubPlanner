@@ -370,7 +370,7 @@ build.bat
 Мод бесплатный и останется бесплатным. Если он экономит вам время, добровольный донат помогает мне чинить его после обновлений игры. Донат не даёт дополнительных функций. Отчёты об ошибках на GitHub ценны не меньше.
 
 - [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
-- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Ko-fi](https://ko-fi.com/jaroslaw_moder)
 - [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
 - [Patreon](https://www.patreon.com/c/Jaroslaw_moder)
 - [DonationAlerts](https://www.donationalerts.com/r/jaroslaw_moder)

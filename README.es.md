@@ -375,7 +375,7 @@ juego con un solo comando.
 El mod es gratuito y seguirá siéndolo. Si te ahorra tiempo, una donación voluntaria me ayuda a mantenerlo funcionando tras las actualizaciones del juego. Las donaciones no dan funciones adicionales. Los informes de errores en GitHub son igual de valiosos.
 
 - [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
-- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Ko-fi](https://ko-fi.com/jaroslaw_moder)
 - [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
 - [Patreon](https://www.patreon.com/c/Jaroslaw_moder)
 - [DonationAlerts](https://www.donationalerts.com/r/jaroslaw_moder)
