@@ -131,7 +131,10 @@ void DeleteTick() {
         g_delPollT = GetTickCount(); DelScan(false);
         int left = DelLeft();
         { int bl = g_delWantB ? (int)g_delB.size() : 0;      // buildings that stay although called once: again (not while the game is still pulling them down)
+          bool freed = bl < g_delBPrev && g_delBPrev != (1 << 30);      // a building went: the streets and paths that were tied to it can go now
           if (bl > 0 && bl < g_delBPrev) { g_delBPrev = bl; g_delBStab = 0; } else if (bl > 0) ++g_delBStab;
+          if (bl == 0) g_delBPrev = 0; else if (freed) {}
+          if (freed && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40) { ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
           if (bl > 0 && g_delBStab >= 8 && g_delBTry < 3) { ++g_delBTry; g_delBStab = 0; g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
               Log("delete: %d buildings still standing, called again (try %d)", bl, g_delBTry); g_delBest = 1 << 30; g_delStable = 0; return; } }
         if (left == 0) { if (++g_delZero >= 7) DelFinish(); return; }     // seven looks (7 s) in a row: the game splits pieces late
@@ -139,7 +142,7 @@ void DeleteTick() {
         if (left < g_delBest) { g_delBest = left; g_delStable = 0; } else ++g_delStable;
         if (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] == 0 && g_delStable >= 15 && (g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }     // only buildings in the game's queue are left: it takes its time
         if (g_delStable >= 3 && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0) {                  // nothing more goes by itself: another, denser pass over what is left
-            if (g_delPass >= 8) { DelFinish(); return; }
+            if (g_delPass >= 8 && (g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }
             ++g_delPass; g_delStep = g_delPass == 1 ? 2.5f : g_delPass == 2 ? 1.2f : 0.7f;
             DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0;
         }
