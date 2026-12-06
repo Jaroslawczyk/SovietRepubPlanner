@@ -370,6 +370,16 @@ juego con un solo comando.
 
 ---
 
+## Apoyar el proyecto
+
+El mod es gratuito y seguirá siéndolo. Si te ahorra tiempo, una donación voluntaria me ayuda a mantenerlo funcionando tras las actualizaciones del juego. Las donaciones no dan funciones adicionales. Los informes de errores en GitHub son igual de valiosos.
+
+- [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
+- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
+
+---
+
 ## Licencias y descargo de responsabilidad
 
 - **Dear ImGui** — licencia MIT, © Omar Cornut. Se descarga al compilar y no forma parte de este repositorio.

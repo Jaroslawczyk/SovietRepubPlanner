@@ -33,7 +33,8 @@ Deutsch, Français, 简体中文, Español, العربية, Slovenčina, Češti
 7. [Building from source](#building-from-source)
 8. [Debugging and test flags](#debugging-and-test-flags)
 9. [Limitations](#limitations)
-10. [Licences and disclaimer](#licences-and-disclaimer)
+10. [Support the project](#support-the-project)
+11. [Licences and disclaimer](#licences-and-disclaimer)
 
 ---
 
@@ -359,6 +360,16 @@ screenshot of the game window. `tools\*test.ps1` are one-command in-game tests.
 - Translations are machine-assisted, with game terms taken from the game's own language files. Long wrapped
   Arabic tooltips may wrap from the wrong end.
 - The mod is not affiliated with the developer. A game update can break it until a new address table is added.
+
+---
+
+## Support the project
+
+The mod is free and will stay free. If it saves you time, a voluntary donation helps me keep it working after game updates. Donations give no extra features. Bug reports on GitHub are just as valuable.
+
+- [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
+- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
 
 ---
 

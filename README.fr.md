@@ -370,6 +370,16 @@ prend une capture d'écran de la fenêtre du jeu. `tools\*test.ps1` sont des tes
 
 ---
 
+## Soutenir le projet
+
+Le mod est gratuit et le restera. S'il vous fait gagner du temps, un don volontaire m'aide à le maintenir après les mises à jour du jeu. Les dons ne donnent aucune fonction supplémentaire. Les rapports de bugs sur GitHub sont tout aussi précieux.
+
+- [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
+- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
+
+---
+
 ## Licences et avertissement
 
 - **Dear ImGui** — licence MIT, © Omar Cornut. Il est téléchargé au moment de la compilation et ne fait pas partie de ce dépôt.

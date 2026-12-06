@@ -362,6 +362,16 @@ ekranu okna gry. `tools\*test.ps1` to testy w grze uruchamiane jednym poleceniem
 
 ---
 
+## Wesprzyj projekt
+
+Mod jest darmowy i taki pozostanie. Jeśli oszczędza Ci czas, dobrowolna darowizna pomaga mi utrzymywać go po aktualizacjach gry. Darowizna nie daje dodatkowych funkcji. Zgłoszenia błędów na GitHubie są równie cenne.
+
+- [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
+- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
+
+---
+
 ## Licencje i zastrzeżenie
 
 - **Dear ImGui** — licencja MIT, © Omar Cornut. Jest pobierany podczas budowania i nie wchodzi w skład tego repozytorium.

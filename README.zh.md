@@ -322,6 +322,16 @@ build.bat
 
 ---
 
+## 支持本项目
+
+本模组免费，并将一直免费。如果它为你节省了时间，自愿捐赠能帮助我在游戏更新后继续维护它。捐赠不会解锁额外功能。 在 GitHub 上提交错误报告同样很有价值。
+
+- [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
+- [Ko-fi](https://ko-fi.com/districtplanner)
+- [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
+
+---
+
 ## 许可证与免责声明
 
 - **Dear ImGui** — MIT 许可证，© Omar Cornut。它在构建时下载，不属于本仓库。
