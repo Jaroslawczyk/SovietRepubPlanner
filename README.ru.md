@@ -372,6 +372,8 @@ build.bat
 - [GitHub Sponsors](https://github.com/sponsors/Jaroslawczyk)
 - [Ko-fi](https://ko-fi.com/districtplanner)
 - [Buy Me a Coffee](https://www.buymeacoffee.com/jaroslaw_moder)
+- [Patreon](https://www.patreon.com/c/Jaroslaw_moder)
+- [DonationAlerts](https://www.donationalerts.com/r/jaroslaw_moder)
 
 ---
 
