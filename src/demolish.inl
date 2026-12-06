@@ -90,7 +90,7 @@ static void DelRun() {
 // The run: buildings (one call each) -> trees (forest editor, no mouse) -> roads and lines with the game's brush, the
 // zone in 80 m tiles: the view flies to each tile (raised when the tile is not all on the screen) and the mouse
 // sweeps it (user, 2026-12-01: a zone larger than the screen kept its trees - the brush could not run at all).
-static std::vector<std::array<float, 4>> g_delTiles; static size_t g_delTile = 0; static int g_delWait = 0, g_delRaise = 0, g_delSkipped = 0, g_delSwept = 0;
+static std::vector<std::array<float, 4>> g_delTiles; static size_t g_delTile = 0; static int g_delWait = 0, g_delRaise = 0, g_delSkipped = 0, g_delSwept = 0, g_delAim = 0;
 static void DelFinish() {
     // a second sweep when lines are still there (one of six test roads stayed after the first, in game 2026-12-01)
     if (g_delPass == 0 && !g_delTiles.empty()) {
@@ -139,10 +139,12 @@ void DeleteTick() {
     } else if (g_delStage == 5) {          // next tile: lanes, then the view over it
         for (; g_delTile < g_delTiles.size(); ++g_delTile) { auto& t = g_delTiles[g_delTile]; DelLanes(g_delJob, t[0], t[1], t[2], t[3]); if (!g_delJob.pos.empty()) break; }
         if (g_delTile >= g_delTiles.size()) { DelFinish(); return; }
-        auto& t = g_delTiles[g_delTile]; eng::MoveCameraTo((t[0] + t[2]) / 2, (t[1] + t[3]) / 2);
-        g_delWait = 0; g_delRaise = 0; g_delStage = 6;
+        auto& t = g_delTiles[g_delTile]; ViewGoTo((t[0] + t[2]) / 2, (t[1] + t[3]) / 2);     // the view centre (ground under the screen middle), not the camera eye
+        g_delWait = 0; g_delRaise = 0; g_delAim = 0; g_delStage = 6;
     } else if (g_delStage == 6) {          // the view settles; the tile must be all on the screen
         if (++g_delWait < 40) return;
+        { auto& t = g_delTiles[g_delTile]; V3 c; float gx = (t[0] + t[2]) / 2, gz = (t[1] + t[3]) / 2;
+          if (g_delAim < 4 && (!ViewCentre(c) || hypotf(c.x - gx, c.z - gz) > 8)) { ++g_delAim; ViewGoTo(gx, gz); g_delWait = 0; return; } }     // not centred yet: aim again
         if (DelOnScreen(g_delJob)) {
             eng::DebugSetTool("terrain_demolish");
             ImVec2 d = ImGui::GetIO().DisplaySize; eng::StartScript(g_delJob.pos, g_delJob.action, g_delJob.frames, d.x, d.y);

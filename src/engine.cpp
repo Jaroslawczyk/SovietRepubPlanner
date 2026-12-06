@@ -2904,7 +2904,7 @@ bool ResourcePrices(std::vector<std::pair<std::string, std::array<float, 4>>>& o
     ReadMem(G + 0x11560, &p0, 8); ReadMem(G + 0x11568, &p1, 8);
     if (!p0 || p1 <= p0 || (p1 - p0) / 8 > 400) return false;
     for (BYTE** it = (BYTE**)p0; it < (BYTE**)p1; ++it) {
-        BYTE* r = nullptr; if (!ReadMem(it, &r, 8) || !r) continue;
+        BYTE* r = nullptr; if (!ReadMem(it, &r, 8) || (UINT64)r < 0x10000 || (UINT64)r >= 0x7fffffffffffull) continue;     // (the list holds an all-ones entry: reading it raised a first-chance fault every time)
         char nm[40] = {}; if (!ReadMem(r, nm, 39) || !nm[0]) continue;
         std::array<float, 4> pr{}; ReadMem(r + 0x58, pr.data(), 16);
         out.push_back({ nm, pr });
