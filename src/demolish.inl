@@ -14,7 +14,7 @@ static std::vector<eng::ZoneBld> g_delB;
 static int g_delNets[4] = {};                 // pieces in the zone: roads, footpaths, rails, other lines
 static std::vector<V3> g_delTrees, g_delLinePts;   // trees; points of the lines in the zone (which tiles to sweep)
 static bool g_delWantB = true, g_delWantLines = true, g_delWantTrees = true;
-static DWORD g_delScanT = 0;
+static DWORD g_delScanT = 0; static float g_delStep = 2.0f;      // spacing of the demolition points along a piece, m
 static std::string g_delNote;
 static int g_delStage = 0, g_delQueued = 0;
 static int g_delPass = 0; static DWORD g_delRunAt = 0; static bool g_delPending = false;                    // 1 buildings queued, 2 brush script running
@@ -35,7 +35,7 @@ static void DelScan() {
         std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);
         int slot = kZoneNets[k].mgr == 0xf7a0 ? 0 : kZoneNets[k].mgr == 0xf968 ? 1 : kZoneNets[k].mgr == 0xf908 ? 2 : 3;
         for (auto& pc : P) { bool in = false;     // points every 8 m along the piece (a straight piece has few of its own)
-            for (size_t i = 0; i + 1 < pc.pts.size(); ++i) { const V3 &a = pc.pts[i], &c = pc.pts[i + 1]; int n = std::max(1, (int)(hypotf(c.x - a.x, c.z - a.z) / 2));
+            for (size_t i = 0; i + 1 < pc.pts.size(); ++i) { const V3 &a = pc.pts[i], &c = pc.pts[i + 1]; int n = std::max(1, (int)(hypotf(c.x - a.x, c.z - a.z) / g_delStep));
                 for (int q = 0; q <= n; ++q) { V3 p{ a.x + (c.x - a.x) * q / n, 0, a.z + (c.z - a.z) * q / n }; if (DelInside(p)) { if (!in) ++g_delNets[slot]; in = true; g_delLinePts.push_back(p); } } } }
     }
     std::vector<V3> tr; if (eng::TakeTreeScan(tr)) { g_delTrees.clear(); for (auto& t : tr) if (DelInside(t)) g_delTrees.push_back(t); }
@@ -82,7 +82,7 @@ static void DelRun() {
         for (auto& b : g_delB) { eng::InstantJob j; j.kind = 15; j.a = b.pos; j.type = b.id; jobs.push_back(j); }
         eng::QueueInstant(jobs); nb = (int)jobs.size();
     }
-    g_delStage = 1; g_delQueued = nb; g_delPass = 0;
+    g_delStage = 1; g_delQueued = nb; g_delPass = 0; g_delStep = 2.0f;
     Log("delete: %d buildings queued, lines %s, trees %s", nb, g_delWantLines ? "yes" : "no", g_delWantTrees ? "yes" : "no");
 }
 // The run: buildings (one call each) -> trees (forest editor, no mouse) -> roads and lines with the game's brush, the
@@ -96,6 +96,11 @@ static void DelFinish() {
     char t[200]; snprintf(t, sizeof(t), T(" Дороги и сети: сносились вызовами игры, осталось кусков %d."), left);
     if (g_delWantLines) g_delNote += t;
     Log("delete: done, %d pieces left", left);
+    for (int k = 0; k < kZoneNetN && left > 0; ++k) {     // which pieces stayed (to learn why)
+        std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);
+        for (auto& pc : P) { bool in = false; for (auto& q : pc.pts) if (DelInside(q)) in = true;
+            if (in && pc.pts.size() >= 2) Log("delete: left mgr 0x%x piece %d pts %.1f %.1f -> %.1f %.1f", kZoneNets[k].mgr, (int)pc.pts.size(), pc.pts.front().x, pc.pts.front().z, pc.pts.back().x, pc.pts.back().z); }
+    }
 }
 void DeleteTick() {
     if (g_delPending) {        // the run waits for the tree count of the zone (asked of the forest, comes a frame later)
@@ -118,15 +123,18 @@ void DeleteTick() {
     } else if (g_delStage == 4) {         // roads and lines: the game's own demolition calls at every point of every piece, no mouse
         if (!lines) { DelFinish(); return; }
         std::vector<eng::InstantJob> jobs; std::set<std::pair<int, int>> seen;
-        for (auto& q : g_delLinePts) { if (!seen.insert({ (int)(q.x / 1.5f), (int)(q.z / 1.5f) }).second) continue;
+        for (auto& q : g_delLinePts) { if (!seen.insert({ (int)(q.x / (g_delStep * 0.7f)), (int)(q.z / (g_delStep * 0.7f)) }).second) continue;
             eng::InstantJob j; j.kind = 16; j.mgr = 0; j.a = q; jobs.push_back(j); }
         eng::QueueInstant(jobs); g_delStage = 8;
         Log("delete: %d demolition points queued (pass %d)", (int)jobs.size(), g_delPass + 1);
     } else if (g_delStage == 8 && !eng::InstantBusy()) {
         static DWORD t8 = 0; if (!t8) t8 = GetTickCount(); if (GetTickCount() - t8 < 8000) return; t8 = 0;     // the game finishes the marked pieces in a few seconds
         DelScan(); int left = g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3];
-        if (left > 0 && g_delPass < 3) { ++g_delPass; g_delStage = 4; Log("delete: %d pieces left, second pass", left); }
-        else DelFinish();
+        static int confirm = 0;     // pieces still being split by the game show up late: look once more after the next pause
+        if (left == 0 && confirm < 1) { ++confirm; return; }
+        if (left > 0) confirm = 0;
+        if (left > 0 && g_delPass < 7) { ++g_delPass; g_delStep = g_delPass >= 2 ? 0.7f : 2.0f; DelScan(); g_delStage = 4; Log("delete: %d pieces left, second pass", left); }
+        else { confirm = 0; DelFinish(); }
     }
     // test: DistrictPlanner.deltest2 "x z half [b l t]" - the zone square, everything chosen deleted at once (no confirmation)
     std::wstring fn = GameDir() + L"DistrictPlanner.deltest2";
