@@ -100,6 +100,7 @@ static void DelQueuePass() {
     std::vector<eng::InstantJob> jobs; std::set<std::pair<int, int>> seen;
     if (g_delWantB && ((g_delPass == 0 && !g_delBFirstDone) || g_delRetryB)) { g_delBFirstDone = true; int cnt = 0; for (auto& b : g_delB) {     // a second call on a building that is being pulled down restarts it: only on ones the game has not started
         if (g_delRetryB && (DelBState(b.ptr) != 0 || g_delBCalls[b.ptr] >= 1000)) continue;
+        if (g_delRetryB) eng::KillResidents(b.ptr);      // people still in: they die (1-2 s), the next round takes the empty house
         ++cnt; ++g_delBCalls[b.ptr]; eng::InstantJob j; j.kind = 15; j.a = b.pos; j.type = b.id; j.ptr = b.ptr; jobs.push_back(j); } }
     int nb = (int)jobs.size();
     const bool linesNow = g_delWantLines && DelLinesOk();
@@ -121,6 +122,7 @@ static void DelRun() {
         for (auto& tr : g_delTrees) bx.push_back({ { tr.x - 1.6f, 0, tr.z - 1.6f }, { tr.x + 1.6f, 0, tr.z + 1.6f } });
         eng::RequestTreeDelete(bx); g_delTreeWait = true;
     }
+    if (g_delWantB) { int kn = 0; for (auto& b : g_delB) if (b.liveAll > 0) kn += eng::KillResidents(b.ptr); if (kn) Log("delete: %d residents of the zone's houses leave (the game refuses a house with people in)", kn); }
     g_delLinesStarted = DelLinesOk(); DelQueuePass(); g_delPassT = GetTickCount();
     g_delBPrev = 1 << 30; g_delBStab = 0; g_delBTry = 0; g_delRunT = GetTickCount(); g_delBCalls.clear(); g_delBNeed = 0; g_delBCallT = GetTickCount(); g_delBFirstDone = false; g_delBGiveUp = false;
     g_delStage = 8; g_delPollT = GetTickCount(); g_delPassLeft = 1 << 30; g_delBest = 1 << 30; g_delStable = 0; g_delZero = 0;

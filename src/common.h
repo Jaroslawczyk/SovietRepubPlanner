@@ -84,6 +84,7 @@ namespace eng {
     void MoveCamera(float dx, float dy, float dz); // shift the game view
     void MoveEye(float dx, float dy, float dz);    // test: shift only the eye (a tilted view)
     bool GamePaused();                              // the game is on pause (G+0x5cc = 0, found 2026-12-06 by comparing memory before / after the pause key)
+    int KillResidents(uintptr_t bl);                // ages the people of a residential house past the limit: they die at once, the house can be pulled down
     int GameSpeed();                                // G+0x5cc as it is (0 paused)
     void SetGameSpeed(int v);                       // writes it (v > 0) - the delete run speeds the game up
     void TogglePause();                             // the game's own TOGGLE_PAUSE button, pressed once

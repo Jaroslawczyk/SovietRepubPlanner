@@ -3111,6 +3111,22 @@ bool LookAtNow(V3& out) { out = g_lastLook; return g_lastLook.x != 0 || g_lastLo
 // absolute target: the delta is taken on the game thread from the game's own view target G+0xe48 (the look-at seen
 // in ViewSetLookAt is not refreshed every frame: after the player dragged the view, moves were made from a stale point)
 static std::atomic<bool> g_camAbs{ false }; static float g_camGoalX = 0, g_camGoalZ = 0;
+// The game refuses to demolish a house with people in (CanDemolish, exe 0x184960, reason 3) and moves them out only into free places of other
+// houses, which come back one house per ~15 s as the population shrinks (2026-12-07). A person older than the game's limit dies within 1-2 s through
+// the game's own code (person +0x30 = age, tested: 150 -> gone from the house, population counter down): the residents of a house to be pulled down
+// are aged so, then the demolition call takes the empty house at once. Residential houses only (building type +0x368 == 2).
+int KillResidents(uintptr_t bl) {
+    if (!gx::Supported() || !bl) return 0;
+    __try {
+        BYTE* G = gx::Game(); BYTE** v = *(BYTE***)(G + gx::F(0x11b08)); BYTE** e = *(BYTE***)(G + gx::F(0x11b10)); bool inList = false;
+        for (BYTE** it = v; it && it < e; ++it) if ((uintptr_t)*it == bl) { inList = true; break; }
+        if (!inList) return 0;
+        BYTE* b = (BYTE*)bl; BYTE* ty = *(BYTE**)(b + 0x318); if (!ty || *(int*)(ty + 0x368) != 2) return 0;
+        BYTE** p0 = *(BYTE***)(b + 0xbc0); BYTE** p1 = *(BYTE***)(b + 0xbc8); if (!p0 || p1 <= p0 || (p1 - p0) > 5000) return 0;
+        int n = 0; for (BYTE** it = p0; it < p1; ++it) if (*it) { *(float*)(*it + 0x30) = 150.0f; ++n; }
+        return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
 int GameSpeed() { return gx::Supported() ? *(int*)(gx::Game() + 0x5cc) : 0; }
 void SetGameSpeed(int v) { if (gx::Supported() && v > 0) { *(int*)(gx::Game() + 0x5cc) = v; Log("game speed set to %d by the mod", v); } }      // the game's own speed int (0 paused, 1 normal, 2, 3 faster): houses with people go faster
 bool GamePaused() { return gx::Supported() && *(int*)(gx::Game() + 0x5cc) == 0; }
