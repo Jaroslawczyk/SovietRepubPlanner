@@ -2650,6 +2650,15 @@ static void GameThreadTick() {
                     Log("street piece %.0f %.0f -> %.0f %.0f: variant %.0f %.0f -> %.0f %.0f %s", a.x, a.z, b.x, b.z, v.first.x, v.first.z, v.second.x, v.second.z, code == 1 ? "built" : "passed the probe, refused");
                     if (code == 1) break;
                 }
+                // last: run on 3 / 5 m past the end (a stub that stopped inside the ring road's width, 2026-12-07)
+                for (float ext : { 3.0f, 5.0f }) {
+                    if (code == 1 || j.retry) break;
+                    const V3 e{ b.x + ux * ext, b.y, b.z + uz * ext };
+                    gx::g_noSnapA = nsA; gx::g_noSnapB = nsB; ++tried;
+                    if (!gx::LineProbe(0xf7a0, j.lineType, j.lineType == 10 ? j.sub : 0, -20, tn, a, e)) continue;
+                    code = gx::LineRaw(0xf7a0, j.lineType, j.lineType == 10 ? j.sub : 0, -20, tn, a, e);
+                    Log("street piece %.0f %.0f -> %.0f %.0f: run on %.0f m %s", a.x, a.z, b.x, b.z, ext, code == 1 ? "built" : "passed the probe, refused");
+                }
                 gx::g_noSnapA = nsA; gx::g_noSnapB = nsB;
                 if (code != 1) {
                     std::string occ; char t2[8];
