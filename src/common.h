@@ -50,7 +50,8 @@ namespace eng {
     // false when the grid is not there
     bool PollutionAt(float x, float z, float& a, float& b);
     void LogPollutionGrid();                        // debug: size and maxima of the whole grid
-    void QueueLevel(const std::vector<V3>& pts);    // flatten: each point is x, target height, z
+    void QueueLevel(const std::vector<V3>& pts, bool exact = false);
+    bool TerrainGrid(float& originX, float& originZ, float& step);   // heightmap texel positions: origin + i * step    // flatten: each point is x, target height, z
     void LevelTick();                               // one levelling pass; call on the render thread
     int  LevelPending();                            // points still being levelled, 0 = idle
     int  Occupied(float x, float z);                // 1 = an existing building here, 2 = an existing engine path

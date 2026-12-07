@@ -381,6 +381,7 @@ static void h_RegenNorm(void* s) { static int n = 0; if (n < 30) { ++n; Log("Reg
 // Runs from the Present hook: the texture is mapped on the D3D context, which is only safe on the render thread.
 static std::mutex g_lvlMx;
 static std::vector<V3> g_lvlPts;            // x, target height, z
+static bool g_lvlExact = false;             // the points are heightmap texels themselves: each sets its one texel
 static std::atomic<int> g_lvlLeft{ 0 };
 static int g_lvlStage = 0;                  // 0 edit, 1 verify
 static BldVoid_t f_HmOpen, f_HmClose;
@@ -392,9 +393,16 @@ static double GameMemGB() {
     GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm));
     return pm.PrivateUsage / 1073741824.0;
 }
-void QueueLevel(const std::vector<V3>& pts) {
+bool TerrainGrid(float& originX, float& originZ, float& step) {
+    if (!g_terrain) return false;
+    const BYTE* tb = (const BYTE*)g_terrain; const float* tf = (const float*)(tb + 0x878);
+    const unsigned texW = *(const unsigned*)(tb + 0x220);
+    if (texW < 16 || texW > 65536 || !(tf[1] > 10)) return false;
+    originX = tf[6]; originZ = tf[8]; step = tf[1] / texW; return true;
+}
+void QueueLevel(const std::vector<V3>& pts, bool exact) {
     std::lock_guard<std::mutex> l(g_lvlMx);
-    g_lvlPts = pts; g_lvlStage = 0;
+    g_lvlPts = pts; g_lvlStage = 0; g_lvlExact = exact;
     g_lvlLeft = (int)pts.size();
     Log("level: queued %d points, game %.2f GB", (int)pts.size(), GameMemGB());
 }
@@ -448,8 +456,9 @@ void LevelTick() {
         float d = fabsf(t.y - o_TerrHeight(g_terrain, &p));
         if (d > worst) worst = d;
         float fx = (t.x - originX) / sizeX * texW, fz = (t.z - originZ) / sizeZ * texH;
-        int ix = (int)floorf(fx), iz = (int)floorf(fz);
-        for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        int ix = (int)(g_lvlExact ? lroundf(fx) : floorf(fx)), iz = (int)(g_lvlExact ? lroundf(fz) : floorf(fz));
+        const int span = g_lvlExact ? 1 : 2;
+        for (int a = 0; a < span; ++a) for (int b = 0; b < span; ++b) {
             int cx = ix + a, cz = iz + b;
             if (cx < 1 || cz < 1 || cx >= (int)texW - 1 || cz >= (int)texH - 1) continue;
             auto& c = cells[((unsigned long long)cx << 32) | (unsigned)cz];

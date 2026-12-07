@@ -1665,7 +1665,96 @@ static void LateRetryTick() {
     }
 }
 static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR = 0);
-static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
+// The formation under a route (user, 2026-12-07, with photos: a flat bed under the road / railway, here a bank, there
+// just levelled as in reality, flat top and a bit of flat shoulder, then the ground as it is). The grade line runs
+// smoothly from joint to joint; every heightmap texel (~10 m) within kBedFlat of it is set to the grade, the ones beyond
+// ease back to the natural ground (about 1:2). Texels under buildings and the game's other lines stay.
+static const float kBedFlat = 12.0f;
+static void BuildBed(std::vector<eng::InstantJob>& jobs) {
+    float ox = 0, oz = 0, step = 0;
+    if (!eng::TerrainGrid(ox, oz, step)) { Log("bed: no terrain grid"); return; }
+    std::vector<V3> other;      // roads, paths and rails already standing: their ground stays
+    for (int mo : { 0xf7a0, 0xf968, 0xf908 }) {
+        std::vector<std::vector<V3>> L; eng::ListNetLines(mo, L);
+        for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
+            const int n = std::max(1, (int)(hypotf(l[k + 1].x - l[k].x, l[k + 1].z - l[k].z) / 4));
+            for (int q = 0; q <= n; ++q) other.push_back({ l[k].x + (l[k + 1].x - l[k].x) * q / n, 0, l[k].z + (l[k + 1].z - l[k].z) * q / n });
+        }
+    }
+    auto nearLine = [&](float x, float z, float r) { for (auto& p : other) if (fabsf(p.x - x) < r && fabsf(p.z - z) < r && hypotf(p.x - x, p.z - z) < r) return true; return false; };
+    // joints and their grade
+    struct Node { float x, z, g, y; bool fixed = false; std::vector<int> to; };
+    std::vector<Node> N; std::map<std::pair<int, int>, int> at;
+    auto node = [&](const V3& p, float h) {
+        const std::pair<int, int> key{ (int)lroundf(p.x), (int)lroundf(p.z) };
+        auto f = at.find(key);
+        if (f == at.end()) { f = at.emplace(key, (int)N.size()).first; const float g = eng::TerrainHeight(p.x, p.z); N.push_back({ p.x, p.z, g, g + h, nearLine(p.x, p.z, 15) }); }
+        if (fabsf(h) > 0.5f) { N[f->second].y = N[f->second].g + h; N[f->second].fixed = true; }
+        return f->second; };
+    std::vector<std::pair<int, int>> ends(jobs.size(), { -1, -1 });
+    for (size_t i = 0; i < jobs.size(); ++i) {
+        const auto& j = jobs[i]; if (j.kind != 1) continue;
+        const int a = node(j.a, j.ha), b = node(j.b, j.hb); ends[i] = { a, b };
+        N[a].to.push_back(b); N[b].to.push_back(a);
+        if (j.lineType == 10 || j.type.find("tunnel") != std::string::npos) N[a].fixed = N[b].fixed = true;
+    }
+    for (int it = 0; it < 12; ++it) for (auto& n : N) {       // smooth grade: a joint eases toward its neighbours, at most 5 m off the ground
+        if (n.fixed || n.to.size() != 2) continue;
+        const Node &p = N[n.to[0]], &q = N[n.to[1]];
+        const float dp = std::max(1.0f, hypotf(p.x - n.x, p.z - n.z)), dq = std::max(1.0f, hypotf(q.x - n.x, q.z - n.z));
+        n.y = std::clamp(0.5f * n.y + 0.5f * (p.y * dq + q.y * dp) / (dp + dq), n.g - 5.0f, n.g + 5.0f);
+    }
+    // texel targets: the nearest point of the grade line decides
+    struct Cell { float d, y; };
+    std::map<std::pair<int, int>, Cell> cells;
+    std::map<std::pair<int, int>, float> deck;      // under bridges: ground not above the deck
+    V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f }; int beds = 0;
+    for (size_t i = 0; i < jobs.size(); ++i) {
+        auto& j = jobs[i]; if (j.kind != 1) continue;
+        const float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z);
+        std::vector<V3> shape; V3 tEnd;
+        PieceShape(j.a, j.b, j.curve && hypotf(j.a.x - endPrev.x, j.a.z - endPrev.z) < 0.5f, tPrev, std::max(2, (int)(L / 3)), shape, tEnd, 0);
+        tPrev = tEnd; endPrev = j.b;
+        if (L < 1 || j.type.find("tunnel") != std::string::npos) continue;
+        const float ya = N[ends[i].first].y, yb = N[ends[i].second].y; const int n = (int)shape.size() - 1;
+        const bool bridge = j.lineType == 10;
+        for (int k = 0; k <= n; ++k) {
+            const float t = (float)k / std::max(1, n), y = ya + (yb - ya) * t; const V3& P = shape[k];
+            const float reach = bridge ? 13.0f : kBedFlat + std::max(10.0f, 2 * fabsf(y - eng::TerrainHeight(P.x, P.z)) + 8);
+            for (int cx = (int)ceilf((P.x - reach - ox) / step); cx <= (int)floorf((P.x + reach - ox) / step); ++cx)
+                for (int cz = (int)ceilf((P.z - reach - oz) / step); cz <= (int)floorf((P.z + reach - oz) / step); ++cz) {
+                    const float d = hypotf(ox + cx * step - P.x, oz + cz * step - P.z);
+                    if (d > reach) continue;
+                    if (bridge) {   // (clearance grows from 0.3 m at the abutment to 1.5 m 10 m in)
+                        const float top = y - (0.3f + std::min(1.2f, std::min(t, 1 - t) * L / 8));
+                        auto f = deck.emplace(std::make_pair(cx, cz), top); if (!f.second) f.first->second = std::min(f.first->second, top);
+                    } else {
+                        auto f = cells.emplace(std::make_pair(cx, cz), Cell{ d, y }); if (!f.second && d < f.first->second.d) f.first->second = { d, y };
+                    }
+                }
+        }
+        if (bridge) { j.ha = ya; j.hb = yb; j.absH = true; continue; }
+        ++beds;
+        if (fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f) { j.ha = ya; j.hb = yb; j.absH = true; } else j.ha = j.hb = 0;   // the game lays it on the levelled ground
+    }
+    std::vector<V3> lv; float fill = 0, cut = 0;
+    auto put = [&](int cx, int cz, float y) {
+        const float x = ox + cx * step, z = oz + cz * step, g = eng::TerrainHeight(x, z);
+        if (fabsf(y - g) < 0.05f || eng::Occupied(x, z)) return;
+        fill = std::max(fill, y - g); cut = std::max(cut, g - y);
+        lv.push_back({ x, y, z }); };
+    for (auto& c : cells) {
+        const float x = ox + c.first.first * step, z = oz + c.first.second * step, g = eng::TerrainHeight(x, z), d = c.second.d, y = c.second.y;
+        if (d > 5 && (nearLine(x, z, 9) || g < 0)) continue;     // another line's ground and the water beside stay
+        if (d <= kBedFlat) { put(c.first.first, c.first.second, y); continue; }
+        const float w = std::max(10.0f, fabsf(y - g) * 2), f = 1 - (d - kBedFlat) / w;
+        if (f > 0) put(c.first.first, c.first.second, g + (y - g) * f);
+    }
+    for (auto& c : deck) if (!cells.count(c.first) && eng::TerrainHeight(ox + c.first.first * step, oz + c.first.second * step) > c.second + 0.1f) put(c.first.first, c.first.second, c.second);
+    Log("bed: %d pieces, %d joints, %d texels (fill up to %.1f m, cut up to %.1f m)", beds, (int)N.size(), (int)lv.size(), fill, cut);
+    if (!lv.empty()) eng::QueueLevel(lv, true);
+}
+static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs, bool bed = false) {
     std::vector<V3> lv; int raised = 0;
     // One-lane roads (type 8) take no arcs of ours: their start direction (+0x328) points back or across the road
     // (logged 2026-12-04), and with any radius, a planned direction or a zeroed one the line ran in wiggles and hooks.
@@ -1701,6 +1790,11 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
             ++rev; }
         if (split || rev) Log("embankments: %d one-lane arcs built as straight chords, %d one-lane pieces built from their far end", split, rev);
         jobs.swap(out);
+    }
+    if (bed) {
+        BuildBed(jobs);
+        if (!eng::LevelPending()) { QueueWithLateRetry(jobs); return; }
+        g_embJobs = jobs; g_embWait = true; g_embT = GetTickCount(); return;
     }
     // the other roads of this build: a soft side stops 15 m short of them (a slope reaching under the parallel line 22 m
     // off left a step beside it - its pieces were refused)
@@ -1859,7 +1953,6 @@ static void EmbankmentTick() {
     Log("embankments: ground ready after %lu ms, %d pieces queued", GetTickCount() - g_embT, (int)g_embJobs.size()); g_embJobs.clear();
 }
 static void InfBuild() {
-    PlanMarkBuilt();
     std::vector<eng::InstantJob> jobs;
     std::vector<eng::InstantJob> icJobs;
     g_infJoints.clear();
@@ -1948,9 +2041,10 @@ static void InfBuild() {
         jobs.push_back(j);
     }
     jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
-    BuildWithEmbankments(jobs);
+    BuildWithEmbankments(jobs, selfIc.empty() && icJobs.empty());     // (interchanges shape their own banks)
     char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
     Log("infrastructure: %d road pieces queued", (int)jobs.size());
+    PlanMarkBuilt();      // after the route got its last changes above: marked earlier, the built road was drawn as "refused"
 }
 // The plan drawn as the game builds it (user 2026-12-02: "your plan is crooked against what is built, the zone layer
 // shows the road right"): an arc piece continues the direction the piece before it ends with - the circle from a, tangent
