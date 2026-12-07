@@ -1344,6 +1344,7 @@ static void LogChain(const char* fn, UINT64 a, UINT64 b, UINT64 c, UINT64 d = 0)
 CHAIN_HOOK(fnP56abb0, 0x56abb0, 14)
 CHAIN_HOOK(fnP569980, 0x569980, 14)
 CHAIN_HOOK(fnP563320, 0x563320, 14)
+CHAIN_HOOK(fnP519f60, 0x519f60, 19)
 // RE helper: instruction trace (trap flag) of one call of the line manager's per-frame state machine (exe 0x546bb0) while a path is pending
 // (manager+0x380 != 0): DistrictPlanner.tracearm "name mgrGameOffset" -> DistrictPlanner.trace.<name>.txt, every distinct RVA executed
 static volatile LONG g_trActive = 0, g_trArm = 0; static BYTE* g_trMgr = nullptr; static char g_trName[32] = {};
@@ -1387,6 +1388,7 @@ static void InstallChainHooks() {
     t_fnP56abb0 = (decltype(t_fnP56abb0))Detour(0x56abb0, 14, (void*)d_fnP56abb0);
     t_fnP569980 = (decltype(t_fnP569980))Detour(0x569980, 14, (void*)d_fnP569980);
     t_fnP563320 = (decltype(t_fnP563320))Detour(0x563320, 14, (void*)d_fnP563320);
+    t_fnP519f60 = (decltype(t_fnP519f60))Detour(0x519f60, 19, (void*)d_fnP519f60);
     Log("chain hooks installed");
 }
 static void InstallRemoveLogging() {
@@ -1946,14 +1948,14 @@ static void StageDumpTick() {
 // RE helper: DistrictPlanner.piecewatch - hardware write watch (all threads) on the piece lists' end pointers of the road (G+0xf840) and footpath
 // (G+0xfa08) managers: logs the call chain of every write (who removes a piece), 30 lines
 #include <tlhelp32.h>
-static UINT64 g_pwAddr[2] = {}, g_pwLast[2] = {};
+static UINT64 g_pwAddr[2] = {}, g_pwLast[2] = {}; static bool g_pwAll = false;
 static LONG CALLBACK PieceWatchVeh(EXCEPTION_POINTERS* ep) {
     if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
     if (!(ep->ContextRecord->Dr6 & 0xf)) return EXCEPTION_CONTINUE_SEARCH;
     static LONG n = 0; BYTE* b0 = (BYTE*)GetModuleHandleW(nullptr);
     UINT64 dr6 = ep->ContextRecord->Dr6; bool shrink = false;
     for (int i = 0; i < 2; ++i) if ((dr6 >> i) & 1) { UINT64 a = i ? g_pwAddr[1] : g_pwAddr[0]; if (!a) continue; UINT64 cur = *(UINT64*)a; if (cur < g_pwLast[i]) { UINT64 rv = (UINT64)((BYTE*)ep->ContextRecord->Rip - b0); if (rv != 0x56571f && rv != 0x56573c) shrink = true; } g_pwLast[i] = cur; }
-    if (shrink && InterlockedIncrement(&n) <= 40) { void* st[16]; USHORT c = RtlCaptureStackBackTrace(0, 16, st, nullptr); char buf[300]; int w = 0;
+    if ((shrink || g_pwAll) && InterlockedIncrement(&n) <= 40) { void* st[16]; USHORT c = RtlCaptureStackBackTrace(0, 16, st, nullptr); char buf[300]; int w = 0;
         for (USHORT i = 0; i < c && w < 270; ++i) w += snprintf(buf + w, sizeof(buf) - w, " %llx", (unsigned long long)((BYTE*)st[i] - b0));
         Log("PIECEWATCH dr6 %llx rip %llx chain:%s", (unsigned long long)ep->ContextRecord->Dr6, (unsigned long long)((BYTE*)ep->ContextRecord->Rip - b0), buf); }
     ep->ContextRecord->Dr6 = 0;
@@ -1961,8 +1963,9 @@ static LONG CALLBACK PieceWatchVeh(EXCEPTION_POINTERS* ep) {
 }
 static void PieceWatchArm() {
     static bool veh = false; if (!veh) { veh = true; AddVectoredExceptionHandler(1, PieceWatchVeh); }
-    BYTE* G = gx::Game(); UINT64 addr[2] = { 0, 0 }; int offs[2] = { 0xf840, 0xfa08 };
-    for (int i = 0; i < 2; ++i) { BYTE* m = *(BYTE**)(G + offs[i]); if (m) addr[i] = (UINT64)(m + 0x2b8); }
+    BYTE* G = gx::Game(); UINT64 addr[2] = { 0, 0 }; int offs[2] = { 0xf840, 0xfa08 }; int fld = 0x2b8, fld2 = 0x2b8;
+    { std::wstring fw = GameDir() + L"DistrictPlanner.piecewatch.args"; if (FILE* f = _wfopen(fw.c_str(), L"r")) { fscanf(f, "%x %x %x", &offs[0], &fld, &fld2); fclose(f); DeleteFileW(fw.c_str()); offs[1] = offs[0]; g_pwAll = fld != 0x2b8; } }
+    for (int i = 0; i < 2; ++i) { BYTE* m = *(BYTE**)(G + offs[i]); if (m) addr[i] = (UINT64)(m + (i ? fld2 : fld)); }
     for (int i = 0; i < 2; ++i) { g_pwAddr[i] = addr[i]; g_pwLast[i] = addr[i] ? *(UINT64*)addr[i] : 0; }
     DWORD me = GetCurrentThreadId(); int cnt = 0;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); THREADENTRY32 te{}; te.dwSize = sizeof(te);
@@ -2006,22 +2009,9 @@ static void TraceUpdTick() {
     char nm[48] = "x"; int mo = 0xf7a0; float x = 0, z = 0; fscanf(f, "%47s %x %f %f", nm, &mo, &x, &z); fclose(f); DeleteFileW(fn.c_str());
     gx::TraceUpdTest(nm, mo, V3{ x, 0, z });
 }
-// test: DistrictPlanner.addnative "mgrGameOffset x z half" - puts the map's own pieces of that manager inside the square on the lists (+0xaa0, +0xab8)
-// the brush picks from (the game fills them with the pieces the player builds), with the game's own vector push (exe 0x54960(vector, &element))
-typedef void (*VecPush_t)(void*, void*);
-static int AddNativeSafe(BYTE* m, BYTE* piece) { __try { BYTE* pp = piece; ((VecPush_t)(gx::Base() + 0x54960))(m + 0xaa0, &pp); ((VecPush_t)(gx::Base() + 0x54960))(m + 0xab8, &pp); return 1; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; } }
-static void AddNativeTick() {
-    std::wstring fn = GameDir() + L"DistrictPlanner.addnative"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
-    int off = 0xf840; float x = 0, z = 0, h = 100; fscanf(f, "%x %f %f %f", &off, &x, &z, &h); fclose(f); DeleteFileW(fn.c_str());
-    BYTE* m = *(BYTE**)(gx::Game() + off); if (!m) return;
-    BYTE** v0 = *(BYTE***)(m + 0x2b0); BYTE** v1 = *(BYTE***)(m + 0x2b8); int n = 0, tot = 0;
-    for (BYTE** it = v0; it && it < v1 && tot < 100000; ++it, ++tot) { BYTE* p = *it; if (!p) continue; BYTE* c0 = *(BYTE**)(p + 8); if (!c0) continue;
-        V3 a; if (!ReadMem(c0, &a, 12)) continue; if (fabsf(a.x - x) > h || fabsf(a.z - z) > h) continue; n += AddNativeSafe(m, p); }
-    Log("addnative mgr +0x%x: %d of %d pieces put on the pick lists", off, n, tot);
-}
 static void GameThreadTick() {
     if (DeleteFileW((GameDir() + L"DistrictPlanner.piecewatch").c_str())) PieceWatchArm();
-    PieceTestTick(); gx::TraceTick(); DestroyLineTick(); AddNativeTick(); TraceUpdTick();
+    PieceTestTick(); gx::TraceTick(); DestroyLineTick(); TraceUpdTick();
     if (!gx::Supported()) return;
     GuiDiffTick();
     { std::wstring fa = GameDir() + L"DistrictPlanner.chainarm"; if (DeleteFileW(fa.c_str())) { gx::InstallChainHooks(); InterlockedExchange(&gx::g_chainN, 0); InterlockedExchange(&gx::g_chainArm, 1); Log("chain log armed"); } }
