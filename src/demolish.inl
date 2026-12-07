@@ -197,6 +197,20 @@ void DeleteTick() {
             { int k = 0; for (auto& b : g_delB) if (b.liveAll > 0 && k++ < 6) Log("deltest2: inhabited %s at %.0f %.0f: %d people", b.id.c_str(), b.pos.x, b.pos.z, b.liveAll); }
             Log("deltest2: zone %.0f %.0f +-%.0f: %d buildings, roads %d, footpaths %d, rails %d, other %d", x, z, h, (int)g_delB.size(), g_delNets[0], g_delNets[1], g_delNets[2], g_delNets[3]);
             if (!wb && !wl && !wt) {     // only look: which pieces are in the zone
+                for (int k = 0; k < kZoneNetN; ++k) {     // joins of the lines in the zone: joints, loose ends, the sharpest kink
+                    std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);
+                    std::map<unsigned long long, std::pair<V3, std::vector<V3>>> out;
+                    for (auto& pc : P) { const size_t n = pc.pts.size(); if (n < 2 || !(DelInside(pc.pts[0]) || DelInside(pc.pts[n - 1]))) continue;
+                        auto dir = [](const V3& a, const V3& b) { const float l = std::max(0.01f, hypotf(b.x - a.x, b.z - a.z)); return V3{ (b.x - a.x) / l, 0, (b.z - a.z) / l }; };
+                        out[pc.n1].first = pc.pts[0]; out[pc.n1].second.push_back(dir(pc.pts[0], pc.pts[1]));
+                        out[pc.n2].first = pc.pts[n - 1]; out[pc.n2].second.push_back(dir(pc.pts[n - 1], pc.pts[n - 2])); }
+                    if (out.empty()) continue;
+                    int loose = 0; float kink = 0; std::string where; char w[32];
+                    for (auto& o : out) { const auto& d = o.second.second;
+                        if (d.size() == 1) { if (++loose <= 10) { snprintf(w, sizeof(w), " (%.0f %.0f)", o.second.first.x, o.second.first.z); where += w; } }
+                        if (d.size() == 2) { const float c = -(d[0].x * d[1].x + d[0].z * d[1].z); kink = std::max(kink, acosf(std::clamp(c, -1.0f, 1.0f)) * 180 / kPi); } }
+                    Log("deltest2: joins mgr 0x%x: %d joints, %d loose ends, sharpest kink %.0f deg:%s", kZoneNets[k].mgr, (int)out.size(), loose, kink, where.c_str());
+                }
                 for (int k = 0; k < kZoneNetN; ++k) { std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);
                     for (auto& pc : P) { bool in = false; for (auto& q : pc.pts) if (DelInside(q)) in = true;
                         if (in && pc.pts.size() >= 2) Log("deltest2: piece mgr 0x%x type %d pts %d %.1f %.1f -> %.1f %.1f", kZoneNets[k].mgr, pc.type, (int)pc.pts.size(), pc.pts.front().x, pc.pts.front().z, pc.pts.back().x, pc.pts.back().z); } }

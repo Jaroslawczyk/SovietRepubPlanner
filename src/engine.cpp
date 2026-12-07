@@ -985,6 +985,45 @@ static void DumpPrev(int r, int mgr, const BYTE* p, size_t n) {
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.prevdump").c_str(), L"ab");
     if (f) { int hdr[2] = { r, mgr }; fwrite(hdr, 4, 2, f); fwrite(p, 1, n, f); fclose(f); }
 }
+// The game tests a new road / rail piece against the pieces on the manager's visible list (+0xaa0, what the camera
+// sees, rebuilt every frame). With the view tilted, a line 22 m nearer the camera got in the way and the whole parallel
+// road, and stretches of track, were refused (in game 2026-12-07; the same pieces build looking straight down). A refused
+// piece is tried once more with the list cut for the call: roads keep the pieces within 12 m (joins, real crossings),
+// rail none (even the track's own previous piece got in the way); then the list is put back.
+static bool g_blind = false;
+static BYTE* g_visSave[16384]; static size_t g_visN = 0;
+static float SegDist2D(const V3& p, const V3& a, const V3& b) {
+    const float dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+    const float t = l2 > 1e-6f ? std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / l2, 0.0f, 1.0f) : 0;
+    return hypotf(p.x - a.x - dx * t, p.z - a.z - dz * t);
+}
+static bool PieceNear(BYTE* piece, const V3& a, const V3& b) {
+    __try {
+        BYTE* q = *(BYTE**)(piece + 8); BYTE* e = *(BYTE**)(piece + 0x10);
+        BYTE* n0 = *(BYTE**)(piece + 0x20); BYTE* n1 = *(BYTE**)(piece + 0x28);
+        const bool curve = q && e > q + 0x18;
+        if (!curve && (!n0 || !n1)) return true;
+        V3 u = curve ? *(V3*)q : *(V3*)(n0 + 4);
+        for (BYTE* it = curve ? q + 0x18 : nullptr; ; it += 0x18) {
+            const V3 v = curve ? *(V3*)it : *(V3*)(n1 + 4);
+            if (SegDist2D(a, u, v) < 12 || SegDist2D(b, u, v) < 12 || SegDist2D(u, a, b) < 12 || SegDist2D(v, a, b) < 12) return true;
+            if (!curve || it + 0x18 >= e) return false;
+            u = v;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+}
+static void VisNearOnly(void* m, const V3& a, const V3& b, bool none) {
+    BYTE** v0 = *(BYTE***)((BYTE*)m + 0xaa0); BYTE** v1 = *(BYTE***)((BYTE*)m + 0xaa8);
+    g_visN = 0; if (!v0 || v1 <= v0 || v1 - v0 > 16384) return;
+    g_visN = v1 - v0; memcpy(g_visSave, v0, g_visN * sizeof(BYTE*));
+    size_t k = 0; for (size_t i = 0; i < g_visN; ++i) if (!none && PieceNear(g_visSave[i], a, b)) v0[k++] = g_visSave[i];
+    *(BYTE***)((BYTE*)m + 0xaa8) = v0 + k;
+}
+static void VisRestore(void* m) {
+    if (!g_visN) return;
+    BYTE** v0 = *(BYTE***)((BYTE*)m + 0xaa0); memcpy(v0, g_visSave, g_visN * sizeof(BYTE*));
+    *(BYTE***)((BYTE*)m + 0xaa8) = v0 + g_visN; g_visN = 0;
+}
 static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
     BYTE* G = Game();
     void* m = *(void**)(G + F(mgrOffset));
@@ -996,6 +1035,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
     int r = -200; volatile int stage = 0; V3 a0{}, b0{};
     __try {
         a0 = a; b0 = b;
+        if (g_blind) VisNearOnly(m, a, b, mgrOffset == 0xf908);
         g_noRoadSnap = g_noSnapA; *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mgrOffset, type, sub); a = *(V3*)(G + F(0xf6c));
         // connections taken by this attempt (+0x28 of a building's connection record, 0x30 bytes each from +0xa10):
         // a cancelled or refused attempt left them marked as used, and later wires to that port were all refused
@@ -1037,6 +1077,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
             if (R > 0) *(float*)((BYTE*)m + 0x48) = std::min(R, 20000.0f);
         }
         stage = 3; ((PUpdate_t)(Base() + R(0x4fca80)))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
+        VisRestore(m);      // before the commit: it adds and removes pieces itself
         void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
         {   static int nl2 = 0, nl2p = 0;
             if ((mgrOffset == 0xf7a0 && nl2++ < 400) || (mgrOffset == 0xf968 && nl2p++ < 30))
@@ -1080,8 +1121,13 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
                 BYTE* c0 = *(BYTE**)(snapB[k] + 0xa10); BYTE* c1 = *(BYTE**)(snapB[k] + 0xa18); int i2 = 0;
                 for (BYTE* c = c0; c && c < c1 && i2 < nsave[k]; c += gx::CS(), ++i2) *(void**)(c + 0x28) = save28[k][i2];
             }
-    } __except (CrashInfo(GetExceptionInformation(), "line", stage)) { r = -300; }
+    } __except (CrashInfo(GetExceptionInformation(), "line", stage)) { r = -300; VisRestore(m); }
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
+    return r;
+}
+static int LineSeen(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
+    int r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b);
+    if (r == 0 && (mgrOffset == 0xf7a0 || mgrOffset == 0xf908)) { g_blind = true; r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b); g_blind = false; }
     return r;
 }
 
@@ -1102,7 +1148,7 @@ static bool LineProbe(int mgrOffset, int type, int sub, int arg, const char* too
     if (g_probeBudgetAt && GetTickCount() - g_probeBudgetAt > 15 * 60 * 1000) { g_probeBudget = 1 << 30; g_probeBudgetAt = 0; }
     if (g_probeBudget <= 0) { static DWORD lastLog = 0; if (GetTickCount() - lastLog > 5000) { lastLog = GetTickCount(); Log("probe budget of the build used up: further probes refused (memory)"); } return false; }
     --g_probeBudget; ++g_probeCount;
-    g_probe = true; int r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b); g_probe = false;
+    g_probe = true; int r = LineSeen(mgrOffset, type, sub, arg, toolName, a, b); g_probe = false;
     return r == 1;
 }
 // Remove a stretch of footpath from a to b (both on the footpath) the way the game's "pedestrianway_cancel" tool does
@@ -1223,7 +1269,7 @@ static int LineRemove(int mgrOffset, V3 a, V3 b, const char* toolName = "pedestr
     return r;
 }
 static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
-    int r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, b);
+    int r = LineSeen(mgrOffset, type, sub, arg, toolName, a, b);
     if (r != 0) return r;
     // the game refuses pieces shorter than about 9 m (roads) / 5 m (footpaths): a short link that meets a line at a
     // right angle is drawn to a point further along that line instead (a slanted join of the minimum length)
@@ -1232,7 +1278,7 @@ static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolNa
         float px = -(b.z - a.z) / len, pz = (b.x - a.x) / len, k = sqrtf(need * need - len * len);
         for (int sgn = 1; sgn >= -1; sgn -= 2) {
             V3 c{ b.x + px * k * sgn, b.y, b.z + pz * k * sgn };
-            r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, c);
+            r = LineSeen(mgrOffset, type, sub, arg, toolName, a, c);
             Log("retry slanted (%.1f m -> %.1f m): %d", len, need, r);
             if (r == 1) return r;
         }
@@ -1255,7 +1301,7 @@ static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolNa
         if (onRoad) {
             for (float s : { 1.0f, -1.0f, 2.0f, -2.0f, 3.0f, -3.0f, 4.0f, -4.0f, 5.0f, -5.0f }) {
                 V3 c{ b.x + dx * s, b.y, b.z + dz * s }; c.y = TerrainHeight(c.x, c.z) + (b.y - TerrainHeight(b.x, b.z));
-                r = LineRaw1(mgrOffset, type, sub, arg, toolName, a, c);
+                r = LineSeen(mgrOffset, type, sub, arg, toolName, a, c);
                 if (r == 1) { Log("footpath onto the road: taken with the end moved %.0f m along it", s); return r; }
             }
             Log("footpath onto the road at %.1f %.1f: refused at every point within 5 m", b.x, b.z);
@@ -1264,8 +1310,8 @@ static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolNa
     }
     V3 m{ (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2 };
     if (g_noHalves) return 0;     // route pieces: a lone half was left bent (a hump) with the other half refused (replay 2026-12-01)
-    int r1 = LineRaw1(mgrOffset, type, sub, arg, toolName, a, m);
-    int r2 = LineRaw1(mgrOffset, type, sub, arg, toolName, m, b);
+    int r1 = LineSeen(mgrOffset, type, sub, arg, toolName, a, m);
+    int r2 = LineSeen(mgrOffset, type, sub, arg, toolName, m, b);
     Log("retry in halves: %d %d", r1, r2);
     return (r1 == 1 && r2 == 1) ? 1 : 0;
 }
@@ -2337,6 +2383,16 @@ static void GameThreadTick() {
         } else {
             // ends at a building sit at its connection point's height (wires on poles 5-7 m up, pipes 2-4 m down)
             V3 a{ j.a.x, j.absH ? j.ha : TerrainHeight(j.a.x, j.a.z) + j.ha, j.a.z }, b{ j.b.x, j.absH ? j.hb : TerrainHeight(j.b.x, j.b.z) + j.hb, j.b.z };
+            if (j.kind == 1 && j.mgr == 0xf908) {
+                // a track end within 3 m of a loose rail end goes onto it: the arc before ended 1-2 m off its planned
+                // point and the next piece, started at that point, left the line broken (in game 2026-12-07)
+                std::vector<NetPiece> P; std::vector<NetNode> N; ListNetPieces(0xf908, P, N);
+                for (V3* e : { &a, &b }) {
+                    float best = 3.0f; const NetNode* to = nullptr;
+                    for (auto& n : N) { const float d = hypotf(n.p.x - e->x, n.p.z - e->z); if (n.deg == 1 && d < best) { best = d; to = &n; } }
+                    if (to && best > 0.05f) { e->x = to->p.x; e->z = to->p.z; }
+                }
+            }
             if (j.kind == 2) {
                 // a footpath ending on a road: onto the road's node if one stands within 2 m (in-game 2026-11-28: the
                 // game moved the first link's end 0.9 m to its own node, the second link to the planned point was

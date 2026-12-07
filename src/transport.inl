@@ -1668,8 +1668,10 @@ static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, s
 // The formation under a route (user, 2026-12-07, with photos: a flat bed under the road / railway, here a bank, there
 // just levelled as in reality, flat top and a bit of flat shoulder, then the ground as it is). The grade line runs
 // smoothly from joint to joint; every heightmap texel (~10 m) within kBedFlat of it is set to the grade, the ones beyond
-// ease back to the natural ground (about 1:2). Texels under buildings and the game's other lines stay.
+// ease back to the natural ground (about 1:2). Texels under buildings and the game's other lines stay. Interchange
+// pieces keep their designed heights.
 static const float kBedFlat = 12.0f;
+static std::vector<eng::InstantJob> g_tunnels, g_tunRest; static bool g_tunWait = false;   // tunnels built first, the rest after
 static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     float ox = 0, oz = 0, step = 0;
     if (!eng::TerrainGrid(ox, oz, step)) { Log("bed: no terrain grid"); return; }
@@ -1695,8 +1697,9 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     for (size_t i = 0; i < jobs.size(); ++i) {
         const auto& j = jobs[i]; if (j.kind != 1) continue;
         const int a = node(j.a, j.ha), b = node(j.b, j.hb); ends[i] = { a, b };
+        if (j.design) N[a].fixed = N[b].fixed = true;
         N[a].to.push_back(b); N[b].to.push_back(a);
-        if (j.lineType == 10 || j.type.find("tunnel") != std::string::npos) N[a].fixed = N[b].fixed = true;
+        if (j.lineType == 10) N[a].fixed = N[b].fixed = true;
     }
     for (int it = 0; it < 12; ++it) for (auto& n : N) {       // smooth grade: a joint eases toward its neighbours, at most 5 m off the ground
         if (n.fixed || n.to.size() != 2) continue;
@@ -1715,7 +1718,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         std::vector<V3> shape; V3 tEnd;
         PieceShape(j.a, j.b, j.curve && hypotf(j.a.x - endPrev.x, j.a.z - endPrev.z) < 0.5f, tPrev, std::max(2, (int)(L / 3)), shape, tEnd, 0);
         tPrev = tEnd; endPrev = j.b;
-        if (L < 1 || j.type.find("tunnel") != std::string::npos) continue;
+        if (L < 1) continue;
         const float ya = N[ends[i].first].y, yb = N[ends[i].second].y; const int n = (int)shape.size() - 1;
         const bool bridge = j.lineType == 10;
         for (int k = 0; k <= n; ++k) {
@@ -1726,6 +1729,8 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
                     const float d = hypotf(ox + cx * step - P.x, oz + cz * step - P.z);
                     if (d > reach) continue;
                     if (bridge) {   // (clearance grows from 0.3 m at the abutment to 1.5 m 10 m in)
+                        const float along = ((ox + cx * step - j.a.x) * (j.b.x - j.a.x) + (oz + cz * step - j.a.z) * (j.b.z - j.a.z)) / std::max(1.0f, L);
+                        if (along < 3 || along > L - 3) continue;       // the bank behind an abutment stays
                         const float top = y - (0.3f + std::min(1.2f, std::min(t, 1 - t) * L / 8));
                         auto f = deck.emplace(std::make_pair(cx, cz), top); if (!f.second) f.first->second = std::min(f.first->second, top);
                     } else {
@@ -1741,21 +1746,32 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     auto put = [&](int cx, int cz, float y) {
         const float x = ox + cx * step, z = oz + cz * step, g = eng::TerrainHeight(x, z);
         if (fabsf(y - g) < 0.05f || eng::Occupied(x, z)) return;
+        for (auto& t : g_tunnels) {     // the cover over a tunnel is not dug away
+            const float L = std::max(1.0f, hypotf(t.b.x - t.a.x, t.b.z - t.a.z)), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L;
+            const float along = (x - t.a.x) * ux + (z - t.a.z) * uz;
+            if (y < g && along > 2 && along < L - 2 && fabsf((x - t.a.x) * uz - (z - t.a.z) * ux) < 13) return;
+        }
         fill = std::max(fill, y - g); cut = std::max(cut, g - y);
         lv.push_back({ x, y, z }); };
     for (auto& c : cells) {
-        const float x = ox + c.first.first * step, z = oz + c.first.second * step, g = eng::TerrainHeight(x, z), d = c.second.d, y = c.second.y;
-        if (d > 5 && (nearLine(x, z, 9) || g < 0)) continue;     // another line's ground and the water beside stay
+        const float x = ox + c.first.first * step, z = oz + c.first.second * step, g = eng::TerrainHeight(x, z), d = c.second.d;
+        float y = c.second.y;
+        auto dk = deck.find(c.first);
+        if (dk != deck.end()) { y = std::min(y, dk->second); deck.erase(dk); }   // a bank reaching under a bridge stays below it
+        if (nearLine(x, z, 9) && (d > 5 || fabsf(y - g) > 1)) continue;     // another line's ground stays (never buried)
+        if (d > 5 && g < 0) continue;                                       // and the water beside
         if (d <= kBedFlat) { put(c.first.first, c.first.second, y); continue; }
         const float w = std::max(10.0f, fabsf(y - g) * 2), f = 1 - (d - kBedFlat) / w;
         if (f > 0) put(c.first.first, c.first.second, g + (y - g) * f);
     }
-    for (auto& c : deck) if (!cells.count(c.first) && eng::TerrainHeight(ox + c.first.first * step, oz + c.first.second * step) > c.second + 0.1f) put(c.first.first, c.first.second, c.second);
+    for (auto& c : deck) {      // ground rising into a bridge: cut down
+        const float x = ox + c.first.first * step, z = oz + c.first.second * step;
+        if (eng::TerrainHeight(x, z) > c.second + 0.1f && !nearLine(x, z, 9)) put(c.first.first, c.first.second, c.second);
+    }
     Log("bed: %d pieces, %d joints, %d texels (fill up to %.1f m, cut up to %.1f m)", beds, (int)N.size(), (int)lv.size(), fill, cut);
     if (!lv.empty()) eng::QueueLevel(lv, true);
 }
-static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs, bool bed = false) {
-    std::vector<V3> lv; int raised = 0;
+static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     // One-lane roads (type 8) take no arcs of ours: their start direction (+0x328) points back or across the road
     // (logged 2026-12-04), and with any radius, a planned direction or a zeroed one the line ran in wiggles and hooks.
     // Each planned arc is built as straight chords of ~20 m along it (a piece up to 30 m: one straight).
@@ -1791,102 +1807,19 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs, bool bed = f
         if (split || rev) Log("embankments: %d one-lane arcs built as straight chords, %d one-lane pieces built from their far end", split, rev);
         jobs.swap(out);
     }
-    if (bed) {
-        BuildBed(jobs);
-        if (!eng::LevelPending()) { QueueWithLateRetry(jobs); return; }
-        g_embJobs = jobs; g_embWait = true; g_embT = GetTickCount(); return;
+    // tunnels (type 20) go first, on the untouched ground: their ends need cover over them; levelling the approaches
+    // first (or the whole tunnel: the old name test missed "rail_tunel" and dug a 40 m trench) got them refused
+    std::vector<eng::InstantJob> tun, rest;
+    for (auto& j : jobs) (j.kind == 1 && j.lineType == 20 ? tun : rest).push_back(j);
+    if (!tun.empty()) {
+        for (auto& j : tun) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
+        g_tunnels = tun; g_tunRest = rest; g_tunWait = true; eng::QueueInstant(tun);
+        Log("embankments: %d tunnels first, %d pieces after them", (int)tun.size(), (int)rest.size());
+        return;
     }
-    // the other roads of this build: a soft side stops 15 m short of them (a slope reaching under the parallel line 22 m
-    // off left a step beside it - its pieces were refused)
-    std::vector<std::pair<V3, V3>> segs; for (auto& j : jobs) if (j.kind == 1) segs.push_back({ j.a, j.b });
-    auto nearOther = [&](float x, float z, const eng::InstantJob& self) {
-        for (auto& sg : segs) {
-            if (hypotf(sg.first.x - self.a.x, sg.first.z - self.a.z) < 0.5f && hypotf(sg.second.x - self.b.x, sg.second.z - self.b.z) < 0.5f) continue;
-            const float dx = sg.second.x - sg.first.x, dz = sg.second.z - sg.first.z, l2 = dx * dx + dz * dz;
-            const float t = l2 > 1e-6f ? std::clamp(((x - sg.first.x) * dx + (z - sg.first.z) * dz) / l2, 0.0f, 1.0f) : 0;
-            if (hypotf(sg.first.x + dx * t - x, sg.first.z + dz * t - z) < 15) return true;
-        }
-        return false; };
-    V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };   // the road as built: an arc piece continues the one before it
-    for (auto& j : jobs) {
-        if (j.kind != 1) continue;
-        std::vector<V3> shape; V3 tEnd;
-        {   const bool cont = !j.mgr && hypotf(j.a.x - endPrev.x, j.a.z - endPrev.z) < 0.5f;
-            const int ns = std::max(2, (int)(hypotf(j.b.x - j.a.x, j.b.z - j.a.z) / 3));
-            PieceShape(j.a, j.b, j.curve && cont, tPrev, ns, shape, tEnd, 0); tPrev = tEnd; endPrev = j.b; }
-        float ya = eng::TerrainHeight(j.a.x, j.a.z) + j.ha, yb = eng::TerrainHeight(j.b.x, j.b.z) + j.hb;
-        const bool bridge = j.lineType == 10, tunnel = j.type.find("tunnel") != std::string::npos;
-        if (!bridge && !tunnel && (fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f)) {
-            float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z); if (L < 1) continue;
-            // along the piece's own curve (an arc of a loop ran 8 m off its chord: the road stood beside the raised
-            // ground - refused, 69 deg cloverleaf 2026-12-04)
-            const int n = (int)shape.size() - 1;
-            for (int k = 0; k <= n; ++k) {
-                const V3 P = shape[k], Q = shape[std::min(k + 1, n)], Pm = shape[std::max(k - 1, 0)];
-                float dx = Q.x - Pm.x, dz = Q.z - Pm.z, dl = std::max(0.01f, hypotf(dx, dz)); const float nx = -dz / dl, nz = dx / dl;
-                const float y = ya + (yb - ya) * k / std::max(1, n);
-                for (float o : { -5.0f, 0.0f, 5.0f }) lv.push_back({ P.x + nx * o, y, P.z + nz * o });
-                // soft sides (user 2026-12-04: "the edges are cliffs - make them gentle"): beyond the road the ground
-                // eases back to its own height over twice the height difference (a 1:2 slope), at least 8 m
-                for (float sd : { -1.0f, 1.0f }) {
-                    const float g0 = eng::TerrainHeight(P.x + nx * sd * 7, P.z + nz * sd * 7), dh = y - g0;
-                    const float w = std::max(8.0f, fabsf(dh) * 2);
-                    for (float o = 7; o < 5 + w; o += 3) {
-                        const float f = 1 - (o - 5) / w, px = P.x + nx * sd * o, pz = P.z + nz * sd * o;
-                        if (nearOther(px, pz, j)) break;
-                        const float gh = eng::TerrainHeight(px, pz);
-                        lv.push_back({ px, gh + (y - gh) * f * f * (3 - 2 * f), pz });   // smoothstep: no kink at the top or bottom
-                    }
-                } }
-            ++raised;
-            j.ha = ya; j.hb = yb; j.absH = true;
-        } else if (bridge) {
-            j.ha = ya; j.hb = yb; j.absH = true;
-            // the ground under the deck: a bank rising above the line from abutment to abutment came up through the
-            // deck as a patch of grass (user's screenshots 2026-12-04, the Neman). Where the ground is above the deck
-            // (less a clearance growing from 0.3 m at the abutment to 1.5 m 10 m in), it is cut down to it, 7 m
-            // either side of the axis, with gentle sides; ground already lower is left alone.
-            const float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z);
-            if (L > 4) {
-                const float ux = (j.b.x - j.a.x) / L, uz = (j.b.z - j.a.z) / L, nx = -uz, nz = ux; float worst = 0; int cut = 0;
-                const int n = std::max(2, (int)(L / 3));
-                for (int k = 0; k <= n; ++k) {
-                    const float t = (float)k / n, d = std::min(t, 1 - t) * L, px = j.a.x + ux * L * t, pz = j.a.z + uz * L * t;
-                    const float top = ya + (yb - ya) * t - (0.3f + std::min(1.2f, d / 8));
-                    for (float o = -13; o <= 13.01f; o += 2) {
-                        const float x = px + nx * o, z = pz + nz * o, g = eng::TerrainHeight(x, z);
-                        const float side = std::max(0.0f, fabsf(o) - 7), lim = top + side * 0.5f;   // 1:2 sides
-                        if (g <= lim + 0.1f) continue;
-                        if (o == 0) worst = std::max(worst, g - top);
-                        lv.push_back({ x, lim, z }); ++cut;
-                    }
-                }
-                if (cut) Log("embankments: bridge %.0f %.0f -> %.0f %.0f: ground up to %.1f m above the deck cut down (%d points)", j.a.x, j.a.z, j.b.x, j.b.z, worst, cut);
-            }
-        }
-    }
-    if (lv.empty()) { QueueWithLateRetry(jobs); return; }
-    // the ground under the roads beside them held where it is: the levelling sets the game's 10 m ground cells, so a
-    // cutting of the route tilted the ground under the parallel line 22 m away - 2 of its pieces were refused (replay
-    // 2026-12-01); every other road piece within 30 m of a raised / lowered one keeps its own ground as a target too
-    const size_t nRaised = lv.size(); int kept = 0;
-    for (auto& j : jobs) {
-        if (j.kind != 1 || j.absH || j.type.find("tunnel") != std::string::npos) continue;
-        float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z); if (L < 1) continue;
-        float nx = -(j.b.z - j.a.z) / L, nz = (j.b.x - j.a.x) / L; int n = std::max(2, (int)(L / 3)); bool any = false;
-        for (int k = 0; k <= n; ++k) {
-            float t = (float)k / n, x = j.a.x + (j.b.x - j.a.x) * t, z = j.a.z + (j.b.z - j.a.z) * t;
-            bool nearR = false; for (size_t i = 0; i < nRaised && !nearR; i += 3) nearR = fabsf(lv[i].x - x) < 30 && fabsf(lv[i].z - z) < 30;
-            if (!nearR) continue;
-            for (float o : { -5.0f, 0.0f, 5.0f }) { float px = x + nx * o, pz = z + nz * o; lv.push_back({ px, eng::TerrainHeight(px, pz), pz }); }
-            any = true;
-        }
-        kept += any;
-    }
-    if (kept) Log("embankments: ground under %d road pieces beside them held (%d points)", kept, (int)(lv.size() - nRaised));
-    eng::QueueLevel(lv);
+    BuildBed(jobs); g_tunnels.clear();
+    if (!eng::LevelPending()) { QueueWithLateRetry(jobs); return; }
     g_embJobs = jobs; g_embWait = true; g_embT = GetTickCount();
-    Log("embankments: ground raised along %d pieces (%d points) before the build", raised, (int)lv.size());
 }
 // Plan check (user 2026-12-05: "red roads in the plan where, on this ground, they will not be built - otherwise it is
 // not clear what it will build"): a while after a plan stops changing, each of its pieces is put to the game's own
@@ -1935,7 +1868,7 @@ static void PlanProbeTick() {
         Log("plan check: %d of %d pieces the game would refuse on this ground", bad, (int)g_planSegs.size());
         return;
     }
-    if (g_lateState != 0 || g_embWait || eng::InstantBusy()) return;
+    if (g_lateState != 0 || g_embWait || g_tunWait || eng::InstantBusy()) return;
     std::vector<eng::InstantJob> jobs; const size_t h = PlanJobs(jobs);
     if (jobs.empty()) { g_planBad.clear(); g_planHash = g_planHashDone = 0; return; }
     if (h != g_planHash) { g_planHash = h; g_planT = GetTickCount(); return; }       // changed: wait till it stays
@@ -1948,6 +1881,7 @@ static void PlanProbeTick() {
 static void EmbankmentTick() {
     PlanProbeTick();
     LateRetryTick();
+    if (g_tunWait && !eng::InstantBusy()) { g_tunWait = false; BuildWithEmbankments(g_tunRest); g_tunRest.clear(); return; }
     if (!g_embWait || eng::LevelPending()) return;
     g_embWait = false; QueueWithLateRetry(g_embJobs);
     Log("embankments: ground ready after %lu ms, %d pieces queued", GetTickCount() - g_embT, (int)g_embJobs.size()); g_embJobs.clear();
@@ -2041,7 +1975,7 @@ static void InfBuild() {
         jobs.push_back(j);
     }
     jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
-    BuildWithEmbankments(jobs, selfIc.empty() && icJobs.empty());     // (interchanges shape their own banks)
+    BuildWithEmbankments(jobs);
     char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
     Log("infrastructure: %d road pieces queued", (int)jobs.size());
     PlanMarkBuilt();      // after the route got its last changes above: marked earlier, the built road was drawn as "refused"

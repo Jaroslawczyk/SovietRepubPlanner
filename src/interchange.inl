@@ -673,7 +673,7 @@ static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<en
         const bool olJoin = !rail && g_icExisting && g_icMainOneLane && p.mainEnd && !p.bridge;
         const InfKind& k = p.bridge ? bk : (ow && g_icOneWayKind == 0) || olJoin ? kInfRoads[7] : rk;
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub;
-        j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.curve = p.curve;
+        j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.curve = p.curve; j.design = true;
         if (ow || (olJoin && (p.flow.x != 0 || p.flow.z != 0))) j.oneWay = (p.b.x - p.a.x) * p.flow.x + (p.b.z - p.a.z) * p.flow.z > 0 ? 1 : 2;
         jobs.push_back(j);
     }
