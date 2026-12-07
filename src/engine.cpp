@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <map>
+#include <set>
 #include <atomic>
 
 namespace eng {
@@ -1138,6 +1139,48 @@ static int DemolishBrush(int mgrOffset, V3 a) {
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
     return r > 0 ? 1 : r;
 }
+// test: DistrictPlanner.traceupd "name mgrOffset x z" - one update(type 101) of the brush at that point with an instruction trace (trap flag) of the game's code
+static std::vector<unsigned>* g_tuRva = nullptr; static volatile LONG g_tuOn = 0, g_tuGrace = 0; static DWORD g_tuTid = 0;
+static LONG CALLBACK TraceUpdVeh(EXCEPTION_POINTERS* ep) {
+    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || GetCurrentThreadId() != g_tuTid) return EXCEPTION_CONTINUE_SEARCH;
+    if (!g_tuOn) { if (g_tuGrace > 0) { --g_tuGrace; ep->ContextRecord->EFlags &= ~0x100u; return EXCEPTION_CONTINUE_EXECUTION; } return EXCEPTION_CONTINUE_SEARCH; }
+    if (g_tuRva && g_tuRva->size() < 800000) { g_tuRva->push_back((unsigned)(ep->ContextRecord->Rip - (UINT64)GetModuleHandleW(nullptr))); ep->ContextRecord->EFlags |= 0x100; }
+    else ep->ContextRecord->EFlags &= ~0x100u;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void TracedUpdateCall(void* m, V3* q) {
+    static bool veh = false; if (!veh) { veh = true; AddVectoredExceptionHandler(1, TraceUpdVeh); }
+    if (!g_tuRva) g_tuRva = new std::vector<unsigned>(); g_tuRva->clear(); g_tuRva->reserve(800000);
+    g_tuTid = GetCurrentThreadId(); g_tuOn = 1; __writeeflags(__readeflags() | 0x100);
+    ((PUpdate_t)(Base() + R(0x4fca80)))(m, q, 101, 0, 0, 0, 0, 0, 0, 0);
+    g_tuGrace = 3; __writeeflags(__readeflags() & ~0x100u); g_tuOn = 0;
+}
+static void TracedCommitCall(void* m) {
+    static bool veh = false; if (!veh) { veh = true; AddVectoredExceptionHandler(1, TraceUpdVeh); }
+    if (!g_tuRva) g_tuRva = new std::vector<unsigned>(); g_tuRva->clear(); g_tuRva->reserve(800000);
+    g_tuTid = GetCurrentThreadId(); g_tuOn = 1; __writeeflags(__readeflags() | 0x100);
+    ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0);
+    g_tuGrace = 3; __writeeflags(__readeflags() & ~0x100u); g_tuOn = 0;
+}
+static void TraceUpdDump(const char* nm) {
+    std::set<unsigned> u(g_tuRva->begin(), g_tuRva->end()); char fnm[96]; snprintf(fnm, sizeof(fnm), "DistrictPlanner.trace.%s.txt", nm);
+    std::wstring fn = GameDir() + std::wstring(fnm, fnm + strlen(fnm)); FILE* f = _wfopen(fn.c_str(), L"w");
+    if (f) { fprintf(f, "steps %zu distinct %zu%c", g_tuRva->size(), u.size(), 10); for (unsigned r : u) fprintf(f, "%x%c", r, 10); fclose(f); }
+    { char on[96]; snprintf(on, sizeof(on), "DistrictPlanner.trace.%s.ord", nm); std::wstring fo = GameDir() + std::wstring(on, on + strlen(on)); FILE* g = _wfopen(fo.c_str(), L"wb");
+      if (g) { size_t n = std::min<size_t>(g_tuRva->size(), 60000); fwrite(g_tuRva->data(), 4, n, g); fclose(g); } }
+    Log("traceupd %s: %zu steps, %zu distinct", nm, g_tuRva->size(), u.size());
+}
+static void TraceUpdTest(const char* nm, int mo, V3 a) {
+    BYTE* G = Game(); V3 sp = *(V3*)(G + F(0xf6c)); void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
+    if (!FindTool(BrushToolName(), &tool)) return; *(void**)(G + F(0xd428)) = tool;
+    void* m = *(void**)(G + F(mo)); if (!m) return; a.y = eng::TerrainHeight(a.x, a.z);
+    __try { *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mo, 101, 0); V3 q = *(V3*)(G + F(0xf6c)); Log("traceupd: asked %.1f %.1f snapped %.1f %.1f", a.x, a.z, q.x, q.z);
+        TracedUpdateCall(m, &q);
+        void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430); Log("traceupd: preview %p %p, +0x528 %x", p428, p430, *(unsigned*)((BYTE*)m + 0x528));
+        if (p430 && p428 != p430) { ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0); Log("traceupd: after commit +0x370 %p +0x528 %x +0x380 %p", *(void**)((BYTE*)m + 0x370), *(unsigned*)((BYTE*)m + 0x528), *(void**)((BYTE*)m + 0x380)); }
+    } __except (CrashInfo(GetExceptionInformation(), "traceupd", 0)) { g_tuOn = 0; }
+    *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st; TraceUpdDump(nm);
+}
 static int LineRemove(int mgrOffset, V3 a, V3 b, const char* toolName = "pedestrianway_cancel") {
     BYTE* G = Game();
     void* m = *(void**)(G + F(mgrOffset));
@@ -1153,6 +1196,11 @@ static int LineRemove(int mgrOffset, V3 a, V3 b, const char* toolName = "pedestr
         *(V3*)(G + F(0xf6c)) = b;
         ((PUpdate_t)(Base() + R(0x4fca80)))(m, &b, 100, 0, 0, 0, 0, 0, 0, 0);
         void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
+        { static int nd = 0; if (nd < 8 && p428 && p430) { ++nd; BYTE* o[2] = { (BYTE*)p428, (BYTE*)p430 };
+            for (int k = 0; k < 2; ++k) { unsigned w[40] = {}; ReadMem(o[k], w, sizeof(w)); char ln[400]; int n = 0;
+                for (int i = 0; i < 40; ++i) n += snprintf(ln + n, sizeof(ln) - n, "%x ", w[i]);
+                Log("LRDUMP %s preview%d: %s", toolName, k, ln); }
+            unsigned s[8] = {}; ReadMem((BYTE*)m + 0x370, s, 16); unsigned t[4] = {}; ReadMem((BYTE*)m + 0x528, t, 8); Log("LRDUMP mgr+0x370 %x %x %x %x | +0x528 %x %x", s[0], s[1], s[2], s[3], t[0], t[1]); } }
         if (p430 && p428 != p430) {
             ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0);
             r = 1;                                            // committed: the stretch is marked and goes a little later
@@ -1283,27 +1331,57 @@ static void d_RemoveBld(BYTE* G, BYTE* bl, bool f) {
 }
 // logs the call chain of the person functions while armed (flag file DistrictPlanner.chainarm): who kills / moves a person
 static volatile LONG g_chainArm = 0; static volatile LONG g_chainN = 0;
-static void LogChain(const char* fn, UINT64 a, UINT64 b, UINT64 c) {
+static void LogChain(const char* fn, UINT64 a, UINT64 b, UINT64 c, UINT64 d = 0) {
     if (!g_chainArm || InterlockedIncrement(&g_chainN) > 6000) return;
     void* st[16]; USHORT cnt = RtlCaptureStackBackTrace(0, 16, st, nullptr); char buf[300]; int w = 0; BYTE* b0 = Base();
     for (USHORT i = 2; i < cnt && w < 260; ++i) w += snprintf(buf + w, sizeof(buf) - w, " %llx", (unsigned long long)((BYTE*)st[i] - b0));
-    Log("CHAIN %s a %llx b %llx c %llx chain:%s", fn, a, b, c, buf);
+    Log("CHAIN %s a %llx b %llx c %llx d %llx chain:%s", fn, a, b, c, d, buf);
 }
-#define CHAIN_HOOK(NAME, RVA, STOL)     static UINT64 (*t_##NAME)(UINT64, UINT64, UINT64, UINT64, UINT64) = nullptr;     static UINT64 d_##NAME(UINT64 a, UINT64 b, UINT64 c, UINT64 d, UINT64 e) { LogChain(#NAME, a, b, c); return t_##NAME(a, b, c, d, e); }
-CHAIN_HOOK(fnP519f60, 0x519f60, 19)
-CHAIN_HOOK(fnP51ff20, 0x51ff20, 14)
-CHAIN_HOOK(fnP4a1b70, 0x4a1b70, 19)
-CHAIN_HOOK(fnP4a2590, 0x4a2590, 19)
-CHAIN_HOOK(fnP4a2940, 0x4a2940, 15)
-CHAIN_HOOK(fnP4a06e0, 0x4a06e0, 15)
+#define CHAIN_HOOK(NAME, RVA, STOL)     static UINT64 (*t_##NAME)(UINT64, UINT64, UINT64, UINT64, UINT64) = nullptr;     static UINT64 d_##NAME(UINT64 a, UINT64 b, UINT64 c, UINT64 d, UINT64 e) { LogChain(#NAME, a, b, c, d); return t_##NAME(a, b, c, d, e); }
+CHAIN_HOOK(fnP56abb0, 0x56abb0, 14)
+CHAIN_HOOK(fnP569980, 0x569980, 14)
+// RE helper: instruction trace (trap flag) of one call of the line manager's per-frame state machine (exe 0x546bb0) while a path is pending
+// (manager+0x380 != 0): DistrictPlanner.tracearm "name mgrGameOffset" -> DistrictPlanner.trace.<name>.txt, every distinct RVA executed
+static volatile LONG g_trActive = 0, g_trArm = 0; static BYTE* g_trMgr = nullptr; static char g_trName[32] = {};
+static std::vector<unsigned>* g_trRva = nullptr; static const size_t kTrMax = 600000; static DWORD g_trTid = 0;
+static void (*t_Tool546)(BYTE*) = nullptr;
+static LONG CALLBACK TraceVeh(EXCEPTION_POINTERS* ep) {
+    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !g_trActive || GetCurrentThreadId() != g_trTid) return EXCEPTION_CONTINUE_SEARCH;
+    BYTE* b0 = (BYTE*)GetModuleHandleW(nullptr); UINT64 rip = ep->ContextRecord->Rip;
+    if (g_trRva && g_trRva->size() < kTrMax) { g_trRva->push_back((unsigned)(rip - (UINT64)b0)); ep->ContextRecord->EFlags |= 0x100; }
+    else ep->ContextRecord->EFlags &= ~0x100u;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void TraceDump() {
+    std::set<unsigned> u(g_trRva->begin(), g_trRva->end());
+    char nm[96]; snprintf(nm, sizeof(nm), "DistrictPlanner.trace.%s.txt", g_trName);
+    std::wstring fn = GameDir() + std::wstring(nm, nm + strlen(nm)); FILE* f = _wfopen(fn.c_str(), L"w");
+    if (f) { fprintf(f, "steps %zu distinct %zu\n", g_trRva->size(), u.size()); for (unsigned r : u) fprintf(f, "%x\n", r); fclose(f); }
+    Log("trace %s: %zu steps, %zu distinct addresses", g_trName, g_trRva->size(), u.size());
+}
+static std::set<unsigned>* g_trAll = nullptr; static DWORD g_trUntil = 0; static int g_trCalls = 0;
+static void d_Tool546(BYTE* mgr) {
+    if (g_trArm && (!g_trMgr || mgr == g_trMgr) && GetTickCount() < g_trUntil) {
+        g_trTid = GetCurrentThreadId(); if (!g_trRva) g_trRva = new std::vector<unsigned>(); g_trRva->clear(); if (g_trRva->capacity() < kTrMax) g_trRva->reserve(kTrMax);
+        if (!g_trAll) g_trAll = new std::set<unsigned>();
+        g_trActive = 1; __writeeflags(__readeflags() | 0x100); t_Tool546(mgr); __writeeflags(__readeflags() & ~0x100u); g_trActive = 0;
+        ++g_trCalls; g_trAll->insert(g_trRva->begin(), g_trRva->end());
+    } else {
+        if (g_trArm && (!g_trMgr || mgr == g_trMgr) && GetTickCount() >= g_trUntil) {      // time is up: write what was seen
+            g_trArm = 0; if (g_trAll) { g_trRva->clear(); g_trRva->assign(g_trAll->begin(), g_trAll->end()); Log("trace %s: %d calls traced", g_trName, g_trCalls); TraceDump(); g_trAll->clear(); } }
+        t_Tool546(mgr);
+    }
+}
+static void TraceTick() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.tracearm"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
+    char nm[32] = "x"; int off = 0xfa08; fscanf(f, "%31s %x", nm, &off); fclose(f); DeleteFileW(fn.c_str());
+    static bool inst = false; if (!inst) { inst = true; AddVectoredExceptionHandler(1, TraceVeh); t_Tool546 = (void (*)(BYTE*))Detour(0x546bb0, 16, (void*)d_Tool546); }
+    strcpy_s(g_trName, nm); g_trMgr = off ? *(BYTE**)(Game() + off) : nullptr; g_trUntil = GetTickCount() + 9000; g_trCalls = 0; g_trArm = 1; Log("trace armed: %s mgr +0x%x = %p", nm, off, g_trMgr);
+}
 static void InstallChainHooks() {
     static bool done = false; if (done || !Supported()) return; done = true;
-    t_fnP519f60 = (decltype(t_fnP519f60))Detour(0x519f60, 19, (void*)d_fnP519f60);
-    t_fnP51ff20 = (decltype(t_fnP51ff20))Detour(0x51ff20, 14, (void*)d_fnP51ff20);
-    t_fnP4a1b70 = (decltype(t_fnP4a1b70))Detour(0x4a1b70, 19, (void*)d_fnP4a1b70);
-    t_fnP4a2590 = (decltype(t_fnP4a2590))Detour(0x4a2590, 19, (void*)d_fnP4a2590);
-    t_fnP4a2940 = (decltype(t_fnP4a2940))Detour(0x4a2940, 15, (void*)d_fnP4a2940);
-    t_fnP4a06e0 = (decltype(t_fnP4a06e0))Detour(0x4a06e0, 15, (void*)d_fnP4a06e0);
+    t_fnP56abb0 = (decltype(t_fnP56abb0))Detour(0x56abb0, 14, (void*)d_fnP56abb0);
+    t_fnP569980 = (decltype(t_fnP569980))Detour(0x569980, 14, (void*)d_fnP569980);
     Log("chain hooks installed");
 }
 static void InstallRemoveLogging() {
@@ -1902,7 +1980,8 @@ typedef void (*PieceRemove_t)(BYTE*, int, int, UINT64);
 static int PieceCount(BYTE* m) { BYTE* v[2] = {}; ReadMem(m + 0x2b0, v, 16); return v[0] && v[1] >= v[0] ? (int)((v[1] - v[0]) / 8) : -1; }
 // the game's own piece removal (what its building removal calls for the pieces tied to a building, 0x174ca0): exe 0x563b40(manager, index, 1, 0), build 26898154
 typedef void (*PieceRemove2_t)(BYTE*, int, bool, UINT64);
-static bool PieceRemoveSafe(BYTE* m, int idx, int mode, int cnt) { __try { for (int k = 0; k < cnt; ++k) { if (mode == 9) ((PieceRemove2_t)(gx::Base() + 0x563b40))(m, idx - k, true, 0); else ((PieceRemove_t)(gx::Base() + 0x56abb0))(m, idx - k, mode, 0); } return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+typedef void (*PieceRemove3_t)(BYTE*, BYTE*, UINT64, UINT64, UINT64);
+static bool PieceRemoveSafe(BYTE* m, int idx, int mode, int cnt) { __try { for (int k = 0; k < cnt; ++k) { if (mode == 10) { BYTE** v0 = *(BYTE***)(m + 0x2b0); BYTE** v1 = *(BYTE***)(m + 0x2b8); int ii = idx - k; if (v0 && ii >= 0 && v0 + ii < v1) ((PieceRemove3_t)(gx::Base() + 0x569980))(m, v0[ii], 0, 0, 0); } else if (mode == 9) ((PieceRemove2_t)(gx::Base() + 0x563b40))(m, idx - k, true, 0); else ((PieceRemove_t)(gx::Base() + 0x56abb0))(m, idx - k, mode, 0); } return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 static void PieceTestTick() {
     std::wstring fn = GameDir() + L"DistrictPlanner.piecetest"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
     int off = 0xf840, idx = 0, mode = 3, cnt = 1; fscanf(f, "%x %d %d %d", &off, &idx, &mode, &cnt); fclose(f); DeleteFileW(fn.c_str());
@@ -1910,12 +1989,22 @@ static void PieceTestTick() {
     int n0 = PieceCount(m); bool ok = PieceRemoveSafe(m, idx, mode, cnt);
     Log("piecetest mgr +0x%x idx %d mode %d x%d: pieces %d -> %d %s", off, idx, mode, cnt, n0, PieceCount(m), ok ? "" : "CRASH caught");
 }
+// test: DistrictPlanner.destroyline "tool mgrOffset x1 z1 x2 z2" - the game's line tool (road_destroy, rail_destroy, ...) over a stretch, as LineRemove does
+static void DestroyLineTick() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.destroyline"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
+    char tn[64] = {}; int mg = 0xf7a0; float x1 = 0, z1 = 0, x2 = 0, z2 = 0; fscanf(f, "%63s %x %f %f %f %f", tn, &mg, &x1, &z1, &x2, &z2); fclose(f); DeleteFileW(fn.c_str());
+    int r = gx::LineRemove(mg, V3{ x1, 0, z1 }, V3{ x2, 0, z2 }, tn); Log("destroyline %s mgr 0x%x: result %d", tn, mg, r);
+}
+static void TraceUpdTick() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.traceupd"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
+    char nm[48] = "x"; int mo = 0xf7a0; float x = 0, z = 0; fscanf(f, "%47s %x %f %f", nm, &mo, &x, &z); fclose(f); DeleteFileW(fn.c_str());
+    gx::TraceUpdTest(nm, mo, V3{ x, 0, z });
+}
 static void GameThreadTick() {
     if (DeleteFileW((GameDir() + L"DistrictPlanner.piecewatch").c_str())) PieceWatchArm();
-    PieceTestTick();
+    PieceTestTick(); gx::TraceTick(); DestroyLineTick(); TraceUpdTick();
     if (!gx::Supported()) return;
     GuiDiffTick();
-    // (RE hooks gx::InstallRemoveLogging / gx::InstallChainHooks are not installed any more: only the flag-file helpers stay)
     { std::wstring fa = GameDir() + L"DistrictPlanner.chainarm"; if (DeleteFileW(fa.c_str())) { InterlockedExchange(&gx::g_chainN, 0); InterlockedExchange(&gx::g_chainArm, 1); Log("chain log armed"); } }
     BldDumpTick(); PieceDumpTick();
     {   std::wstring fn = GameDir() + L"DistrictPlanner.destroytest";      // test: "x z" - the buildings within 6 m are removed at once
