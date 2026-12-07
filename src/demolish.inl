@@ -83,6 +83,8 @@ static bool DelOnScreen(const LineJob& job) { for (auto& p : job.pos) if (!Click
 static bool g_delWasPaused = false;     // the game was on pause when the run began: the game's demolition queue only runs in game time
 static DWORD g_delPassT = 0;     // a new call on a piece the game is already pulling down restarts that demolition: passes are spaced
 static bool g_delRetryB = false; static int g_delBPrev = 0, g_delBStab = 0, g_delBTry = 0;
+static DWORD g_delRunT = 0;      // when the run started (a hard stop)
+static bool DelBDone() { return !g_delWantB || g_delB.empty() || (g_delBTry >= 1 && g_delBStab >= 90); }     // buildings: gone, or left alone for 3 minutes
 static int g_delPassLeft = 1 << 30;      // pieces left when the last pass started: a pass that changed nothing means the game keeps them (map's own roads and pipes cannot be pulled down)
 static int g_delBest = 0, g_delStable = 0, g_delZero = 0, g_delB0 = 0; static DWORD g_delPollT = 0; static bool g_delTreeWait = false;
 static int DelLeft() { return (g_delWantB ? (int)g_delB.size() : 0) + (g_delWantLines ? g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] : 0); }
@@ -109,12 +111,13 @@ static void DelRun() {
         eng::RequestTreeDelete(bx); g_delTreeWait = true;
     }
     DelQueuePass(); g_delPassT = GetTickCount();
-    g_delBPrev = 1 << 30; g_delBStab = 0; g_delBTry = 0;
+    g_delBPrev = 1 << 30; g_delBStab = 0; g_delBTry = 0; g_delRunT = GetTickCount();
     g_delStage = 8; g_delPollT = GetTickCount(); g_delPassLeft = 1 << 30; g_delBest = 1 << 30; g_delStable = 0; g_delZero = 0;
 }
 static void DelFinish() {
     eng::DebugSetTool("");
-    if (g_delWasPaused && !eng::GamePaused()) eng::TogglePause();      // back to the pause the player had
+    // back to the pause the player had - but not while buildings are still coming down: they are pulled down in game time, a pause freezes them half way (the 'demolition suspended' sites)
+    if (g_delWasPaused && !eng::GamePaused() && g_delB.empty()) eng::TogglePause();
     g_delWasPaused = false;
     g_delStage = 0; g_delScanT = 0;
     int lines = g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3];
@@ -145,16 +148,17 @@ void DeleteTick() {
           if (bl > 0 && bl < g_delBPrev) { g_delBPrev = bl; g_delBStab = 0; } else if (bl > 0) ++g_delBStab;
           if (bl == 0) g_delBPrev = 0; else if (freed) {}
           if (freed && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40 && GetTickCount() - g_delPassT > 12000) { g_delPassT = GetTickCount(); ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
-          if (bl > 0 && g_delBStab >= 20 && g_delBTry < 3) { ++g_delBTry; g_delBStab = 0; g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
+          if (bl > 0 && g_delBStab >= 90 && g_delBTry < 1) { ++g_delBTry; g_delBStab = 0; g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
               Log("delete: %d buildings still standing, called again (try %d)", bl, g_delBTry); g_delBest = 1 << 30; g_delStable = 0; return; } }
+        if (GetTickCount() - g_delRunT > 420000) { DelFinish(); return; }      // seven minutes: enough
         if (left == 0) { if (++g_delZero >= 7) DelFinish(); return; }     // seven looks (7 s) in a row: the game splits pieces late
         g_delZero = 0;
         if (left < g_delBest) { g_delBest = left; g_delStable = 0; } else ++g_delStable;
-        if (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] == 0 && g_delStable >= 30 && (!g_delWantB || g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }     // only buildings in the game's queue are left: it takes its time
+        if (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] == 0 && g_delStable >= 30 && DelBDone()) { DelFinish(); return; }     // only buildings in the game's queue are left: it takes its time
         if (g_delStable >= 10 && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0) {                  // nothing more goes by itself: another, denser pass over what is left
             const int linesNow = g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3];
-            if (g_delPass >= 8 && (!g_delWantB || g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }
-            if (g_delPass >= 3 && linesNow >= g_delPassLeft && (!g_delWantB || g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }     // the last pass took nothing: the rest the game does not let go
+            if (g_delPass >= 8 && DelBDone()) { DelFinish(); return; }
+            if (g_delPass >= 3 && linesNow >= g_delPassLeft && DelBDone()) { DelFinish(); return; }     // the last pass took nothing: the rest the game does not let go
             g_delPassLeft = linesNow;
             g_delPassT = GetTickCount(); ++g_delPass; g_delStep = g_delPass == 1 ? 2.5f : g_delPass == 2 ? 1.2f : 0.7f;
             DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0;
