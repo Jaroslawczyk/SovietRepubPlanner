@@ -12,6 +12,7 @@ bool g_delOpen = false, g_pickDel = false;
 static ZoneArea g_del;
 static std::vector<eng::ZoneBld> g_delB;
 static int g_delNets[4] = {};                 // pieces in the zone: roads, footpaths, rails, other lines
+static std::vector<std::pair<V3, V3>> g_delPipeSeg;   // pipe stretches in the zone: the brush does not touch pipes, the game's cancel tools do
 static std::vector<V3> g_delTrees, g_delLinePts; static std::vector<int> g_delLineMgr;   // trees; points of the lines in the zone (which tiles to sweep)
 static bool g_delWantB = true, g_delWantLines = true, g_delWantTrees = true;
 static DWORD g_delScanT = 0; static float g_delStep = 2.0f;      // spacing of the demolition points along a piece, m
@@ -30,13 +31,14 @@ static bool DelInside(const V3& p) {
 static void DelScan(bool withTrees = true) {
     std::vector<eng::ZoneBld> all; eng::ZoneScan(all);
     g_delB.clear(); for (auto& b : all) if (DelInside(b.pos)) g_delB.push_back(b);
-    for (int& n : g_delNets) n = 0; g_delLinePts.clear(); g_delLineMgr.clear();
+    for (int& n : g_delNets) n = 0; g_delLinePts.clear(); g_delLineMgr.clear(); g_delPipeSeg.clear();
     for (int k = 0; k < kZoneNetN; ++k) {
         std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);
         int slot = kZoneNets[k].mgr == 0xf7a0 ? 0 : kZoneNets[k].mgr == 0xf968 ? 1 : kZoneNets[k].mgr == 0xf908 ? 2 : 3;
-        for (auto& pc : P) { bool in = false;     // points every 8 m along the piece (a straight piece has few of its own)
+        for (auto& pc : P) { bool in = false; V3 fa{}, fb{}; const bool pipe = kZoneNets[k].mgr == 0xfaf0;     // points every 8 m along the piece (a straight piece has few of its own)
             for (size_t i = 0; i + 1 < pc.pts.size(); ++i) { const V3 &a = pc.pts[i], &c = pc.pts[i + 1]; int n = std::max(1, (int)(hypotf(c.x - a.x, c.z - a.z) / g_delStep));
-                for (int q = 0; q <= n; ++q) { V3 p{ a.x + (c.x - a.x) * q / n, 0, a.z + (c.z - a.z) * q / n }; if (DelInside(p)) { if (!in) ++g_delNets[slot]; in = true; g_delLinePts.push_back(p); g_delLineMgr.push_back(kZoneNets[k].mgr); } } } }
+                for (int q = 0; q <= n; ++q) { V3 p{ a.x + (c.x - a.x) * q / n, 0, a.z + (c.z - a.z) * q / n }; if (DelInside(p)) { if (!in) { ++g_delNets[slot]; fa = p; } in = true; fb = p; if (!pipe) { g_delLinePts.push_back(p); g_delLineMgr.push_back(kZoneNets[k].mgr); } } }
+            } if (in && pipe) g_delPipeSeg.push_back({ fa, fb }); }
     }
     if (!withTrees) return;
     std::vector<V3> tr; if (eng::TakeTreeScan(tr)) { g_delTrees.clear(); for (auto& t : tr) if (DelInside(t)) g_delTrees.push_back(t); }
@@ -81,6 +83,7 @@ static bool DelOnScreen(const LineJob& job) { for (auto& p : job.pos) if (!Click
 static bool g_delWasPaused = false;     // the game was on pause when the run began: the game's demolition queue only runs in game time
 static DWORD g_delPassT = 0;     // a new call on a piece the game is already pulling down restarts that demolition: passes are spaced
 static bool g_delRetryB = false; static int g_delBPrev = 0, g_delBStab = 0, g_delBTry = 0;
+static int g_delPassLeft = 1 << 30;      // pieces left when the last pass started: a pass that changed nothing means the game keeps them (map's own roads and pipes cannot be pulled down)
 static int g_delBest = 0, g_delStable = 0, g_delZero = 0, g_delB0 = 0; static DWORD g_delPollT = 0; static bool g_delTreeWait = false;
 static int DelLeft() { return (g_delWantB ? (int)g_delB.size() : 0) + (g_delWantLines ? g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] : 0); }
 static void DelQueuePass() {
@@ -91,6 +94,7 @@ static void DelQueuePass() {
     if (g_delWantLines) for (size_t i = 0; i < g_delLinePts.size(); ++i) { const V3& q = g_delLinePts[i];
         if (!seen.insert({ (int)(q.x / (g_delStep * 0.7f)) * 16 + (g_delLineMgr[i] & 15), (int)(q.z / (g_delStep * 0.7f)) }).second) continue;
         eng::InstantJob j; j.kind = 16; j.mgr = g_delLineMgr[i]; j.a = q; jobs.push_back(j); }
+    if (g_delWantLines) for (auto& sg : g_delPipeSeg) { eng::InstantJob j; j.kind = 21; j.mgr = 0xfaf0; j.a = sg.first; j.b = sg.second; jobs.push_back(j); }
     eng::QueueInstant(jobs);
     Log("delete: pass %d: %d buildings, %d demolition points (step %.1f m) queued", g_delPass + 1, nb, (int)jobs.size() - nb, g_delStep);
 }
@@ -106,7 +110,7 @@ static void DelRun() {
     }
     DelQueuePass(); g_delPassT = GetTickCount();
     g_delBPrev = 1 << 30; g_delBStab = 0; g_delBTry = 0;
-    g_delStage = 8; g_delPollT = GetTickCount(); g_delBest = 1 << 30; g_delStable = 0; g_delZero = 0;
+    g_delStage = 8; g_delPollT = GetTickCount(); g_delPassLeft = 1 << 30; g_delBest = 1 << 30; g_delStable = 0; g_delZero = 0;
 }
 static void DelFinish() {
     eng::DebugSetTool("");
@@ -118,6 +122,7 @@ static void DelFinish() {
     if (g_delWantB) { snprintf(t, sizeof(t), T("Снесено зданий: %d из %d."), g_delB0 - (int)g_delB.size(), g_delB0); g_delNote = std::string(t) + g_delNote; }
     if (g_delWantLines) { snprintf(t, sizeof(t), T(" Дороги и сети: сносились вызовами игры, осталось кусков %d."), lines); g_delNote += t; }
     Log("delete: done after %d passes, %d buildings and %d pieces left", g_delPass + 1, (int)g_delB.size(), lines);
+    { int k = 0; for (auto& b : g_delB) if (k++ < 12) Log("delete: left building %s at %.0f %.0f site %d residents %d", b.id.c_str(), b.pos.x, b.pos.z, (int)b.site, b.liveAll); }
     for (int k = 0; k < kZoneNetN && lines > 0; ++k) {     // which pieces stayed (to learn why)
         std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);
         for (auto& pc : P) { bool in = false; for (auto& q : pc.pts) if (DelInside(q)) in = true;
@@ -139,15 +144,18 @@ void DeleteTick() {
           bool freed = bl < g_delBPrev && g_delBPrev != (1 << 30);      // a building went: the streets and paths that were tied to it can go now
           if (bl > 0 && bl < g_delBPrev) { g_delBPrev = bl; g_delBStab = 0; } else if (bl > 0) ++g_delBStab;
           if (bl == 0) g_delBPrev = 0; else if (freed) {}
-          if (freed && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40 && GetTickCount() - g_delPassT > 7000) { g_delPassT = GetTickCount(); ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
-          if (bl > 0 && g_delBStab >= 8 && g_delBTry < 3) { ++g_delBTry; g_delBStab = 0; g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
+          if (freed && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40 && GetTickCount() - g_delPassT > 12000) { g_delPassT = GetTickCount(); ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
+          if (bl > 0 && g_delBStab >= 20 && g_delBTry < 3) { ++g_delBTry; g_delBStab = 0; g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
               Log("delete: %d buildings still standing, called again (try %d)", bl, g_delBTry); g_delBest = 1 << 30; g_delStable = 0; return; } }
         if (left == 0) { if (++g_delZero >= 7) DelFinish(); return; }     // seven looks (7 s) in a row: the game splits pieces late
         g_delZero = 0;
         if (left < g_delBest) { g_delBest = left; g_delStable = 0; } else ++g_delStable;
-        if (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] == 0 && g_delStable >= 15 && (g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }     // only buildings in the game's queue are left: it takes its time
-        if (g_delStable >= 6 && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0) {                  // nothing more goes by itself: another, denser pass over what is left
-            if (g_delPass >= 8 && (g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }
+        if (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] == 0 && g_delStable >= 30 && (!g_delWantB || g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }     // only buildings in the game's queue are left: it takes its time
+        if (g_delStable >= 10 && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0) {                  // nothing more goes by itself: another, denser pass over what is left
+            const int linesNow = g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3];
+            if (g_delPass >= 8 && (!g_delWantB || g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }
+            if (g_delPass >= 3 && linesNow >= g_delPassLeft && (!g_delWantB || g_delB.empty() || g_delBTry >= 3)) { DelFinish(); return; }     // the last pass took nothing: the rest the game does not let go
+            g_delPassLeft = linesNow;
             g_delPassT = GetTickCount(); ++g_delPass; g_delStep = g_delPass == 1 ? 2.5f : g_delPass == 2 ? 1.2f : 0.7f;
             DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0;
         }

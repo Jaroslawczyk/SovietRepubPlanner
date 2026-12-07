@@ -1099,6 +1099,12 @@ static void LogBrushStats(const int* mg, const int* mark, const int* up) {
     std::string t; char b[40]; for (int k = 0; k < 13; ++k) { snprintf(b, sizeof(b), " %x:%d/%d", mg[k], mark[k], up[k]); t += b; }
     Log("demolish brush marked/updated per manager:%s", t.c_str());
 }
+// RE: DistrictPlanner.brushtool "name" - another game tool instead of terrain_demolish (own function: std::wstring cannot live in a __try function)
+static const char* BrushToolName() {
+    static char tn[64] = ""; static DWORD tnT = 0;
+    if (GetTickCount() - tnT > 500) { tnT = GetTickCount(); tn[0] = 0; if (FILE* f = _wfopen((GameDir() + L"DistrictPlanner.brushtool").c_str(), L"r")) { fscanf(f, "%63s", tn); fclose(f); } }
+    return tn[0] ? tn : "terrain_demolish";
+}
 static int DemolishBrush(int mgrOffset, V3 a) {
     // Recorded 2026-12-06 from a real stroke (path logging): with terrain_demolish selected the game calls update(type 101)
     // on EVERY network manager each frame at the cursor and commit (r8 0, no start!) on those that have a marked preview.
@@ -1106,9 +1112,7 @@ static int DemolishBrush(int mgrOffset, V3 a) {
     BYTE* G = Game();
     static const int kMgrs[] = { 0xf7a0, 0xf7a8, 0xf908, 0xf9c0, 0xf968, 0xf800, 0xf858, 0xf8b0, 0xfa98, 0xfa20, 0xfa18, 0xfa40, 0xfa30 };
     V3 sp = *(V3*)(G + F(0xf6c)); void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
-    static char tn[64] = ""; static DWORD tnT = 0;      // RE: DistrictPlanner.brushtool "name" - another game tool instead of terrain_demolish
-    if (GetTickCount() - tnT > 500) { tnT = GetTickCount(); tn[0] = 0; if (FILE* f = _wfopen((GameDir() + L"DistrictPlanner.brushtool").c_str(), L"r")) { fscanf(f, "%63s", tn); fclose(f); } }
-    if (!FindTool(tn[0] ? tn : "terrain_demolish", &tool)) return -101;
+    if (!FindTool(BrushToolName(), &tool)) return -101;
     *(void**)(G + F(0xd428)) = tool;
     int r = 0;
     a.y = eng::TerrainHeight(a.x, a.z);
@@ -1129,12 +1133,12 @@ static int DemolishBrush(int mgrOffset, V3 a) {
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
     return r > 0 ? 1 : r;
 }
-static int LineRemove(int mgrOffset, V3 a, V3 b) {
+static int LineRemove(int mgrOffset, V3 a, V3 b, const char* toolName = "pedestrianway_cancel") {
     BYTE* G = Game();
     void* m = *(void**)(G + F(mgrOffset));
     if (!m) return -100;
     V3 sp = *(V3*)(G + F(0xf6c)); void* st = *(void**)(G + F(0xd428)); void* tool = nullptr;
-    if (FindTool("pedestrianway_cancel", &tool)) *(void**)(G + F(0xd428)) = tool;
+    if (FindTool(toolName, &tool)) *(void**)(G + F(0xd428)) = tool;
     int r = -200;
     __try {
         a.y = eng::TerrainHeight(a.x, a.z); b.y = eng::TerrainHeight(b.x, b.z);
@@ -1150,7 +1154,7 @@ static int LineRemove(int mgrOffset, V3 a, V3 b) {
         } else { ((PCancel_t)(Base() + R(0x520530)))(m); r = 0; }
     } __except (CrashInfo(GetExceptionInformation(), "line remove", 0)) { r = -300; }
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
-    Log("footpath stretch %.1f %.1f -> %.1f %.1f marked for removal: %s", a.x, a.z, b.x, b.z, r == 1 ? "yes" : "NO (no preview)");
+    { static int nlg = 0; if (nlg++ < 80) Log("%s stretch %.1f %.1f -> %.1f %.1f marked for removal: %s", toolName, a.x, a.z, b.x, b.z, r == 1 ? "yes" : "NO (no preview)"); }
     return r;
 }
 static int LineRaw(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
@@ -1973,6 +1977,11 @@ static void GameThreadTick() {
                 }
             }
             diag::Count("build.conveyor", code == 1);
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
+        if (j.kind == 21) {     // a pipe stretch j.a -> j.b by the game's cancel tools (water / sewage; the brush skips pipes)
+            code = 0; for (const char* tn : { "pipe_cancel", "waterpipe_cancel", "sewagepipe_cancel" }) { code = gx::LineRemove(j.mgr ? j.mgr : 0xfaf0, j.a, j.b, tn); if (code == 1) break; }
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
             continue;
         }
