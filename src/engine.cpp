@@ -803,6 +803,11 @@ static int F(int oldOff) {                  // field offset in G of the running 
 typedef void (*Demolish_t)(BYTE*, BYTE*, bool, bool, bool, bool, bool);
 static BYTE* Game();
 static bool DemolishRaw(BYTE* bl) { __try { ((Demolish_t)(Base() + 0x181190))(Game(), bl, true, true, false, false, false); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+// the game's own building removal (finishes the building at once: vehicles, network links, node, list entry): exe 0x1719a0(G, building, 1e-5f, false) (build 26898154)
+typedef void (*Remove_t)(BYTE*, BYTE*, float, bool);
+static bool DestroyRaw(BYTE* bl, bool fl = false, float ft = 1e-5f) { __try { ((Remove_t)(Base() + 0x1719a0))(Game(), bl, ft, fl); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+typedef void (*ProcQ_t)(BYTE*);
+static bool ProcessQueueRaw() { __try { ((ProcQ_t)(Base() + 0x150420))(Game()); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 static int CS() { const GameBuild* g = Build(); return g && g->gRva == 0xa1ef20 ? 0x60 : 0x30; }
 static BYTE* Game() { const GameBuild* g = Build(); return Base() + (g ? g->gRva : 0x9d4f10); }   // the game state object (a global)
 static const BYTE kSigBuild[16] = { 0x40,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xac };
@@ -1264,6 +1269,49 @@ static void* Detour(DWORD rva, int stolen, void* hook) {
     VirtualProtect(fn, 32, old, &old);
     FlushInstructionCache(GetCurrentProcess(), fn, 32);
     return tr;
+}
+// logs who removes buildings from the game's list (exe 0x17b600(G, building, flag), 15 bytes stolen): the call chain as RVAs
+typedef void (*RemoveFn_t)(BYTE*, BYTE*, bool);
+static RemoveFn_t t_RemoveBld = nullptr;
+static void d_RemoveBld(BYTE* G, BYTE* bl, bool f) {
+    static int n = 0;
+    if (n < 60) { ++n; void* st[24]; USHORT c = RtlCaptureStackBackTrace(0, 24, st, nullptr); char buf[400]; int w = 0; BYTE* b0 = Base();
+        for (USHORT i = 1; i < c && w < 360; ++i) w += snprintf(buf + w, sizeof(buf) - w, " %llx", (unsigned long long)((BYTE*)st[i] - b0));
+        const char* nm = nullptr; __try { nm = *(const char**)(bl + 0x318); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        Log("REMOVE building %p '%s' flag %d chain:%s", bl, nm ? nm : "?", (int)f, buf); }
+    t_RemoveBld(G, bl, f);
+}
+// logs the call chain of the person functions while armed (flag file DistrictPlanner.chainarm): who kills / moves a person
+static volatile LONG g_chainArm = 0; static volatile LONG g_chainN = 0;
+static void LogChain(const char* fn, UINT64 a, UINT64 b, UINT64 c) {
+    if (!g_chainArm || InterlockedIncrement(&g_chainN) > 6000) return;
+    void* st[16]; USHORT cnt = RtlCaptureStackBackTrace(0, 16, st, nullptr); char buf[300]; int w = 0; BYTE* b0 = Base();
+    for (USHORT i = 2; i < cnt && w < 260; ++i) w += snprintf(buf + w, sizeof(buf) - w, " %llx", (unsigned long long)((BYTE*)st[i] - b0));
+    Log("CHAIN %s a %llx b %llx c %llx chain:%s", fn, a, b, c, buf);
+}
+#define CHAIN_HOOK(NAME, RVA, STOL)     static UINT64 (*t_##NAME)(UINT64, UINT64, UINT64, UINT64, UINT64) = nullptr;     static UINT64 d_##NAME(UINT64 a, UINT64 b, UINT64 c, UINT64 d, UINT64 e) { LogChain(#NAME, a, b, c); return t_##NAME(a, b, c, d, e); }
+CHAIN_HOOK(fnP519f60, 0x519f60, 19)
+CHAIN_HOOK(fnP51ff20, 0x51ff20, 14)
+CHAIN_HOOK(fnP4a1b70, 0x4a1b70, 19)
+CHAIN_HOOK(fnP4a2590, 0x4a2590, 19)
+CHAIN_HOOK(fnP4a2940, 0x4a2940, 15)
+CHAIN_HOOK(fnP4a06e0, 0x4a06e0, 15)
+static void InstallChainHooks() {
+    static bool done = false; if (done || !Supported()) return; done = true;
+    t_fnP519f60 = (decltype(t_fnP519f60))Detour(0x519f60, 19, (void*)d_fnP519f60);
+    t_fnP51ff20 = (decltype(t_fnP51ff20))Detour(0x51ff20, 14, (void*)d_fnP51ff20);
+    t_fnP4a1b70 = (decltype(t_fnP4a1b70))Detour(0x4a1b70, 19, (void*)d_fnP4a1b70);
+    t_fnP4a2590 = (decltype(t_fnP4a2590))Detour(0x4a2590, 19, (void*)d_fnP4a2590);
+    t_fnP4a2940 = (decltype(t_fnP4a2940))Detour(0x4a2940, 15, (void*)d_fnP4a2940);
+    t_fnP4a06e0 = (decltype(t_fnP4a06e0))Detour(0x4a06e0, 15, (void*)d_fnP4a06e0);
+    Log("chain hooks installed");
+}
+static void InstallRemoveLogging() {
+    static bool done = false;
+    if (done || !Supported()) return;
+    done = true;
+    t_RemoveBld = (RemoveFn_t)Detour(0x17b600, 15, d_RemoveBld);
+    Log("remove logging detour: %p", t_RemoveBld);
 }
 static void InstallPathLogging() {
     static bool done = false;
@@ -1812,10 +1860,73 @@ static void StageDumpTick() {
         if (nSite >= 4 && nDone >= 4) break;
     }
 }
+// RE helper: DistrictPlanner.piecewatch - hardware write watch (all threads) on the piece lists' end pointers of the road (G+0xf840) and footpath
+// (G+0xfa08) managers: logs the call chain of every write (who removes a piece), 30 lines
+#include <tlhelp32.h>
+static UINT64 g_pwAddr[2] = {}, g_pwLast[2] = {};
+static LONG CALLBACK PieceWatchVeh(EXCEPTION_POINTERS* ep) {
+    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+    if (!(ep->ContextRecord->Dr6 & 0xf)) return EXCEPTION_CONTINUE_SEARCH;
+    static LONG n = 0; BYTE* b0 = (BYTE*)GetModuleHandleW(nullptr);
+    UINT64 dr6 = ep->ContextRecord->Dr6; bool shrink = false;
+    for (int i = 0; i < 2; ++i) if ((dr6 >> i) & 1) { UINT64 a = i ? g_pwAddr[1] : g_pwAddr[0]; if (!a) continue; UINT64 cur = *(UINT64*)a; if (cur < g_pwLast[i]) { UINT64 rv = (UINT64)((BYTE*)ep->ContextRecord->Rip - b0); if (rv != 0x56571f && rv != 0x56573c) shrink = true; } g_pwLast[i] = cur; }
+    if (shrink && InterlockedIncrement(&n) <= 40) { void* st[16]; USHORT c = RtlCaptureStackBackTrace(0, 16, st, nullptr); char buf[300]; int w = 0;
+        for (USHORT i = 0; i < c && w < 270; ++i) w += snprintf(buf + w, sizeof(buf) - w, " %llx", (unsigned long long)((BYTE*)st[i] - b0));
+        Log("PIECEWATCH dr6 %llx rip %llx chain:%s", (unsigned long long)ep->ContextRecord->Dr6, (unsigned long long)((BYTE*)ep->ContextRecord->Rip - b0), buf); }
+    ep->ContextRecord->Dr6 = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void PieceWatchArm() {
+    static bool veh = false; if (!veh) { veh = true; AddVectoredExceptionHandler(1, PieceWatchVeh); }
+    BYTE* G = gx::Game(); UINT64 addr[2] = { 0, 0 }; int offs[2] = { 0xf840, 0xfa08 };
+    for (int i = 0; i < 2; ++i) { BYTE* m = *(BYTE**)(G + offs[i]); if (m) addr[i] = (UINT64)(m + 0x2b8); }
+    for (int i = 0; i < 2; ++i) { g_pwAddr[i] = addr[i]; g_pwLast[i] = addr[i] ? *(UINT64*)addr[i] : 0; }
+    DWORD me = GetCurrentThreadId(); int cnt = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); THREADENTRY32 te{}; te.dwSize = sizeof(te);
+    if (snap != INVALID_HANDLE_VALUE && Thread32First(snap, &te)) do {
+        if (te.th32OwnerProcessID != GetCurrentProcessId()) continue;
+        HANDLE th = OpenThread(THREAD_ALL_ACCESS, FALSE, te.th32ThreadID); if (!th) continue;
+        if (te.th32ThreadID != me) SuspendThread(th);
+        CONTEXT c{}; c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+        if (GetThreadContext(th, &c)) { c.Dr0 = addr[0]; c.Dr1 = addr[1]; c.Dr6 = 0;
+            c.Dr7 = (addr[0] ? (1ull | (1ull << 16) | (2ull << 18)) : 0) | (addr[1] ? ((1ull << 2) | (1ull << 20) | (2ull << 22)) : 0);
+            if (SetThreadContext(th, &c)) ++cnt; }
+        if (te.th32ThreadID != me) ResumeThread(th);
+        CloseHandle(th);
+    } while (Thread32Next(snap, &te));
+    if (snap != INVALID_HANDLE_VALUE) CloseHandle(snap);
+    Log("piece watch armed on %d threads: %llx %llx", cnt, addr[0], addr[1]);
+}
+// test: DistrictPlanner.piecetest "gameOffset index mode" - exe 0x56abb0(manager, index, mode, 0), what the game's own removal calls (mode 3 at 0x547822)
+typedef void (*PieceRemove_t)(BYTE*, int, int, UINT64);
+static int PieceCount(BYTE* m) { BYTE* v[2] = {}; ReadMem(m + 0x2b0, v, 16); return v[0] && v[1] >= v[0] ? (int)((v[1] - v[0]) / 8) : -1; }
+// the game's own piece removal (what its building removal calls for the pieces tied to a building, 0x174ca0): exe 0x563b40(manager, index, 1, 0), build 26898154
+typedef void (*PieceRemove2_t)(BYTE*, int, bool, UINT64);
+static bool PieceRemoveSafe(BYTE* m, int idx, int mode, int cnt) { __try { for (int k = 0; k < cnt; ++k) { if (mode == 9) ((PieceRemove2_t)(gx::Base() + 0x563b40))(m, idx - k, true, 0); else ((PieceRemove_t)(gx::Base() + 0x56abb0))(m, idx - k, mode, 0); } return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+static void PieceTestTick() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.piecetest"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
+    int off = 0xf840, idx = 0, mode = 3, cnt = 1; fscanf(f, "%x %d %d %d", &off, &idx, &mode, &cnt); fclose(f); DeleteFileW(fn.c_str());
+    BYTE* m = *(BYTE**)(gx::Game() + off); if (!m) { Log("piecetest: no manager at +0x%x", off); return; }
+    int n0 = PieceCount(m); bool ok = PieceRemoveSafe(m, idx, mode, cnt);
+    Log("piecetest mgr +0x%x idx %d mode %d x%d: pieces %d -> %d %s", off, idx, mode, cnt, n0, PieceCount(m), ok ? "" : "CRASH caught");
+}
 static void GameThreadTick() {
+    if (DeleteFileW((GameDir() + L"DistrictPlanner.piecewatch").c_str())) PieceWatchArm();
+    PieceTestTick();
     if (!gx::Supported()) return;
     GuiDiffTick();
+    // (RE hooks gx::InstallRemoveLogging / gx::InstallChainHooks are not installed any more: only the flag-file helpers stay)
+    { std::wstring fa = GameDir() + L"DistrictPlanner.chainarm"; if (DeleteFileW(fa.c_str())) { InterlockedExchange(&gx::g_chainN, 0); InterlockedExchange(&gx::g_chainArm, 1); Log("chain log armed"); } }
     BldDumpTick(); PieceDumpTick();
+    {   std::wstring fn = GameDir() + L"DistrictPlanner.destroytest";      // test: "x z" - the buildings within 6 m are removed at once
+        FILE* f = _wfopen(fn.c_str(), L"r");
+        if (f) { float x = 0, z = 0, ft = 1e-5f; int fl = 0; fscanf(f, "%f %f %d %f", &x, &z, &fl, &ft); fclose(f); DeleteFileW(fn.c_str());
+            int n = gx::NearBuildings(V3{ x, 0, z }, 6.0f);
+            for (int q = 0; q < n; ++q) { BYTE* bl = gx::g_near[q]; const char* nm = *(const char**)(bl + 0x318);
+                bool ok = true;
+                if (fl == 2) { ok = gx::DemolishRaw(bl); Log("destroytest '%s': demolish %s", nm ? nm : "?", ok ? "called" : "CRASH"); bool pq = gx::ProcessQueueRaw(); Log("destroytest: process queue %s, building in list now: %d", pq ? "ok" : "CRASH", (int)(gx::NearBuildings(V3{ x, 0, z }, 6.0f))); }
+                else if (fl == 3) { bool pq = gx::ProcessQueueRaw(); Log("destroytest: process queue %s, near %d", pq ? "ok" : "CRASH", (int)(gx::NearBuildings(V3{ x, 0, z }, 6.0f))); }
+                else { ok = gx::DestroyRaw(bl, fl != 0, ft); Log("destroytest '%s' at %.0f %.0f: %s", nm ? nm : "?", x, z, ok ? "called" : "CRASH caught"); } } } }
     if (DeleteFileW((GameDir() + L"DistrictPlanner.treetools").c_str())) { std::vector<std::pair<std::string, std::vector<std::string>>> t; TreeTools(t, true); }
     StageDumpTick();
     ResDumpTick();
@@ -1922,7 +2033,7 @@ static void GameThreadTick() {
                 if (j.ptr) {      // the building itself (taken from the zone scan of this frame's list): no matching by place and name
                     BYTE** v = *(BYTE***)(gx::Game() + gx::F(0x11b08)); BYTE** e = *(BYTE***)(gx::Game() + gx::F(0x11b10)); bool inList = false;
                     for (BYTE** it = v; it && it < e; ++it) if ((uintptr_t)*it == j.ptr) { inList = true; break; }
-                    if (inList) { BYTE* bl = (BYTE*)j.ptr; code = gx::DemolishRaw(bl) ? 1 : -2; if (code != 1) Log("demolish %p: CRASH caught", bl); }
+                    if (inList) { BYTE* bl = (BYTE*)j.ptr; eng::KillResidents(j.ptr); code = gx::DemolishRaw(bl) ? 1 : -2; if (code != 1) Log("demolish %p: CRASH caught", bl); else eng::FinishDemolition(j.ptr); }
                     else code = 1;    // already gone
                     n = 0;
                 }
@@ -3111,10 +3222,23 @@ bool LookAtNow(V3& out) { out = g_lastLook; return g_lastLook.x != 0 || g_lastLo
 // absolute target: the delta is taken on the game thread from the game's own view target G+0xe48 (the look-at seen
 // in ViewSetLookAt is not refreshed every frame: after the player dragged the view, moves were made from a stale point)
 static std::atomic<bool> g_camAbs{ false }; static float g_camGoalX = 0, g_camGoalZ = 0;
-// The game refuses to demolish a house with people in (CanDemolish, exe 0x184960, reason 3) and moves them out only into free places of other
-// houses, which come back one house per ~15 s as the population shrinks (2026-12-07). A person older than the game's limit dies within 1-2 s through
-// the game's own code (person +0x30 = age, tested: 150 -> gone from the house, population counter down): the residents of a house to be pulled down
-// are aged so, then the demolition call takes the empty house at once. Residential houses only (building type +0x368 == 2).
+// The game refuses to demolish a house with people in: CanDemolish (exe 0x184960) is asked with r9b = 1 ("check the residents") from the demolition call
+// at 0x1824fb (41 b1 01 = mov r9b, 1). With 0 the call takes the house at once and its relocation code moves the people into other houses (tested
+// 2026-12-07: the resident of the demolished house had a new home). The byte is switched for the time of a delete run only (build 26898154).
+bool SetDemolishResidents(bool force) {
+    if (!gx::Supported()) return false;
+    BYTE* a = gx::Base() + 0x1824fb; static bool known = false;
+    DWORD old = 0; if (!VirtualProtect(a, 3, PAGE_EXECUTE_READWRITE, &old)) return false;
+    bool ok = false;
+    if (a[0] == 0x41 && a[1] == 0xb1 && (a[2] == 1 || a[2] == 0)) { a[2] = force ? 0 : 1; ok = true; known = true; }
+    VirtualProtect(a, 3, old, &old); FlushInstructionCache(GetCurrentProcess(), a, 3);
+    Log("demolition of houses with people: %s%s", force ? "allowed" : "back to the game's rule", ok ? "" : " (code not as expected, left alone)");
+    return ok;
+}
+// The people of a house leave the world with the game's own person removal, exe 0x877490(G, person, 0, 0, 0): it erases the person from the world's
+// list (G+0x12760..0x12768, the code at 0x877685) and from the work / transport lists. The house's own resident list is emptied first (the call does not
+// touch it, and the demolition call would walk dangling pointers). Then the house is empty and the demolition call takes it at once (build 26898154).
+typedef UINT64 (*PersonRemove_t)(BYTE*, BYTE*, UINT64, UINT64, UINT64);
 int KillResidents(uintptr_t bl) {
     if (!gx::Supported() || !bl) return 0;
     __try {
@@ -3123,8 +3247,23 @@ int KillResidents(uintptr_t bl) {
         if (!inList) return 0;
         BYTE* b = (BYTE*)bl; BYTE* ty = *(BYTE**)(b + 0x318); if (!ty || *(int*)(ty + 0x368) != 2) return 0;
         BYTE** p0 = *(BYTE***)(b + 0xbc0); BYTE** p1 = *(BYTE***)(b + 0xbc8); if (!p0 || p1 <= p0 || (p1 - p0) > 5000) return 0;
-        int n = 0; for (BYTE** it = p0; it < p1; ++it) if (*it) { *(float*)(*it + 0x30) = 150.0f; ++n; }
+        static BYTE* ps[5001]; int cnt = (int)(p1 - p0); for (int i = 0; i < cnt; ++i) ps[i] = p0[i];
+        *(BYTE***)(b + 0xbc8) = p0;                                  // the house is empty
+        int n = 0;
+        for (int i = cnt - 1; i >= 0; --i) if (BYTE* p = ps[i]) { ((PersonRemove_t)(gx::Base() + 0x877490))(G, p, 0, 0, 0); ++n; }
         return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
+// A demolished building goes at progress 0 (+0x604 counts down from 1 in ~7 s while the waste piles up): at 0 the game's loop takes it out of the list
+// in the next frame (tested 2026-12-07: 0.09 s). Only for buildings the game has taken for demolition (+0xe04 == 1).
+int FinishDemolition(uintptr_t bl) {
+    if (!gx::Supported() || !bl) return 0;
+    __try {
+        BYTE* G = gx::Game(); BYTE** v = *(BYTE***)(G + gx::F(0x11b08)); BYTE** e = *(BYTE***)(G + gx::F(0x11b10)); bool inList = false;
+        for (BYTE** it = v; it && it < e; ++it) if ((uintptr_t)*it == bl) { inList = true; break; }
+        if (!inList) return -1;       // gone
+        BYTE* b = (BYTE*)bl; if (*(int*)(b + 0xe04) != 1) return 0;
+        *(float*)(b + 0x604) = 0.0f; return 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 int GameSpeed() { return gx::Supported() ? *(int*)(gx::Game() + 0x5cc) : 0; }

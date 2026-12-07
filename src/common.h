@@ -84,7 +84,9 @@ namespace eng {
     void MoveCamera(float dx, float dy, float dz); // shift the game view
     void MoveEye(float dx, float dy, float dz);    // test: shift only the eye (a tilted view)
     bool GamePaused();                              // the game is on pause (G+0x5cc = 0, found 2026-12-06 by comparing memory before / after the pause key)
-    int KillResidents(uintptr_t bl);                // ages the people of a residential house past the limit: they die at once, the house can be pulled down
+    bool SetDemolishResidents(bool force);          // true: the demolition call takes houses with people in (they are moved to other houses); false: the game's rule
+    int KillResidents(uintptr_t bl);                // (unused, kept for the callers)
+    int FinishDemolition(uintptr_t bl);             // a building the game has taken for demolition: progress to 0, gone next frame (1 done, 0 not (yet) demolishing, -1 gone)
     int GameSpeed();                                // G+0x5cc as it is (0 paused)
     void SetGameSpeed(int v);                       // writes it (v > 0) - the delete run speeds the game up
     void TogglePause();                             // the game's own TOGGLE_PAUSE button, pressed once

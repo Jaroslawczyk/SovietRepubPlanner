@@ -100,7 +100,7 @@ static void DelQueuePass() {
     std::vector<eng::InstantJob> jobs; std::set<std::pair<int, int>> seen;
     if (g_delWantB && ((g_delPass == 0 && !g_delBFirstDone) || g_delRetryB)) { g_delBFirstDone = true; int cnt = 0; for (auto& b : g_delB) {     // a second call on a building that is being pulled down restarts it: only on ones the game has not started
         if (g_delRetryB && (DelBState(b.ptr) != 0 || g_delBCalls[b.ptr] >= 1000)) continue;
-        if (g_delRetryB) eng::KillResidents(b.ptr);      // people still in: they die (1-2 s), the next round takes the empty house
+        if (g_delRetryB) eng::KillResidents(b.ptr);      // people still in (new ones moved in): out again, then the call
         ++cnt; ++g_delBCalls[b.ptr]; eng::InstantJob j; j.kind = 15; j.a = b.pos; j.type = b.id; j.ptr = b.ptr; jobs.push_back(j); } }
     int nb = (int)jobs.size();
     const bool linesNow = g_delWantLines && DelLinesOk();
@@ -122,7 +122,6 @@ static void DelRun() {
         for (auto& tr : g_delTrees) bx.push_back({ { tr.x - 1.6f, 0, tr.z - 1.6f }, { tr.x + 1.6f, 0, tr.z + 1.6f } });
         eng::RequestTreeDelete(bx); g_delTreeWait = true;
     }
-    if (g_delWantB) { int kn = 0; for (auto& b : g_delB) if (b.liveAll > 0) kn += eng::KillResidents(b.ptr); if (kn) Log("delete: %d residents of the zone's houses leave (the game refuses a house with people in)", kn); }
     g_delLinesStarted = DelLinesOk(); DelQueuePass(); g_delPassT = GetTickCount();
     g_delBPrev = 1 << 30; g_delBStab = 0; g_delBTry = 0; g_delRunT = GetTickCount(); g_delBCalls.clear(); g_delBNeed = 0; g_delBCallT = GetTickCount(); g_delBFirstDone = false; g_delBGiveUp = false;
     g_delStage = 8; g_delPollT = GetTickCount(); g_delPassLeft = 1 << 30; g_delBest = 1 << 30; g_delStable = 0; g_delZero = 0;
@@ -153,6 +152,7 @@ void DeleteTick() {
         if (!g_delWantTrees || !g_delTrees.empty() || GetTickCount() - g_delRunAt > 4000) { g_delPending = false; DelRun(); }
         return;
     }
+    if (g_delStage == 8 && g_delWantB) for (auto& b : g_delB) eng::FinishDemolition(b.ptr);      // every frame: a building the game took goes at once (progress 0), no game time needed
     if (g_delStage == 8 && !eng::InstantBusy()) {
         if (g_delTreeWait) { int n = 0; if (eng::TreeDeleteDone(&n)) { char t[120]; snprintf(t, sizeof(t), T(" Деревьев снесено: %d."), n); g_delNote += t; g_delTreeWait = false; g_delTrees.clear(); } else return; }
         if (GetTickCount() - g_delPollT < 1000) return;
@@ -164,21 +164,21 @@ void DeleteTick() {
           if (bl > 0 && bl < g_delBPrev) { g_delBPrev = bl; g_delBStab = 0; } else if (bl > 0) ++g_delBStab;
           if (bl == 0) g_delBPrev = 0; else if (freed) {}
           if (!DelLinesOk() && DelBDone()) { g_delBGiveUp = true; Log("delete: %d buildings left alone, going on with the roads", bl); }
-          if (freed && DelLinesOk() && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40 && GetTickCount() - g_delPassT > 12000) { g_delPassT = GetTickCount(); ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
+          if (freed && DelLinesOk() && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40 && GetTickCount() - g_delPassT > 3000) { g_delPassT = GetTickCount(); ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
           g_delBNeed = 0; if (g_delWantB) for (auto& b : g_delB) if (DelBState(b.ptr) == 0 && g_delBCalls[b.ptr] < 1000) ++g_delBNeed;
-          if (g_delBNeed > 0 && GetTickCount() - g_delBCallT > 2000) { ++g_delBTry; g_delBCallT = GetTickCount(); g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
+          if (g_delBNeed > 0 && GetTickCount() - g_delBCallT > 500) { ++g_delBTry; g_delBCallT = GetTickCount(); g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
               if (g_delBTry % 5 == 1) Log("delete: %d buildings still standing, %d not started: called again (round %d)", bl, g_delBNeed, g_delBTry); g_delBest = 1 << 30; g_delStable = 0; return; } }
         if (GetTickCount() - g_delRunT > 1800000) { DelFinish(); return; }      // half an hour: enough
         if (!DelLinesOk()) return;      // the buildings first
         if (!g_delLinesStarted) { g_delLinesStarted = true; g_delPass = 0; g_delStep = 5.0f; g_delPassT = GetTickCount(); DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; g_delPassLeft = 1 << 30; Log("delete: the buildings are gone, the roads and pipes now"); return; }
-        if (left == 0) { if (++g_delZero >= 7) DelFinish(); return; }     // seven looks (7 s) in a row: the game splits pieces late
+        if (left == 0) { if (++g_delZero >= 3) DelFinish(); return; }     // seven looks (7 s) in a row: the game splits pieces late
         g_delZero = 0;
         if (left < g_delBest) { g_delBest = left; g_delStable = 0; } else ++g_delStable;
         if (g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] == 0 && g_delStable >= 30 && DelBDone()) { DelFinish(); return; }     // only buildings in the game's queue are left: it takes its time
-        if (g_delStable >= 10 && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0) {                  // nothing more goes by itself: another, denser pass over what is left
+        if (g_delStable >= 4 && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0) {                  // nothing more goes by itself: another, denser pass over what is left
             const int linesNow = g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3];
             if (g_delPass >= 8 && DelBDone()) { DelFinish(); return; }
-            if (g_delPass >= 3 && linesNow >= g_delPassLeft && DelBDone()) { DelFinish(); return; }     // the last pass took nothing: the rest the game does not let go
+            if (g_delPass >= 1 && linesNow >= g_delPassLeft && DelBDone()) { DelFinish(); return; }     // the last pass took nothing: the rest the game does not let go
             g_delPassLeft = linesNow;
             g_delPassT = GetTickCount(); ++g_delPass; g_delStep = g_delPass == 1 ? 2.5f : g_delPass == 2 ? 1.2f : 0.7f;
             DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0;
