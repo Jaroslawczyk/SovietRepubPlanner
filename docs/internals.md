@@ -405,7 +405,7 @@ G+0x11bb8), с 0x11d00 +0xb8 (зеркало G+0x11e68, кандидаты пр�
 - Типы (41, `EditorGetNumTypes` / `EditorGetTypeIndexIdentifier`): afghan_*, pine1–4, topol, strom, kriak, kriak2,
   kriak3, broadbush*, bananabush*, bananapalm*, cocoapalm*, jungletree*, oldpine1–3, palma*, tallkriak1–2,
   leafkriak_green. Для парков мод берёт strom, topol, pine2, pine3, kriak, kriak2.
-- Не проверено: сохраняются ли деревья в сохранении (лес сохраняет `C3D_FOREST::Export`).
+- Посаженные деревья сохраняются в сохранении (проверено 2026-12-07; лес сохраняет `C3D_FOREST::Export`).
 
 ## Выезд промзоны к дорогам игры (задание kind 7), опыт 2026-11-28
 
