@@ -1177,6 +1177,9 @@ static void TraceUpdTest(const char* nm, int mo, V3 a) {
     __try { *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mo, 101, 0); V3 q = *(V3*)(G + F(0xf6c)); Log("traceupd: asked %.1f %.1f snapped %.1f %.1f", a.x, a.z, q.x, q.z);
         TracedUpdateCall(m, &q);
         void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430); Log("traceupd: preview %p %p, +0x528 %x", p428, p430, *(unsigned*)((BYTE*)m + 0x528));
+        { BYTE* mm = (BYTE*)m; BYTE** c0 = *(BYTE***)(mm + 0xaa0); BYTE** c1 = *(BYTE***)(mm + 0xaa8); int nc = c0 && c1 >= c0 ? (int)(c1 - c0) : -1;
+          Log("traceupd: mode +0x258 %d +0x25c %d | +0x340 %p +0x390 %d +0x380 %p | candidates %d", *(int*)(mm + 0x258), (int)*(BYTE*)(mm + 0x25c), *(void**)(mm + 0x340), (int)*(BYTE*)(mm + 0x390), *(void**)(mm + 0x380), nc);
+          for (int i = 0; i < nc && i < 4; ++i) { BYTE* cp = (BYTE*)c0[i]; if (cp) Log("traceupd: cand %d %p type +0x120 %d +0x138 %p +0xc8 %p +0x12c %d", i, cp, *(int*)(cp + 0x120), *(void**)(cp + 0x138), *(void**)(cp + 0xc8), *(int*)(cp + 0x12c)); } }
         if (p430 && p428 != p430) { ((PCommit_t)(Base() + R(0x518a10)))(m, 0, 0, 0, 0, 0, 0); Log("traceupd: after commit +0x370 %p +0x528 %x +0x380 %p", *(void**)((BYTE*)m + 0x370), *(unsigned*)((BYTE*)m + 0x528), *(void**)((BYTE*)m + 0x380)); }
     } __except (CrashInfo(GetExceptionInformation(), "traceupd", 0)) { g_tuOn = 0; }
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st; TraceUpdDump(nm);
@@ -1340,6 +1343,7 @@ static void LogChain(const char* fn, UINT64 a, UINT64 b, UINT64 c, UINT64 d = 0)
 #define CHAIN_HOOK(NAME, RVA, STOL)     static UINT64 (*t_##NAME)(UINT64, UINT64, UINT64, UINT64, UINT64) = nullptr;     static UINT64 d_##NAME(UINT64 a, UINT64 b, UINT64 c, UINT64 d, UINT64 e) { LogChain(#NAME, a, b, c, d); return t_##NAME(a, b, c, d, e); }
 CHAIN_HOOK(fnP56abb0, 0x56abb0, 14)
 CHAIN_HOOK(fnP569980, 0x569980, 14)
+CHAIN_HOOK(fnP563320, 0x563320, 14)
 // RE helper: instruction trace (trap flag) of one call of the line manager's per-frame state machine (exe 0x546bb0) while a path is pending
 // (manager+0x380 != 0): DistrictPlanner.tracearm "name mgrGameOffset" -> DistrictPlanner.trace.<name>.txt, every distinct RVA executed
 static volatile LONG g_trActive = 0, g_trArm = 0; static BYTE* g_trMgr = nullptr; static char g_trName[32] = {};
@@ -1382,6 +1386,7 @@ static void InstallChainHooks() {
     static bool done = false; if (done || !Supported()) return; done = true;
     t_fnP56abb0 = (decltype(t_fnP56abb0))Detour(0x56abb0, 14, (void*)d_fnP56abb0);
     t_fnP569980 = (decltype(t_fnP569980))Detour(0x569980, 14, (void*)d_fnP569980);
+    t_fnP563320 = (decltype(t_fnP563320))Detour(0x563320, 14, (void*)d_fnP563320);
     Log("chain hooks installed");
 }
 static void InstallRemoveLogging() {
@@ -1981,7 +1986,8 @@ static int PieceCount(BYTE* m) { BYTE* v[2] = {}; ReadMem(m + 0x2b0, v, 16); ret
 // the game's own piece removal (what its building removal calls for the pieces tied to a building, 0x174ca0): exe 0x563b40(manager, index, 1, 0), build 26898154
 typedef void (*PieceRemove2_t)(BYTE*, int, bool, UINT64);
 typedef void (*PieceRemove3_t)(BYTE*, BYTE*, UINT64, UINT64, UINT64);
-static bool PieceRemoveSafe(BYTE* m, int idx, int mode, int cnt) { __try { for (int k = 0; k < cnt; ++k) { if (mode == 10) { BYTE** v0 = *(BYTE***)(m + 0x2b0); BYTE** v1 = *(BYTE***)(m + 0x2b8); int ii = idx - k; if (v0 && ii >= 0 && v0 + ii < v1) ((PieceRemove3_t)(gx::Base() + 0x569980))(m, v0[ii], 0, 0, 0); } else if (mode == 9) ((PieceRemove2_t)(gx::Base() + 0x563b40))(m, idx - k, true, 0); else ((PieceRemove_t)(gx::Base() + 0x56abb0))(m, idx - k, mode, 0); } return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+typedef void (*PieceRemove4_t)(BYTE*, BYTE*);
+static bool PieceRemoveSafe(BYTE* m, int idx, int mode, int cnt) { __try { for (int k = 0; k < cnt; ++k) { if (mode == 11) { BYTE** v0 = *(BYTE***)(m + 0x2b0); BYTE** v1 = *(BYTE***)(m + 0x2b8); int ii = idx - k; if (v0 && ii >= 0 && v0 + ii < v1) ((PieceRemove4_t)(gx::Base() + 0x563320))(m, v0[ii]); } else if (mode == 10) { BYTE** v0 = *(BYTE***)(m + 0x2b0); BYTE** v1 = *(BYTE***)(m + 0x2b8); int ii = idx - k; if (v0 && ii >= 0 && v0 + ii < v1) ((PieceRemove3_t)(gx::Base() + 0x569980))(m, v0[ii], 0, 0, 0); } else if (mode == 9) ((PieceRemove2_t)(gx::Base() + 0x563b40))(m, idx - k, true, 0); else ((PieceRemove_t)(gx::Base() + 0x56abb0))(m, idx - k, mode, 0); } return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 static void PieceTestTick() {
     std::wstring fn = GameDir() + L"DistrictPlanner.piecetest"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
     int off = 0xf840, idx = 0, mode = 3, cnt = 1; fscanf(f, "%x %d %d %d", &off, &idx, &mode, &cnt); fclose(f); DeleteFileW(fn.c_str());
@@ -2000,12 +2006,25 @@ static void TraceUpdTick() {
     char nm[48] = "x"; int mo = 0xf7a0; float x = 0, z = 0; fscanf(f, "%47s %x %f %f", nm, &mo, &x, &z); fclose(f); DeleteFileW(fn.c_str());
     gx::TraceUpdTest(nm, mo, V3{ x, 0, z });
 }
+// test: DistrictPlanner.addnative "mgrGameOffset x z half" - puts the map's own pieces of that manager inside the square on the lists (+0xaa0, +0xab8)
+// the brush picks from (the game fills them with the pieces the player builds), with the game's own vector push (exe 0x54960(vector, &element))
+typedef void (*VecPush_t)(void*, void*);
+static int AddNativeSafe(BYTE* m, BYTE* piece) { __try { BYTE* pp = piece; ((VecPush_t)(gx::Base() + 0x54960))(m + 0xaa0, &pp); ((VecPush_t)(gx::Base() + 0x54960))(m + 0xab8, &pp); return 1; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; } }
+static void AddNativeTick() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.addnative"; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return;
+    int off = 0xf840; float x = 0, z = 0, h = 100; fscanf(f, "%x %f %f %f", &off, &x, &z, &h); fclose(f); DeleteFileW(fn.c_str());
+    BYTE* m = *(BYTE**)(gx::Game() + off); if (!m) return;
+    BYTE** v0 = *(BYTE***)(m + 0x2b0); BYTE** v1 = *(BYTE***)(m + 0x2b8); int n = 0, tot = 0;
+    for (BYTE** it = v0; it && it < v1 && tot < 100000; ++it, ++tot) { BYTE* p = *it; if (!p) continue; BYTE* c0 = *(BYTE**)(p + 8); if (!c0) continue;
+        V3 a; if (!ReadMem(c0, &a, 12)) continue; if (fabsf(a.x - x) > h || fabsf(a.z - z) > h) continue; n += AddNativeSafe(m, p); }
+    Log("addnative mgr +0x%x: %d of %d pieces put on the pick lists", off, n, tot);
+}
 static void GameThreadTick() {
     if (DeleteFileW((GameDir() + L"DistrictPlanner.piecewatch").c_str())) PieceWatchArm();
-    PieceTestTick(); gx::TraceTick(); DestroyLineTick(); TraceUpdTick();
+    PieceTestTick(); gx::TraceTick(); DestroyLineTick(); AddNativeTick(); TraceUpdTick();
     if (!gx::Supported()) return;
     GuiDiffTick();
-    { std::wstring fa = GameDir() + L"DistrictPlanner.chainarm"; if (DeleteFileW(fa.c_str())) { InterlockedExchange(&gx::g_chainN, 0); InterlockedExchange(&gx::g_chainArm, 1); Log("chain log armed"); } }
+    { std::wstring fa = GameDir() + L"DistrictPlanner.chainarm"; if (DeleteFileW(fa.c_str())) { gx::InstallChainHooks(); InterlockedExchange(&gx::g_chainN, 0); InterlockedExchange(&gx::g_chainArm, 1); Log("chain log armed"); } }
     BldDumpTick(); PieceDumpTick();
     {   std::wstring fn = GameDir() + L"DistrictPlanner.destroytest";      // test: "x z" - the buildings within 6 m are removed at once
         FILE* f = _wfopen(fn.c_str(), L"r");
