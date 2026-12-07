@@ -420,6 +420,8 @@ static int PickNormType(const PlanInput& in, const char* cat, float need) {
     if (pick < 0) for (int t : pool) if (pick < 0 || cp(t) > cp(pick)) pick = t;
     return pick;
 }
+// a town-wide service (no walking norm, not sized by visitors) the district has less than half the residents for
+static bool CityLevel(const ServiceRule& s, int residents) { return s.visitShare <= 0 && NormIndex(s.category) < 0 && residents * 2 < s.perResidents; }
 PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
     DIAG_SCOPE("plan.MakePlanImpl");
     PlanResult r;
@@ -441,6 +443,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
         // as many as the district's real number of residents asks for (with "fill the whole area" that is what
         // fits, not the number typed in)
         int base = in.servicePop > 0 ? in.servicePop : in.population;
+        if (in.localOnly && CityLevel(s, base)) continue;
         if (s.visitShare > 0) {
             // places needed at once; the pool's types by capacity: the biggest one not more than 25 % above what is
             // still missing, else the smallest that covers it
@@ -3437,12 +3440,26 @@ static PlanResult MakePlanSized(const PlanInput& inRaw);
 PlanResult MakePlan(const PlanInput& inRaw) {
     g_planStart = std::chrono::steady_clock::now();
     PlanResult r = MakePlanSized(inRaw);
-    if (inRaw.layout != 2 || inRaw.noServiceRows || inRaw.fillAll || r.capacity >= inRaw.population * 0.95f) return r;
-    PlanInput in = inRaw; in.noServiceRows = true;
-    PlanResult t = MakePlanSized(in);
-    auto far3 = [](const PlanResult& x) { return x.normFar[0] + x.normFar[1] + x.normFar[2]; };
-    Log("plan: village with service rows %d places, %d past the norms; without %d places, %d past", r.capacity, far3(r), t.capacity, far3(t));
-    return t.capacity > r.capacity || (t.capacity == r.capacity && far3(t) < far3(r)) ? t : r;
+    auto fits = [&](const PlanResult& x) { return x.capacity >= inRaw.population * 0.95f; };
+    if (inRaw.fillAll || fits(r)) return r;
+    PlanInput used = inRaw;
+    if (inRaw.layout == 2 && !inRaw.noServiceRows) {
+        PlanInput in = inRaw; in.noServiceRows = true;
+        PlanResult t = MakePlanSized(in);
+        auto far3 = [](const PlanResult& x) { return x.normFar[0] + x.normFar[1] + x.normFar[2]; };
+        Log("plan: village with service rows %d places, %d past the norms; without %d places, %d past", r.capacity, far3(r), t.capacity, far3(t));
+        if (t.capacity > r.capacity || (t.capacity == r.capacity && far3(t) < far3(r))) { r = t; used = in; }
+    }
+    // a small district: one city hall, university, hospital... each took the houses' room (4.9 ha for 600: 300 places)
+    bool any = false;
+    if (inRaw.services) for (auto& s : *inRaw.services) any = any || (s.enabled && s.typeIndex >= 0 && CityLevel(s, inRaw.population));
+    if (fits(r) || !any) return r;
+    used.localOnly = true;
+    PlanResult t = MakePlanSized(used);
+    Log("plan: with town-wide services %d places, without %d", r.capacity, t.capacity);
+    if (t.capacity <= r.capacity) return r;
+    t.localOnly = true;
+    return t;
 }
 static PlanResult MakePlanSized(const PlanInput& inRaw) {
     if (inRaw.fillAll || inRaw.poly.size() < 3 || inRaw.population <= 0) return MakePlanWhole(inRaw);

@@ -898,5 +898,7 @@
  "подключений у объекта": "conexiones por objeto",
  "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Cuántas entradas de cada monumento unir con un sendero: de 1 a todos sus puntos de conexión. Se toman las conexiones más cortas dentro del parque.",
  " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Carreteras y redes: demolidas con las llamadas del propio juego, quedan %d tramos.",
- "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Los árboles desaparecen al instante. Carreteras y redes se demuelen con las llamadas «Demolición» del juego, sin ratón; los tramos desaparecen en unos segundos."
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Los árboles desaparecen al instante. Carreteras y redes se demuelen con las llamadas «Demolición» del juego, sin ratón; los tramos desaparecen en unos segundos.",
+ "Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  магазина в плане нет": "A pie por caminos y calles: como máximo %.0f m hasta la parada  ·  no hay tienda en el plan",
+ "Участок мал: городские службы не поставлены, чтобы вместить жителей.": "El terreno es pequeño: se han omitido los servicios de toda la ciudad para que quepan los habitantes."
 }

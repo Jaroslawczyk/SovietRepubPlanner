@@ -2935,12 +2935,14 @@ void Footer() {
             int freeW = (int)(g_plan.capacity * 0.95f * 0.6f) - g_plan.jobs;
             ImGui::Text(T("Свободных рабочих для промышленности ≈ %d (95 %% заселения, минус службы района)"), std::max(0, freeW));
         }
+        if (g_plan.localOnly) ImGui::TextColored(red, "%s", T("Участок мал: городские службы не поставлены, чтобы вместить жителей."));
         if (g_autoHouse && !g_autoNote.empty()) ImGui::TextDisabled(T("Дома подобраны автоматически: %s"), g_autoNote.c_str());
         if (!g_crossPending.empty() || g_crossDone)
             ImGui::TextDisabled(T("Переходы дорожек через улицы: готово %d, ждут достройки улиц %d (мод пробует каждые 30 с)"), g_crossDone, (int)g_crossPending.size());
         if (g_plan.maxWalkToStop >= 0) {
             if (g_plan.farHouses) ImGui::TextColored(red, T("Пешком до остановки до %.0f м — %d домов дальше %.0f м (обведены красным), добавьте остановку."), g_plan.maxWalkToStop, g_plan.farHouses, g_walk);
-            else ImGui::Text(T("Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  до магазина не дальше %.0f м"), g_plan.maxWalkToStop, std::max(0.0f, g_plan.maxWalkToShop));
+            else if (g_plan.maxWalkToShop >= 0) ImGui::Text(T("Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  до магазина не дальше %.0f м"), g_plan.maxWalkToStop, g_plan.maxWalkToShop);
+            else ImGui::Text(T("Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  магазина в плане нет"), g_plan.maxWalkToStop);
         } else if (g_plan.maxWalkToShop >= 0) ImGui::Text(T("До магазина не дальше %.0f м"), g_plan.maxWalkToShop);
         if (g_plan.walkUnjoined) ImGui::TextColored(red, T("Домов без запланированного пути к остановке: %d (расстояние оценено по прямой)"), g_plan.walkUnjoined);
         {   // Soviet micro-district norms (SNiP II-60-75): shop 400, kindergarten 350, school 500 m

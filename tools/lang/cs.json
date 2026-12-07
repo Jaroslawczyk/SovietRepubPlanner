@@ -898,5 +898,7 @@
  "подключений у объекта": "připojení na objekt",
  "Сколько входов каждого памятника соединить дорожкой: от 1 до всех его точек подключения. Берутся самые короткие подключения внутри парка.": "Kolik vchodů každého pomníku spojit cestou: od 1 po všechny jeho body připojení. Berou se nejkratší spojení uvnitř parku.",
  " Дороги и сети: сносились вызовами игры, осталось кусков %d.": " Silnice a sítě: zbořeno voláními hry, zbývá kusů: %d.",
- "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Stromy zmizí hned. Silnice a sítě se bourají voláními hry „Demolice“ bez myši; kusy zmizí za pár sekund."
+ "Деревья сносятся сразу. Дороги и сети — вызовами игры «Снос» без мыши; куски исчезают за несколько секунд.": "Stromy zmizí hned. Silnice a sítě se bourají voláními hry „Demolice“ bez myši; kusy zmizí za pár sekund.",
+ "Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  магазина в плане нет": "Pěšky po chodnících a ulicích: k zastávce nejdále %.0f m  ·  v plánu není obchod",
+ "Участок мал: городские службы не поставлены, чтобы вместить жителей.": "Pozemek je malý: celoměstské služby byly vynechány, aby se vešli obyvatelé."
 }

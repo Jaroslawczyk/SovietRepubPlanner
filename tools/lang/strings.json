@@ -1,15 +1,11 @@
 [
  {
-  "ru": " Дороги и сети: сносились вызовами игры, осталось кусков %d.",
-  "en": " Roads and networks: demolished with the game's own calls, %d pieces left."
- },
- {
-  "ru": " Остановлено (Esc).",
-  "en": " Stopped (Esc)."
- },
- {
   "ru": "Снесено зданий: %d из %d.",
   "en": "Buildings demolished: %d of %d."
+ },
+ {
+  "ru": " Дороги и сети: сносились вызовами игры, осталось кусков %d.",
+  "en": " Roads and networks: demolished with the game's own calls, %d pieces left."
  },
  {
   "ru": " Деревьев снесено: %d.",
@@ -3008,6 +3004,10 @@
   "en": "Workers free for industry ≈ %d (95 %% occupancy, minus the district's services)"
  },
  {
+  "ru": "Участок мал: городские службы не поставлены, чтобы вместить жителей.",
+  "en": "The plot is small: town-wide services were left out so that the residents fit."
+ },
+ {
   "ru": "Дома подобраны автоматически: %s",
   "en": "Houses picked automatically: %s"
  },
@@ -3022,6 +3022,10 @@
  {
   "ru": "Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  до магазина не дальше %.0f м",
   "en": "On foot along paths and streets: to a stop no farther than %.0f m  ·  to a shop no farther than %.0f m"
+ },
+ {
+  "ru": "Пешком по дорожкам и улицам: до остановки не дальше %.0f м  ·  магазина в плане нет",
+  "en": "Walking along paths and streets: no more than %.0f m to a stop  ·  no shop in the plan"
  },
  {
   "ru": "До магазина не дальше %.0f м",

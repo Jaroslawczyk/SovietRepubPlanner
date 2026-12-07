@@ -274,6 +274,7 @@ struct PlanInput {
     int   cornerType = -1;                          // perimeter blocks: the L-shaped section for the block corners (-1 none)
     bool  perimeter = false;                        // microdistricts as perimeter blocks: houses only along the block edges, end to end; the courtyard keeps the services and green
     bool  noServiceRows = false;                    // village: no deeper rows for shops / kindergartens / schools (they cost house lots)
+    bool  localOnly = false;                        // leave out town-wide services: the residents did not fit with them
     bool  stopsAllStreets = false;                  // microdistricts: stops also on the streets parallel to the main one, in the main street's stop columns
     float walkRadius = 400;                         // how tooFar residents walk to a stop
     float maxDiff = 3.0f;                           // allowed height difference under one building
@@ -331,6 +332,7 @@ struct PlanResult {
     int   utilNoLine[4] = {};
     float utilFeed[4] = {};                         // length of the line from an existing source, 0 = none found                       // connections that found no way or no free port
     float normWalk[3] = { -1, -1, -1 }; int normFar[3] = { 0, 0, 0 };   // SNiP II-60-75 norms: shop 400, kindergarten 350, school 500 m
+    bool localOnly = false;     // town-wide services were left out so that the houses fit
     float pathLength = 0, roadLength = 0, maxWalkToShop = -1, maxWalkToStop = -1, cut = 0, fill = 0;
 };
 PlanResult MakePlan(const PlanInput& in);
