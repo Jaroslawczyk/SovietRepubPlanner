@@ -84,25 +84,36 @@ static bool g_delWasPaused = false;     // the game was on pause when the run be
 static DWORD g_delPassT = 0;     // a new call on a piece the game is already pulling down restarts that demolition: passes are spaced
 static bool g_delRetryB = false; static int g_delBPrev = 0, g_delBStab = 0, g_delBTry = 0;
 static DWORD g_delRunT = 0;      // when the run started (a hard stop)
-static bool DelBDone() { return !g_delWantB || g_delB.empty() || (g_delBTry >= 1 && g_delBStab >= 90); }     // buildings: gone, or left alone for 3 minutes
+static std::map<uintptr_t, int> g_delBCalls; static int g_delBNeed = 0; static DWORD g_delBCallT = 0;     // demolition calls per building; unstarted buildings that may be called again
+// the building's state int (+0xe04): 0 intact, 1 coming down (set a frame or two after the game took the call)
+static int DelBState(uintptr_t p) { int v = -1; __try { v = *(int*)(p + 0xe04); } __except (EXCEPTION_EXECUTE_HANDLER) { v = -1; } return v; }
+static bool DelBDone() { return !g_delWantB || g_delB.empty() || g_delBStab >= 180; }     // buildings: gone, or none went for 3 minutes (the game takes the houses with people in only a few at a time: the rest are called again until it does)
+// the roads, paths and pipes go only after the buildings of the zone (the game crashed twice, 2026-12-07, when pieces were freed while houses still stood:
+// their connection records point into the freed pieces); the buildings are given up after 3 minutes without one going
+static int g_delSpeed0 = 0; static bool g_delBoosted = false;      // the game speed before the run (the run runs the game faster: the houses with people in go one after another)
+static bool g_delBFirstDone = false, g_delBGiveUp = false, g_delLinesStarted = false;
+static bool DelLinesOk() { return !g_delWantB || g_delB.empty() || g_delBGiveUp; }
 static int g_delPassLeft = 1 << 30;      // pieces left when the last pass started: a pass that changed nothing means the game keeps them (map's own roads and pipes cannot be pulled down)
 static int g_delBest = 0, g_delStable = 0, g_delZero = 0, g_delB0 = 0; static DWORD g_delPollT = 0; static bool g_delTreeWait = false;
 static int DelLeft() { return (g_delWantB ? (int)g_delB.size() : 0) + (g_delWantLines ? g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] : 0); }
 static void DelQueuePass() {
     std::vector<eng::InstantJob> jobs; std::set<std::pair<int, int>> seen;
-    if (g_delWantB && (g_delPass == 0 || g_delRetryB)) for (auto& b : g_delB)     // once only: a second call on a building that is being pulled down restarts it
-         { eng::InstantJob j; j.kind = 15; j.a = b.pos; j.type = b.id; j.ptr = b.ptr; jobs.push_back(j); }
+    if (g_delWantB && ((g_delPass == 0 && !g_delBFirstDone) || g_delRetryB)) { g_delBFirstDone = true; int cnt = 0; for (auto& b : g_delB) {     // a second call on a building that is being pulled down restarts it: only on ones the game has not started
+        if (g_delRetryB && (DelBState(b.ptr) != 0 || g_delBCalls[b.ptr] >= 1000)) continue;
+        ++cnt; ++g_delBCalls[b.ptr]; eng::InstantJob j; j.kind = 15; j.a = b.pos; j.type = b.id; j.ptr = b.ptr; jobs.push_back(j); } }
     int nb = (int)jobs.size();
-    if (g_delWantLines) for (size_t i = 0; i < g_delLinePts.size(); ++i) { const V3& q = g_delLinePts[i];
+    const bool linesNow = g_delWantLines && DelLinesOk();
+    if (linesNow) for (size_t i = 0; i < g_delLinePts.size(); ++i) { const V3& q = g_delLinePts[i];
         if (!seen.insert({ (int)(q.x / (g_delStep * 0.7f)) * 16 + (g_delLineMgr[i] & 15), (int)(q.z / (g_delStep * 0.7f)) }).second) continue;
         eng::InstantJob j; j.kind = 16; j.mgr = g_delLineMgr[i]; j.a = q; jobs.push_back(j); }
-    if (g_delWantLines) for (auto& sg : g_delPipeSeg) { eng::InstantJob j; j.kind = 21; j.mgr = 0xfaf0; j.a = sg.first; j.b = sg.second; jobs.push_back(j); }
+    if (linesNow) for (auto& sg : g_delPipeSeg) { eng::InstantJob j; j.kind = 21; j.mgr = 0xfaf0; j.a = sg.first; j.b = sg.second; jobs.push_back(j); }
     eng::QueueInstant(jobs);
     Log("delete: pass %d: %d buildings, %d demolition points (step %.1f m) queued", g_delPass + 1, nb, (int)jobs.size() - nb, g_delStep);
 }
 static void DelRun() {
     g_delPass = 0; g_delStep = 5.0f; g_delNote.clear();
-    g_delWasPaused = eng::GamePaused(); if (g_delWasPaused) eng::TogglePause();      // the pieces and buildings marked for demolition vanish only while the game runs
+    g_delWasPaused = eng::GamePaused(); if (g_delWasPaused) eng::TogglePause();
+    g_delSpeed0 = 0; g_delBoosted = false;      // the pieces and buildings marked for demolition vanish only while the game runs
     DelScan(false);                 // the points at the first step
     g_delB0 = g_delWantB ? (int)g_delB.size() : 0;
     if (g_delWantTrees && !g_delTrees.empty()) {
@@ -110,12 +121,14 @@ static void DelRun() {
         for (auto& tr : g_delTrees) bx.push_back({ { tr.x - 1.6f, 0, tr.z - 1.6f }, { tr.x + 1.6f, 0, tr.z + 1.6f } });
         eng::RequestTreeDelete(bx); g_delTreeWait = true;
     }
-    DelQueuePass(); g_delPassT = GetTickCount();
-    g_delBPrev = 1 << 30; g_delBStab = 0; g_delBTry = 0; g_delRunT = GetTickCount();
+    g_delLinesStarted = DelLinesOk(); DelQueuePass(); g_delPassT = GetTickCount();
+    g_delBPrev = 1 << 30; g_delBStab = 0; g_delBTry = 0; g_delRunT = GetTickCount(); g_delBCalls.clear(); g_delBNeed = 0; g_delBCallT = GetTickCount(); g_delBFirstDone = false; g_delBGiveUp = false;
     g_delStage = 8; g_delPollT = GetTickCount(); g_delPassLeft = 1 << 30; g_delBest = 1 << 30; g_delStable = 0; g_delZero = 0;
 }
 static void DelFinish() {
     eng::DebugSetTool("");
+    if (g_delSpeed0 > 0 && eng::GameSpeed() > g_delSpeed0) eng::SetGameSpeed(g_delSpeed0);
+    g_delSpeed0 = 0;
     // back to the pause the player had - but not while buildings are still coming down: they are pulled down in game time, a pause freezes them half way (the 'demolition suspended' sites)
     if (g_delWasPaused && !eng::GamePaused() && g_delB.empty()) eng::TogglePause();
     g_delWasPaused = false;
@@ -142,15 +155,20 @@ void DeleteTick() {
         if (g_delTreeWait) { int n = 0; if (eng::TreeDeleteDone(&n)) { char t[120]; snprintf(t, sizeof(t), T(" Деревьев снесено: %d."), n); g_delNote += t; g_delTreeWait = false; g_delTrees.clear(); } else return; }
         if (GetTickCount() - g_delPollT < 1000) return;
         g_delPollT = GetTickCount(); DelScan(false);
+        if (!g_delBoosted) { int sp = eng::GameSpeed(); if (sp > 0) { g_delSpeed0 = sp; if (sp < 3) eng::SetGameSpeed(3); g_delBoosted = true; } }      // once the game runs
         int left = DelLeft();
         { int bl = g_delWantB ? (int)g_delB.size() : 0;      // buildings that stay although called once: again (not while the game is still pulling them down)
           bool freed = bl < g_delBPrev && g_delBPrev != (1 << 30);      // a building went: the streets and paths that were tied to it can go now
           if (bl > 0 && bl < g_delBPrev) { g_delBPrev = bl; g_delBStab = 0; } else if (bl > 0) ++g_delBStab;
           if (bl == 0) g_delBPrev = 0; else if (freed) {}
-          if (freed && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40 && GetTickCount() - g_delPassT > 12000) { g_delPassT = GetTickCount(); ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
-          if (bl > 0 && g_delBStab >= 90 && g_delBTry < 1) { ++g_delBTry; g_delBStab = 0; g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
-              Log("delete: %d buildings still standing, called again (try %d)", bl, g_delBTry); g_delBest = 1 << 30; g_delStable = 0; return; } }
-        if (GetTickCount() - g_delRunT > 420000) { DelFinish(); return; }      // seven minutes: enough
+          if (!DelLinesOk() && DelBDone()) { g_delBGiveUp = true; Log("delete: %d buildings left alone, going on with the roads", bl); }
+          if (freed && DelLinesOk() && g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3] > 0 && g_delPass < 40 && GetTickCount() - g_delPassT > 12000) { g_delPassT = GetTickCount(); ++g_delPass; g_delStep = 1.2f; DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; return; }
+          g_delBNeed = 0; if (g_delWantB) for (auto& b : g_delB) if (DelBState(b.ptr) == 0 && g_delBCalls[b.ptr] < 1000) ++g_delBNeed;
+          if (g_delBNeed > 0 && GetTickCount() - g_delBCallT > 2000) { ++g_delBTry; g_delBCallT = GetTickCount(); g_delRetryB = true; DelQueuePass(); g_delRetryB = false;
+              if (g_delBTry % 5 == 1) Log("delete: %d buildings still standing, %d not started: called again (round %d)", bl, g_delBNeed, g_delBTry); g_delBest = 1 << 30; g_delStable = 0; return; } }
+        if (GetTickCount() - g_delRunT > 1800000) { DelFinish(); return; }      // half an hour: enough
+        if (!DelLinesOk()) return;      // the buildings first
+        if (!g_delLinesStarted) { g_delLinesStarted = true; g_delPass = 0; g_delStep = 5.0f; g_delPassT = GetTickCount(); DelScan(false); DelQueuePass(); g_delBest = 1 << 30; g_delStable = 0; g_delPassLeft = 1 << 30; Log("delete: the buildings are gone, the roads and pipes now"); return; }
         if (left == 0) { if (++g_delZero >= 7) DelFinish(); return; }     // seven looks (7 s) in a row: the game splits pieces late
         g_delZero = 0;
         if (left < g_delBest) { g_delBest = left; g_delStable = 0; } else ++g_delStable;
@@ -221,7 +239,7 @@ void DeleteWindow() {
         ImGui::SameLine(); if (ImGui::Button(T("Отмена"), ImVec2(120, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    if (g_delStage != 0 || g_delPending) ImGui::TextColored(ImVec4(0.6f, 0.2f, 0.1f, 1), "%s", T("Сносится…"));
+    if (g_delStage != 0 || g_delPending) ImGui::TextColored(ImVec4(0.6f, 0.2f, 0.1f, 1), "%s  %d / %d  (%d)", T("Сносится…"), g_delWantB ? (int)g_delB.size() : 0, g_delB0, g_delNets[0] + g_delNets[1] + g_delNets[2] + g_delNets[3]);      // buildings left / at the start, pieces of roads and nets left
     if (!g_delNote.empty()) ImGui::TextWrapped("%s", g_delNote.c_str());
     if (ImGui::Button(T("Сбросить зону"))) { g_del = ZoneArea(); g_delB.clear(); g_delTrees.clear(); g_delNote.clear(); }
     ImGui::End();

@@ -1871,7 +1871,7 @@ static void GameThreadTick() {
             }
             if (g_instAt >= g_inst.size()) { int ow = ApplyOneWays(g_inst); if (ow) Log("instant build: %d road pieces made one-way", ow);
                 g_instBusy = false; Log("instant build: done (%d probes so far, game %.2f GB)", gx::g_probeCount, GameMemGB()); return; } at = g_instAt++; j = g_inst[at]; }
-        if (j.kind == 16) lim = 300; else if (j.kind == 15) lim = 60;      // demolition calls are cheap: many per frame
+        if (j.kind == 16) lim = 300; else if (j.kind == 15) lim = 100;      // demolition calls: the game checks its limit for houses with people (homeless) from counts that update a frame later, so a burst of calls in a frame gets through (a trickle of 8 per frame did 1 house per 20 s)
         if (at % 200 == 0 || (j.kind >= 3 && at % 10 == 0)) {   // memory of the game while the build goes on (user, 2026-11-30: a big district froze the PC)
             PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof(pm);
             GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm));
@@ -3111,6 +3111,8 @@ bool LookAtNow(V3& out) { out = g_lastLook; return g_lastLook.x != 0 || g_lastLo
 // absolute target: the delta is taken on the game thread from the game's own view target G+0xe48 (the look-at seen
 // in ViewSetLookAt is not refreshed every frame: after the player dragged the view, moves were made from a stale point)
 static std::atomic<bool> g_camAbs{ false }; static float g_camGoalX = 0, g_camGoalZ = 0;
+int GameSpeed() { return gx::Supported() ? *(int*)(gx::Game() + 0x5cc) : 0; }
+void SetGameSpeed(int v) { if (gx::Supported() && v > 0) { *(int*)(gx::Game() + 0x5cc) = v; Log("game speed set to %d by the mod", v); } }      // the game's own speed int (0 paused, 1 normal, 2, 3 faster): houses with people go faster
 bool GamePaused() { return gx::Supported() && *(int*)(gx::Game() + 0x5cc) == 0; }
 void TogglePause() { strcpy_s(g_fakeBtn, "TOGGLE_PAUSE"); g_fakeLeft = 1; Log("pause toggled by the mod (was %s)", GamePaused() ? "paused" : "running"); }
 void MoveCameraTo(float x, float z) {
