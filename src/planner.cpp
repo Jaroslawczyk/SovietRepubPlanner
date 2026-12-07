@@ -2159,6 +2159,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                         if (nl < 0.01f) continue;
                         n.u /= nl; n.v /= nl;
                         float bestT = 1e9f, crossT = 0;
+                        const void* target = nullptr;     // the street the entrance faces
                         for (auto& rd : r.roads) {
                             float r2u = rd.u2 - rd.u1, r2v = rd.v2 - rd.v1, den = n.u * r2v - n.v * r2u;
                             if (fabsf(den) < 1e-6f) continue;
@@ -2166,7 +2167,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                             if (tt <= 0 || tt > 40 || q < 0 || q > 1) continue;
                             float sn = std::max(0.3f, fabsf(den) / std::max(0.01f, hypotf(r2u, r2v)));
                             float nearT = tt - (rd.width / 2 + in.linkEndOff) / sn;   // 2 m off the planned edge: ending on the road or at its edge is refused
-                            if (nearT < bestT) { bestT = nearT; crossT = tt + (rd.width / 2 + in.linkEndOff) / sn; }
+                            if (nearT < bestT) { bestT = nearT; crossT = tt + (rd.width / 2 + in.linkEndOff) / sn; target = &rd; }
                         }
                         if (bestT > 5.5f && bestT < 40) {
                             extra.push_back({ o.u, o.v, o.u + n.u * bestT, o.v + n.v * bestT });
@@ -2209,6 +2210,7 @@ PlanResult MakePlanImpl(const PlanInput& in, const std::vector<V2>* sites) {
                                     if (hypotf(rd.u1 - au, rd.v1 - av) < 14.0f || hypotf(rd.u2 - au, rd.v2 - av) < 14.0f) { okAxis = false; break; }
                                     float du = rd.u2 - rd.u1, dv = rd.v2 - rd.v1, l2 = du * du + dv * dv;
                                     if (l2 < 1) continue;
+                                    if (&rd == target && sh < 0.1f) continue;     // a slanted ring piece is the street itself, not a cross one
                                     if (fabsf(du * n.u + dv * n.v) / sqrtf(l2) < 0.7f) continue;     // only cross streets
                                     float t = std::clamp(((au - rd.u1) * du + (av - rd.v1) * dv) / l2, 0.0f, 1.0f);
                                     if (hypotf(rd.u1 + du * t - au, rd.v1 + dv * t - av) < 14.0f) { okAxis = false; break; }   // 14 m from the cross street axis: the game joined at 10.4 m, but the user sees such a link as one into the junction (2026-11-29)
