@@ -208,7 +208,7 @@ void DeleteTick() {
                     int loose = 0; float kink = 0; std::string where; char w[32];
                     for (auto& o : out) { const auto& d = o.second.second;
                         if (d.size() == 1) { if (++loose <= 10) { snprintf(w, sizeof(w), " (%.0f %.0f)", o.second.first.x, o.second.first.z); where += w; } }
-                        if (d.size() == 2) { const float c = -(d[0].x * d[1].x + d[0].z * d[1].z); kink = std::max(kink, acosf(std::clamp(c, -1.0f, 1.0f)) * 180 / kPi); } }
+                        if (d.size() == 2) { const float c = -(d[0].x * d[1].x + d[0].z * d[1].z), a = acosf(std::clamp(c, -1.0f, 1.0f)) * 180 / kPi; kink = std::max(kink, a); if (a > 5) Log("deltest2: kink %.0f deg at %.0f %.0f", a, o.second.first.x, o.second.first.z); } }
                     Log("deltest2: joins mgr 0x%x: %d joints, %d loose ends, sharpest kink %.0f deg:%s", kZoneNets[k].mgr, (int)out.size(), loose, kink, where.c_str());
                 }
                 for (int k = 0; k < kZoneNetN; ++k) { std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(kZoneNets[k].mgr, P, N);

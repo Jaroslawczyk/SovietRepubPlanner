@@ -944,7 +944,9 @@ static void SnapNear(BYTE* G, void* m, int mgrOffset, int type, int sub) {
     SnapNearRaw(G, m, mgrOffset, type, sub);
     V3 got = *(V3*)(G + F(0xf6c));
     // (not for footpaths: tried 2026-11-28 - the pieces no longer met each other and a park got 6 of 20 paths)
-    if (mgrOffset == 0xf7a0 && fabsf(got.x - want.x) + fabsf(got.z - want.z) > 1.5f) {
+    // (rail: the second track 22 m beside a station was pulled onto the station's track end and refused, 2026-12-08)
+    const float moved = fabsf(got.x - want.x) + fabsf(got.z - want.z);
+    if ((mgrOffset == 0xf7a0 && moved > 1.5f) || (mgrOffset == 0xf908 && moved > 8.0f)) {
         *(V3*)(G + F(0xf6c)) = want;
         *(void**)(G + F(0xf648)) = nullptr; *(void**)(G + F(0xf650)) = nullptr; *(void**)(G + F(0xf680)) = nullptr;
         *(void**)(G + F(0xf690)) = nullptr; *(void**)(G + F(0xf6a0)) = nullptr;
@@ -2690,7 +2692,7 @@ static void GameThreadTick() {
                 code = gx::LineRaw(j.mgr ? j.mgr : 0xf7a0, j.lineType, j.sub, -20, tn, a, b);
                 Log("arc piece %.0f %.0f -> %.0f %.0f refused, as a straight piece: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
             }
-            if (code != 1 && j.kind == 1) {   // (an arc too, after its straight try)
+            if (code != 1 && j.kind == 1 && (!j.mgr || j.mgr == 0xf7a0)) {   // (an arc too, after its straight try; roads only: a refused rail piece came out as an asphalt stub, 2026-12-08)
                 // a refused street piece: variants asked of the game first (probe), the first it accepts is built -
                 // reversed, ends moved along the line by 2-6 m, ends moved sideways by 1-2 m
                 float dx = b.x - a.x, dz = b.z - a.z, L = hypotf(dx, dz), ux = dx / std::max(L, 0.01f), uz = dz / std::max(L, 0.01f);

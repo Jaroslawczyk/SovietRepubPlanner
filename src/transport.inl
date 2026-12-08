@@ -878,6 +878,41 @@ static void InfMakeRoute() {
         }
         if (added) Log("infrastructure: %d straight bridge approaches (15..45 m on the bridge's line)", added);
     }
+    // rail: straight along the tunnel's axis for one piece beyond each portal, the turn only after it. The track turned
+    // 27 deg right at the portal: the piece there lost the tunnel's direction or arrived at an angle - not joined
+    // (in game 2026-12-08). 23.5 m: under the biarc's 24 m split.
+    if (railNet && pts.size() >= 3) {
+        const float lead = 23.5f; int added = 0;
+        for (size_t e = pts.size() - 1; e >= 1; --e) {
+            if (!tunTo[e]) continue;
+            size_t s = e; while (s > 1 && tunTo[s - 1]) --s;
+            // side +1: beyond the far portal pts[e]; -1: before the near one pts[s - 1]
+            for (int side = 1; side >= -1; side -= 2) {
+                const size_t P = side > 0 ? e : s - 1, Q = side > 0 ? e - 1 : s;    // portal and the tunnel's point next to it
+                const V3 O = pts[P]; float dx = O.x - pts[Q].x, dz = O.z - pts[Q].z; const float dl = hypotf(dx, dz); if (dl < 1) continue; dx /= dl; dz /= dl;
+                auto along = [&](size_t i) { return (pts[i].x - O.x) * dx + (pts[i].z - O.z) * dz; };
+                auto plain = [&](size_t i) { return i > 0 && i + 1 < pts.size() && !tunTo[i] && !tunTo[i + 1] && !skipTo[i] && !skipTo[i + 1] && pts[i].y >= kInfWater; };
+                size_t k = P + side; if (k >= pts.size()) continue;
+                while (plain(k) && along(k) < lead + 60) k += side;
+                // the first point kept must leave room for the turn: well ahead and at most 45 deg off the axis
+                const float a = along(k) - lead, off = fabsf((pts[k].x - O.x) * dz - (pts[k].z - O.z) * dx);
+                V3 L{ O.x + dx * lead, 0, O.z + dz * lead }; L.y = eng::TerrainHeight(L.x, L.z);
+                bool free = a >= 25 && off <= a;
+                const V3 seg[3] = { O, L, pts[k] };
+                for (int g = 0; free && g < 2; ++g) for (int q = 0; q <= 20 && free; ++q) {
+                    const float x = seg[g].x + (seg[g + 1].x - seg[g].x) * q / 20, z = seg[g].z + (seg[g + 1].z - seg[g].z) * q / 20;
+                    free = eng::Occupied(x, z) != 1 && eng::TerrainHeight(x, z) >= kInfWater; }
+                if (!free) { Log("infrastructure: no room for a straight at the portal %.0f %.0f (%.0f m ahead, %.0f aside)", O.x, O.z, a + lead, off); continue; }
+                const size_t from = side > 0 ? P + 1 : k + 1, to = side > 0 ? k : P;     // dropped: [from, to)
+                pts.erase(pts.begin() + from, pts.begin() + to); tunTo.erase(tunTo.begin() + from, tunTo.begin() + to); skipTo.erase(skipTo.begin() + from, skipTo.begin() + to);
+                pts.insert(pts.begin() + from, L); tunTo.insert(tunTo.begin() + from, 0); skipTo.insert(skipTo.begin() + from, 0);
+                leadIn.push_back(L); ++added;
+                if (side < 0) s = k + 3;   // the near portal moved to k + 2
+            }
+            e = s;      // on with the tunnels before this one
+        }
+        if (added) Log("infrastructure: %d straight pieces at tunnel portals", added);
+    }
     // Corners as one arc each (user 2026-12-05, a picture of the game's own tool: "straight on, then it joins softly
     // at an angle by itself" - the route's turns came out angular and its bridge approaches crooked): every corner of
     // the route over 15 deg (a bridge's lead point too) is replaced by a circular arc tangent to both legs, as wide
@@ -1144,7 +1179,7 @@ static void InfMakeRoute() {
             else if (pts[i].y >= kInfWater && pts[i + 1].y < kInfWater && !tunTo[i + 1] && !skipTo[i + 1]) {   // a bridge's near end
                 size_t k = i + 1; while (k + 1 < n && pts[k].y < kInfWater) ++k; tg[i] = dirOf(i, k);
             }
-            else if (isLead(pts[i])) tg[i] = i + 2 < n && pts[i + 2].y < kInfWater ? dirOf(i, i + 1) : dirOf(i - 1, i);   // a bridge approach: on the bridge's line
+            else if (isLead(pts[i])) tg[i] = i + 2 < n && (pts[i + 2].y < kInfWater || tunTo[i + 2]) ? dirOf(i, i + 1) : dirOf(i - 1, i);   // a bridge / tunnel approach: on its line
             else if (rigid(i)) tg[i] = dirOf(i - 1, i);
             else if (rigid(i + 1)) tg[i] = dirOf(i, i + 1);
             else if (i == 1) tg[i] = dirOf(0, 1);              // the first piece starts on nothing: it stays straight
@@ -1272,7 +1307,7 @@ static void InfMakeRoute() {
     }
     // parallel route (user, 2026-11-29): the same way shifted sideways by g_infParallelDist (axis to axis), the shift
     // taken along the corner bisector so both lines keep the distance; the same heights (deck / cutting levels) and
-    // the same bridge / tunnel pieces. Ends are not joined to anything; through-station pieces are left out.
+    // the same bridge / tunnel pieces. Ends are not joined to anything; past a station it runs beside the building.
     g_infRoute2.clear();
     if (g_infParallel && pts.size() >= 2) {
         std::vector<V3> op(pts.size());
@@ -1285,7 +1320,7 @@ static void InfMakeRoute() {
             if (i < tanAt.size()) {   // rail / smooth road: the point's own direction; at a kink (an arc into a straight) the mitre
                 // of the two directions, longer by 1/cos of half the kink (the inner line crossed the route there - refused)
                 nx = -tanAt[i].z; nz = tanAt[i].x; arcIn = arcOut = true;
-                if (i + 1 < pts.size() && !curveTo[i + 1]) {
+                if (i + 1 < pts.size() && !curveTo[i + 1] && !isLead(pts[i])) {   // (a lead point has no kink: square across)
                     float ox = pts[i + 1].x - pts[i].x, oz = pts[i + 1].z - pts[i].z, ol = hypotf(ox, oz);
                     if (ol > 0.5f) { ox /= ol; oz /= ol; float bx = tanAt[i].x + ox, bz = tanAt[i].z + oz, bl = hypotf(bx, bz);
                         if (bl > 0.2f) { bx /= bl; bz /= bl; float c = std::max(0.5f, bx * ox + bz * oz); nx = -bz / c; nz = bx / c; } }
@@ -1318,8 +1353,8 @@ static void InfMakeRoute() {
         int blocked = 0;
         for (size_t kk = 1; kk < keep.size(); ++kk) {
             size_t i = keep[kk], i0 = keep[kk - 1];
-            if (skipTo[i]) continue;
-            InfPiece pc{ op[i0], op[i], h[i0] - pts[i0].y, h[i] - pts[i].y, bridgeTo[i] != 0, tunTo[i] != 0 };
+            // (past a station the second track runs on: only the main line goes through the building)
+            InfPiece pc{ op[i0], op[i], h[i0] - pts[i0].y, h[i] - pts[i].y, bridgeTo[i] != 0 && !skipTo[i], tunTo[i] != 0 };
             pc.curve = curveTo[i] && i0 + 1 == i;
             if (pc.bridge) pc.ha = pc.hb = 0;
             if (pc.tunnel) pc.ha = pc.hb = kInfPortal;
@@ -1763,6 +1798,17 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         const float dp = std::max(1.0f, hypotf(p.x - n.x, p.z - n.z)), dq = std::max(1.0f, hypotf(q.x - n.x, q.z - n.z));
         n.y = std::clamp(0.5f * n.y + 0.5f * (p.y * dq + q.y * dp) / (dp + dq), n.g - 5.0f, n.g + 5.0f);
     }
+    // the track out of a tunnel climbs 3.5 % at most (the parallel line's first piece rose 5.7 % from its portal: refused)
+    for (auto& t : g_tunnels) if (t.mgr == 0xf908) for (const V3* q : { &t.a, &t.b }) {
+        auto f = at.find({ (int)lroundf(q->x), (int)lroundf(q->z) }); if (f == at.end()) continue;
+        for (int prev = -1, k = f->second, steps = 0; steps < 8; ++steps) {
+            int nx = -1; for (int o : N[k].to) if (o != prev) nx = o;
+            if (nx < 0) break;
+            const float m = 0.035f * hypotf(N[nx].x - N[k].x, N[nx].z - N[k].z);
+            N[nx].y = std::clamp(N[nx].y, N[k].y - m, N[k].y + m);
+            prev = k; k = nx;
+        }
+    }
     // texel targets: the nearest point of the grade line decides
     struct Cell { float d, y; };
     std::map<std::pair<int, int>, Cell> cells;
@@ -1868,6 +1914,24 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     std::vector<eng::InstantJob> tun, rest;
     for (auto& j : jobs) (j.kind == 1 && j.lineType == 20 ? tun : rest).push_back(j);
     if (!tun.empty()) {
+        // a rail piece drawn TO a tunnel's end stands there unjoined, drawn FROM it it joins (in game 2026-12-08): the
+        // track running into a portal is built from the portal outwards
+        // shortcut: a stretch between two tunnels, or starting on a standing track, stays as it is
+        std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(0xf908, P, N);
+        auto same = [](const V3& p, const V3& q, float r) { return hypotf(p.x - q.x, p.z - q.z) < r; };
+        auto portal = [&](const V3& p) { for (auto& t : tun) if (same(p, t.a, 0.5f) || same(p, t.b, 0.5f)) return true; return false; };
+        auto rail = [](const eng::InstantJob& j) { return j.kind == 1 && j.mgr == 0xf908; };
+        int turned = 0;
+        for (size_t i = 0, e = 0; i < rest.size(); i = e) {
+            e = i + 1; if (!rail(rest[i])) continue;
+            while (e < rest.size() && rail(rest[e]) && same(rest[e - 1].b, rest[e].a, 0.5f)) ++e;
+            bool standing = false; for (auto& n : N) standing = standing || same(n.p, rest[i].a, 1.0f);
+            if (standing || portal(rest[i].a) || !portal(rest[e - 1].b)) continue;
+            std::reverse(rest.begin() + i, rest.begin() + e);
+            for (size_t k = i; k < e; ++k) { auto& j = rest[k]; std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = true; j.noSnap = ((j.noSnap & 1) << 1) | ((j.noSnap & 2) >> 1); }
+            ++turned;
+        }
+        if (turned) Log("embankments: %d rail stretches built from the tunnel portal outwards", turned);
         for (auto& j : tun) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
         g_tunnels = tun; g_tunRest = rest; g_tunWait = true; eng::QueueInstant(tun);
         Log("embankments: %d tunnels first, %d pieces after them", (int)tun.size(), (int)rest.size());
