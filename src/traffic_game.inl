@@ -349,9 +349,52 @@ static bool Follow(BYTE* head) {      // false: no longer a train (sold, another
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+// ---- nobody drives into a train ---------------------------------------------------------------------------------------
+// The game brakes a vehicle behind a train, not one turning out of a side street into it. A road vehicle about to put
+// its nose into a car of a train on the road waits. all vehicles: exe+0xa31800..808
+struct Body { V3 at, nose; float half; };
+static bool InTrain(const std::vector<Body>& t, const V3& p, const V3& nose, float from, float to) {     // the points from..to along the vehicle's axis
+    for (float d = from; d <= to; d += 1) {
+        const float x = p.x + nose.x * d, z = p.z + nose.z * d;
+        for (const Body& b : t) {
+            const float along = (x - b.at.x) * b.nose.x + (z - b.at.z) * b.nose.z, side = (x - b.at.x) * b.nose.z - (z - b.at.z) * b.nose.x;
+            if (fabsf(along) < b.half && fabsf(side) < 2 && fabsf(p.y - b.at.y) < 3) return true;       // the other lane is 3.4 m off
+        }
+    }
+    return false;
+}
+static std::unordered_map<BYTE*, int> g_held;     // frames waited for a train that stands
+static void HoldFor(BYTE* head, float sinceRoad) {
+    __try {
+        static std::vector<Body> body; body.clear();
+        float total = 0;
+        BYTE** c = *(BYTE***)(head + 0x3a0); BYTE** end = *(BYTE***)(head + 0x3a8);
+        for (BYTE* car = head;; car = *c++) {
+            const float len = CarLength(car); total += len;
+            body.push_back({ *(V3*)(car + 0xdc8), *(V3*)(car + 0xdb8), len / 2 });
+            if (c >= end) break;
+        }
+        if (!head[0x67d] && sinceRoad > total + 2) return;
+        const bool stands = *(float*)(head + 0xd44) < 1;
+        BYTE** v = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+        if (!v || last - v > 100000) return;
+        for (; v < last; ++v) {
+            BYTE* o = *v; if (!o || o == head || *(BYTE**)(o + 0x398)) continue;
+            BYTE* p = *(BYTE**)(o + 0x798); if (!p || *(int*)(p + 0x12c) != 0) continue;
+            const V3 at = *(V3*)(o + 0xdc8);
+            if (hypotf(at.x - body[0].at.x, at.z - body[0].at.z) > total + 30) continue;
+            const V3 nose = *(V3*)(o + 0xdb8); const float half = CarLength(o) / 2;
+            // already inside: let it get out
+            if (InTrain(body, at, nose, -half, half) || !InTrain(body, at, nose, half + 0.5f, half + 4)) { g_held.erase(o); continue; }
+            if (stands && ++g_held[o] > 900) continue;      // the train waits for it in turn: after ~15 s it goes
+            *(float*)(o + 0xd44) = 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
 static void TrainsTick() {
     AcquireSRWLockExclusive(&g_wayLock);
     for (auto it = g_way.begin(); it != g_way.end();) { if (Follow(it->first)) ++it; else { g_limit.erase(it->first); it = g_way.erase(it); } }
+    for (auto& w : g_way) HoldFor(w.first, w.second.sinceRoad);
     ReleaseSRWLockExclusive(&g_wayLock);
 }
 typedef float (*Cost_t)(void*, BYTE*, void*);
