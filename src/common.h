@@ -120,14 +120,15 @@ namespace eng {
     // traffic (traffic_game.inl): the game's own signs, junction modes and one-way roads, and the mod's turn bans
     struct TrRoad { V3 to; int deg; int oneway; int sign; int value; };     // a road at a node: neighbour node, compass angle, 1 leaves only / 2 enters only; the sign met driving along it from the node
     struct TrNode { V3 p; int cross; std::vector<TrRoad> roads; };          // junctions (3+ roads) and nodes with a sign; cross: -1 none, 0 no signs, 1 main roads, 2 lights
-    struct TrCmd { int kind; V3 p, q; int a = 0, b = 0; bool both = false; };   // 0 sign, 1 sign off, 2 junction mode, 3 one-way
-    struct TurnBan { float x, z; int from, to; };                           // at the junction x z: not from the road at angle `from` onto the road at angle `to`
+    struct TrCmd { int kind; V3 p, q; int a = 0, b = 0; bool both = false; };   // 0 sign, 1 sign off, 2 junction mode, 3 one-way, 4 road kind a / b, 5 lamps to the other side
+    struct TurnBan { float x, z; int from, to; int who = 0; };   // who: 0 everyone, else the game's vehicle bits (1 cars, 0x10 buses, 0x100 farm, 0x1000 trucks)                           // at the junction x z: not from the road at angle `from` onto the road at angle `to`
     bool TrafficOk();
     void TrafficList(const V3& c, float r, std::vector<TrNode>& out);
     void TrafficQueue(const TrCmd& c);
     void TurnList(std::vector<TurnBan>& out);
     void TurnSet(const TurnBan& b, bool banned);
     int TurnRefused();
+    int GameWindows();                                                     // how many of the game's own windows are open
     // test: road pieces with a point within r of c - their ints +0..+0x3ff logged; setOff >= 0 writes setVal there
     void RoadFields(V3 c, float r, int setOff, int setVal);
     // test: the road construction manager (0x1000 bytes) and G+0xf000..+0x10000 written to DistrictPlanner.mgr_<tag>.bin

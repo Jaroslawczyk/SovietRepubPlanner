@@ -1272,8 +1272,10 @@ static void OnePieceTest() {
     float v[4] = {}; int cv = 0; float hh[2] = { 0, 0 }; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %f %f %d %f %f", &v[0], &v[1], &v[2], &v[3], &cv, &hh[0], &hh[1]); fclose(f); } }
     if (!DeleteFileW(fn.c_str())) return;
     // (5th number: 10 * road kind + curve flag; 100 + n: bridge kind n, height 6th number)
+    // (1000 + kind: any road kind, straight)
+    int anyKind = -1; if (cv >= 1000) { anyKind = cv - 1000; cv = 0; }
     const bool isBr = cv >= 100; const int brK = std::clamp(cv - 100, 0, (int)INF_N(kInfBridgeKinds) - 1);
-    const InfKind& rk = isBr ? kInfBridgeKinds[brK] : kInfRoads[cv >= 10 ? std::clamp(cv / 10, 0, (int)INF_N(kInfRoads) - 1) : 2]; cv = isBr ? 0 : cv % 10;
+    const InfKind& rk = isBr ? kInfBridgeKinds[brK] : kInfRoads[anyKind >= 0 ? std::clamp(anyKind, 0, (int)INF_N(kInfRoads) - 1) : cv >= 10 ? std::clamp(cv / 10, 0, (int)INF_N(kInfRoads) - 1) : 2]; cv = isBr ? 0 : cv % 10;
     eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub; j.curve = cv != 0;
     j.a = { v[0], 0, v[1] }; j.b = { v[2], 0, v[3] }; j.a.y = eng::TerrainHeight(j.a.x, j.a.z); j.b.y = eng::TerrainHeight(j.b.x, j.b.z);
     if (isBr) { j.ha = hh[0]; j.hb = hh[1]; }   // (a bridge: its end heights over the ground, 6th and 7th numbers)

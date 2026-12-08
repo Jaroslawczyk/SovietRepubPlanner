@@ -3,7 +3,12 @@
 // Signs, junction modes, traffic lights and one-way streets are the game's own (it saves them and draws the 3D signs);
 // turn restrictions are the mod's (traffic_game.inl). Right-hand traffic: right of (x, z) is (z, -x).
 static bool g_tfPick = false, g_tfBoth = true;
-static int g_tfTool = 0, g_tfSpeed = 2, g_tfBan = 0, g_tfWeight = 3, g_tfOneWay = 1, g_tfFrom = -1;
+static int g_tfTool = 0, g_tfSpeed = 2, g_tfBan = 0, g_tfWeight = 3, g_tfOneWay = 1, g_tfFrom = -1, g_tfDrag = -1, g_tfWho = 0, g_tfRoad = 3;
+struct TfZone { std::vector<V3> line; ImU32 col; };
+static std::vector<TfZone> g_tfZones;
+struct TfWho { int bits; const char* name; const char* icon; };
+static const TfWho kTfWho[] = { { 0, "всем", "sign_no_entry.png" }, { 1, "легковые", "sign_no_car.png" }, { 0x10, "автобусы", "sign_no_bus.png" },
+                                { 0x1000, "грузовики", "sign_no_cargo.png" }, { 0x100, "сельхозтехника", "sign_no_agri.png" } };
 static bool g_tfHasSel = false; static V3 g_tfSel{};
 static std::vector<eng::TrNode> g_tfNodes;
 static std::vector<eng::TurnBan> g_tfBans;
@@ -38,9 +43,16 @@ static V3 TfAt(const V3& j, int deg, float out, float side) {
     V3 p{ j.x + d.x * out + d.z * side, 0, j.z + d.z * out - d.x * side };
     p.y = eng::TerrainHeight(p.x, p.z) + 0.4f; return p;
 }
-static bool TfBanned(const V3& j, int from, int to) {
-    for (auto& b : g_tfBans) if (fabsf(b.x - j.x) < 2 && fabsf(b.z - j.z) < 2 && fabsf(TfWrap((float)(b.from - from))) <= 20 && fabsf(TfWrap((float)(b.to - to))) <= 20) return true;
+static bool TfRule(const V3& j, int from, int to, int who) {
+    for (auto& b : g_tfBans) if (b.who == who && fabsf(b.x - j.x) < 2 && fabsf(b.z - j.z) < 2 && fabsf(TfWrap((float)(b.from - from))) <= 20 && fabsf(TfWrap((float)(b.to - to))) <= 20) return true;
     return false;
+}
+// closed to the kind of vehicle being looked at (a ban for everyone closes it to each)
+static bool TfBanned(const V3& j, int from, int to) { return TfRule(j, from, to, 0) || (kTfWho[g_tfWho].bits && TfRule(j, from, to, kTfWho[g_tfWho].bits)); }
+static void TfToggle(const V3& j, int from, int to) {
+    const int who = kTfWho[g_tfWho].bits;
+    if (who && TfRule(j, from, to, 0)) return;          // closed to everyone: lift that first
+    eng::TurnSet({ j.x, j.z, from, to, who }, !TfRule(j, from, to, who)); g_tfRead = 0;
 }
 static const eng::TrNode* TfJunction() {
     if (!g_tfHasSel) return nullptr;
@@ -66,10 +78,17 @@ static void TfLaneArrow(ImDrawList* dl, const V3& j, const eng::TrNode& n, size_
     const int fd = n.roads[from].deg;
     bool left = false, ahead = false, right = false;
     for (size_t i = 0; i < n.roads.size(); ++i) {
-        if (i == from || n.roads[i].oneway == 2 || TfBanned(j, fd, n.roads[i].deg)) continue;
+        if (i == from || n.roads[i].oneway == 2 || TfRule(j, fd, n.roads[i].deg, 0)) continue;
         const float rel = TfWrap((float)(n.roads[i].deg - fd - 180));
         (fabsf(rel) < 35 ? ahead : rel > 0 ? left : right) = true;
     }
+    {   int k = 0;
+        for (int w = 1; w < 5; ++w) {
+            bool has = false; for (size_t i = 0; i < n.roads.size(); ++i) has = has || (i != from && TfRule(j, fd, n.roads[i].deg, kTfWho[w].bits));
+            if (!has) continue;
+            ImVec2 p; V3 at = TfAt(j, fd, 27.0f + 4.0f * k++, -6.0f); at.y += 1;
+            if (TfProj(at, p)) if (void* t = EdIcon(kTfWho[w].icon)) dl->AddImage((ImTextureID)(intptr_t)t, ImVec2(p.x - 12, p.y - 12), ImVec2(p.x + 12, p.y + 12));
+        } }
     // local frame: f forwards (towards the junction), r to the right of travel
     const float side = -2.4f, base = 18.0f;
     auto at = [&](float f, float r) { return TfAt(j, fd, base - f, side - r); };
@@ -101,6 +120,47 @@ static void TfIcon(ImDrawList* dl, const V3& p, const char* file, float half) {
     ImVec2 s; if (!TfProj(p, s)) return;
     if (void* t = EdIcon(file)) dl->AddImage((ImTextureID)(intptr_t)t, ImVec2(s.x - half, s.y - half), ImVec2(s.x + half, s.y + half));
 }
+// where a sign's rule reaches: from its node on, in the driving direction, to the next junction or sign
+static void TfZoneBuild(const std::vector<eng::NetPiece>& all) {
+    g_tfZones.clear();
+    auto same = [](const V3& a, const V3& b) { return fabsf(a.x - b.x) < 0.7f && fabsf(a.z - b.z) < 0.7f; };
+    for (auto& n : g_tfNodes) {
+        if (n.roads.size() != 2) continue;
+        for (auto& r : n.roads) {
+            if (!r.sign || r.sign == 1) continue;
+            TfZone z; z.col = r.sign == 3 ? IM_COL32(250, 200, 40, 110) : r.sign == 2 ? IM_COL32(60, 140, 255, 110) : r.sign == 4 ? IM_COL32(255, 130, 30, 120) : IM_COL32(230, 45, 35, 120);
+            V3 at = n.p; const eng::NetPiece* prev = nullptr; float run = 0;
+            while (run < 1500) {
+                const eng::NetPiece* next = nullptr; int ways = 0; bool front = true;
+                for (auto& p : all) {
+                    const bool f = same(p.pts.front(), at), b = same(p.pts.back(), at);
+                    if (&p == prev || !(f || b)) continue;
+                    if (!prev && !same(f ? p.pts.back() : p.pts.front(), r.to)) continue;   // the first step: towards the sign's neighbour
+                    ++ways; next = &p; front = f;
+                }
+                if (ways != 1) break;
+                for (size_t k = 0; k < next->pts.size(); ++k) { const V3& q = next->pts[front ? k : next->pts.size() - 1 - k];
+                    if (!z.line.empty()) run += hypotf(q.x - z.line.back().x, q.z - z.line.back().z); z.line.push_back(q); }
+                at = front ? next->pts.back() : next->pts.front(); prev = next;
+                bool stop = false;
+                for (auto& m : g_tfNodes) if (same(m.p, at)) stop = true;     // a junction or the next sign
+                if (stop) break;
+            }
+            if (z.line.size() > 1) g_tfZones.push_back(std::move(z));
+        }
+    }
+}
+static void TfZoneDraw(ImDrawList* dl) {
+    for (auto& z : g_tfZones) for (size_t k = 0; k + 1 < z.line.size(); ++k) {
+        const V3 &a = z.line[k], &b = z.line[k + 1]; const float L = hypotf(b.x - a.x, b.z - a.z); if (L < 0.05f) continue;
+        const float rx = (b.z - a.z) / L, rz = -(b.x - a.x) / L;      // to the right of travel: the sign's own lane
+        auto at = [&](const V3& p, float s) { return V3{ p.x + rx * s, p.y + 0.35f, p.z + rz * s }; };
+        const V3 q[4] = { at(a, 0.5f), at(b, 0.5f), at(b, 3.6f), at(a, 3.6f) };
+        TfPoly(dl, q, 4, z.col);
+        if (k + 2 == z.line.size()) { const V3 e[4] = { at(b, 0.2f), at(b, 4.0f), { at(b, 4.0f).x - (b.x - a.x) / L * 1.2f, b.y + 0.35f, at(b, 4.0f).z - (b.z - a.z) / L * 1.2f }, { at(b, 0.2f).x - (b.x - a.x) / L * 1.2f, b.y + 0.35f, at(b, 0.2f).z - (b.z - a.z) / L * 1.2f } };
+            TfPoly(dl, e, 4, z.col | IM_COL32(0, 0, 0, 255)); }
+    }
+}
 static void TfRefresh() {
     if (GetTickCount() - g_tfRead < 500) return;
     g_tfRead = GetTickCount();
@@ -111,12 +171,15 @@ static void TfRefresh() {
     g_tfNodes.clear(); g_tfOne.clear();
     if (!shown && g_tfBans.empty()) return;
     eng::TrafficList(g_tfLook, 900, g_tfNodes);
+    g_tfZones.clear();
     if (shown) { std::vector<eng::NetNode> nn; std::vector<eng::NetPiece> all; eng::ListNetPieces(0xf7a0, all, nn);
+        TfZoneBuild(all);
         for (auto& p : all) if ((p.oneway == 1 || p.oneway == 2) && hypotf(p.pts[0].x - g_tfLook.x, p.pts[0].z - g_tfLook.z) < 900) g_tfOne.push_back(std::move(p)); }
 }
 static void TfDraw() {
     if (!eng::TrafficOk()) return;
     TfRefresh();
+    if (eng::GameWindows() > 0) return;      // not across the game's own dialogs (lane arrows lay over "Save as")
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const bool shown = g_infOpen && g_trafficTab;
     // not over the game's own bars at the screen's edges (an arrow lay across the bottom toolbar)
@@ -128,9 +191,10 @@ static void TfDraw() {
         if (n.roads.size() < 3) continue;
         bool any = shown && g_tfHasSel && hypotf(n.p.x - g_tfSel.x, n.p.z - g_tfSel.z) < 2;
         for (auto& b : g_tfBans) any = any || (fabsf(b.x - n.p.x) < 2 && fabsf(b.z - n.p.z) < 2);
-        if (any) for (size_t i = 0; i < n.roads.size(); ++i) if (n.roads[i].oneway != 1) TfLaneArrow(dl, n.p, n, i);
+        if (any && g_tfArrows) for (size_t i = 0; i < n.roads.size(); ++i) if (n.roads[i].oneway != 1) TfLaneArrow(dl, n.p, n, i);
     }
     if (!shown) return;
+    TfZoneDraw(dl);
     for (auto& n : g_tfNodes) {
         V3 up = n.p; up.y += 6;
         if (n.roads.size() >= 3) {
@@ -193,29 +257,47 @@ static bool TfRoadAt(const V3& p, V3& on, V3& ahead) {
     return found;
 }
 static void TfPicking() {
-    if (!(g_infOpen && g_trafficTab && g_tfPick) || !eng::TrafficOk()) return;
+    if (!(g_infOpen && g_trafficTab && g_tfPick) || !eng::TrafficOk() || eng::GameWindows() > 0) return;
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsMouseClicked(1)) { if (g_tfFrom >= 0) g_tfFrom = -1; else if (g_tfHasSel) g_tfHasSel = false; else g_tfPick = false; return; }
     V3 hit; if (io.WantCaptureMouse || !eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit)) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     V3 on{}, ahead{};
     const bool road = g_tfTool != 0 && g_tfTool != 4 && TfRoadAt(hit, on, ahead);
-    if (road) {     // preview: the sign that a click would put up, and the way it is for
+    if (road && g_tfTool >= 5) {
+        ImVec2 s; V3 up = on; up.y += 5;
+        if (TfProj(up, s)) if (void* t = Icon(kInfRoads[g_tfTool == 5 ? g_tfRoad : 3].tool)) dl->AddImage((ImTextureID)(intptr_t)t, ImVec2(s.x - 22, s.y - 22), ImVec2(s.x + 22, s.y + 22));
+        if (TfProj(on, s)) dl->AddCircle(s, 14, IM_COL32(255, 255, 255, 240), 0, 4);
+    } else if (road) {     // preview: the sign that a click would put up, and the way it is for
         ImVec2 a, b; if (TfProj(on, a) && TfProj({ ahead.x, on.y, ahead.z }, b)) { dl->AddLine(a, b, IM_COL32(255, 255, 255, 230), 4); dl->AddCircleFilled(b, 7, IM_COL32(255, 255, 255, 230)); }
         const std::string f = g_tfTool == 1 ? TfSignFile(3, 30 + 10 * g_tfSpeed) : g_tfTool == 2 ? (g_tfBan < 10 ? std::string(kTfBans[g_tfBan].icon) : g_tfBan == 10 ? TfSignFile(4, kTfWeights[g_tfWeight]) : "sign_end.png") : "sign_arrow.png";
         V3 up = on; up.y += 6; TfIcon(dl, up, f.c_str(), 20);
+    }
+    // a curve dragged from an entrance dot to an exit ring (as in the picture) does what two clicks do
+    if (g_tfDrag >= 0) {
+        const eng::TrNode* n = TfJunction();
+        ImVec2 s;
+        if (!n || g_tfDrag >= (int)n->roads.size()) { g_tfDrag = -1; return; }
+        if (TfProj(TfAt(n->p, n->roads[g_tfDrag].deg, 32, -3), s)) dl->AddLine(s, io.MousePos, kTfColors[g_tfDrag % 8], 4);
+        if (ImGui::IsMouseReleased(0)) {
+            for (size_t k = 0; k < n->roads.size(); ++k) {
+                ImVec2 e; if ((int)k != g_tfDrag && n->roads[k].oneway != 2 && TfProj(TfAt(n->p, n->roads[k].deg, 32, 3), e) && hypotf(e.x - io.MousePos.x, e.y - io.MousePos.y) < 24) {
+                    TfToggle(n->p, n->roads[g_tfDrag].deg, n->roads[k].deg); break; }
+            }
+            g_tfDrag = -1;
+        }
+        return;
     }
     if (!ImGui::IsMouseClicked(0)) return;
     g_tfRead = 0;
     if (g_tfTool == 0) {            // junction: an entrance dot, an exit ring, or another junction
         if (const eng::TrNode* n = TfJunction()) {
             for (size_t i = 0; i < n->roads.size(); ++i) {
-                ImVec2 s; if (n->roads[i].oneway != 1 && TfProj(TfAt(n->p, n->roads[i].deg, 32, -3), s) && hypotf(s.x - io.MousePos.x, s.y - io.MousePos.y) < 16) { g_tfFrom = (int)i; return; }
+                ImVec2 s; if (n->roads[i].oneway != 1 && TfProj(TfAt(n->p, n->roads[i].deg, 32, -3), s) && hypotf(s.x - io.MousePos.x, s.y - io.MousePos.y) < 16) { g_tfFrom = g_tfDrag = (int)i; return; }
             }
             if (g_tfFrom >= 0 && g_tfFrom < (int)n->roads.size()) for (size_t k = 0; k < n->roads.size(); ++k) {
                 ImVec2 e; if ((int)k != g_tfFrom && n->roads[k].oneway != 2 && TfProj(TfAt(n->p, n->roads[k].deg, 32, 3), e) && hypotf(e.x - io.MousePos.x, e.y - io.MousePos.y) < 16) {
-                    const int a = n->roads[g_tfFrom].deg, b = n->roads[k].deg;
-                    eng::TurnSet({ n->p.x, n->p.z, a, b }, !TfBanned(n->p, a, b)); return; }
+                    TfToggle(n->p, n->roads[g_tfFrom].deg, n->roads[k].deg); return; }
             }
         }
         float best = 30; for (auto& n : g_tfNodes) { const float d = hypotf(n.p.x - hit.x, n.p.z - hit.z); if (n.roads.size() >= 3 && d < best) { best = d; g_tfSel = n.p; g_tfHasSel = true; g_tfFrom = -1; } }
@@ -228,6 +310,7 @@ static void TfPicking() {
         return;
     }
     if (!road) return;
+    if (g_tfTool >= 5) { eng::TrafficQueue({ g_tfTool == 5 ? 4 : 5, on, on, kInfRoads[g_tfRoad].type, kInfRoads[g_tfRoad].sub }); return; }
     eng::TrCmd c{ 0, on, ahead }; c.both = g_tfBoth;
     if (g_tfTool == 1) { c.a = 3; c.b = 30 + 10 * g_tfSpeed; }
     else if (g_tfTool == 2) { if (g_tfBan < 10) c.a = kTfBans[g_tfBan].id; else if (g_tfBan == 10) { c.a = 4; c.b = kTfWeights[g_tfWeight]; } else c.a = 1; }
@@ -247,8 +330,9 @@ static bool TfIconButton(const char* id, const char* file, bool on, float size) 
 static void TfBody() {
     if (!eng::TrafficOk()) { ImGui::TextUnformatted(T("Эта версия игры не поддерживается вкладкой «Трафик».")); return; }
     if (ImGui::Button(g_tfPick ? T("Выбор на карте включён (ПКМ - назад)") : T("Включить выбор на карте"))) g_tfPick = !g_tfPick;
-    const char* tools[] = { T("Перекрёсток и повороты"), T("Ограничение скорости"), T("Запреты транспорту"), T("Одностороннее движение"), T("Убрать знак") };
-    for (int i = 0; i < 5; ++i) if (ImGui::RadioButton(tools[i], g_tfTool == i)) { g_tfTool = i; g_tfPick = true; g_tfHasSel = false; g_tfFrom = -1; }
+    if (ImGui::Checkbox(T("Стрелки полос на дороге"), &g_tfArrows)) SettingsSave();
+    const char* tools[] = { T("Перекрёсток и повороты"), T("Ограничение скорости"), T("Запреты транспорту"), T("Одностороннее движение"), T("Убрать знак"), T("Апгрейд дороги"), T("Фонари и опоры на другую сторону") };
+    for (int i = 0; i < 7; ++i) if (ImGui::RadioButton(tools[i], g_tfTool == i)) { g_tfTool = i; g_tfPick = true; g_tfHasSel = false; g_tfFrom = g_tfDrag = -1; }
     ImGui::Separator();
     if (g_tfTool == 0) {
         const eng::TrNode* n = TfJunction();
@@ -262,6 +346,11 @@ static void TfBody() {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", names[m]);
             }
         }
+        ImGui::SetNextItemWidth(FitW(200));
+        if (ImGui::BeginCombo(T("кому запрещать"), T(kTfWho[g_tfWho].name))) {
+            for (int w = 0; w < 5; ++w) if (ImGui::Selectable(T(kTfWho[w].name), g_tfWho == w)) { g_tfWho = w; g_tfRead = 0; }
+            ImGui::EndCombo();
+        }
         ImGui::TextUnformatted(T("Куда можно ехать с каждого въезда (номер - как на карте):"));
         for (size_t i = 0; i < n->roads.size(); ++i) {
             if (n->roads[i].oneway == 1) continue;
@@ -271,12 +360,13 @@ static void TfBody() {
                 if (k == i || n->roads[k].oneway == 2) continue;
                 bool can = !TfBanned(n->p, n->roads[i].deg, n->roads[k].deg);
                 char label[96]; snprintf(label, sizeof(label), "%s (%d)##%d", TfWay(n->roads[i].deg, n->roads[k].deg), (int)k + 1, (int)k);
-                ImGui::SameLine(); if (ImGui::Checkbox(label, &can)) { eng::TurnSet({ n->p.x, n->p.z, n->roads[i].deg, n->roads[k].deg }, !can); g_tfRead = 0; }
+                FlowSameLine(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label, nullptr, true).x);   // five exits do not fit one line
+                if (ImGui::Checkbox(label, &can)) TfToggle(n->p, n->roads[i].deg, n->roads[k].deg);
             }
             ImGui::PopID();
         }
         if (ImGui::Button(T("Разрешить всё на этом перекрёстке"))) {
-            for (auto& a : n->roads) for (auto& b : n->roads) if (TfBanned(n->p, a.deg, b.deg)) eng::TurnSet({ n->p.x, n->p.z, a.deg, b.deg }, false);
+            for (auto& a : n->roads) for (auto& b : n->roads) for (auto& w : kTfWho) if (TfRule(n->p, a.deg, b.deg, w.bits)) eng::TurnSet({ n->p.x, n->p.z, a.deg, b.deg, w.bits }, false);
             g_tfRead = 0;
         }
         ImGui::TextDisabled("%s", T("Запреты поворотов хранит мод, знаки и светофоры - сама игра."));
@@ -300,5 +390,19 @@ static void TfBody() {
         if (ImGui::RadioButton(T("Односторонняя (в сторону полосы клика)"), g_tfOneWay == 1)) g_tfOneWay = 1;
         if (ImGui::RadioButton(T("Двусторонняя"), g_tfOneWay == 0)) g_tfOneWay = 0;
         ImGui::TextUnformatted(T("Меняется вся улица между перекрёстками."));
+    } else if (g_tfTool == 5) {
+        ImGui::SetNextItemWidth(FitW(240));
+        if (ImGui::BeginCombo(T("новый вид"), T(kInfRoads[g_tfRoad].name))) {
+            for (int i = 0; i < (int)(sizeof(kInfRoads) / sizeof(kInfRoads[0])); ++i) if (kInfRoads[i].type < 8) {
+                if (void* ic = Icon(kInfRoads[i].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(22, 22)); ImGui::SameLine(); }
+                if (ImGui::Selectable(T(kInfRoads[i].name), g_tfRoad == i)) { g_tfRoad = i; g_tfPick = true; }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::TextUnformatted(T("Нажмите на дорогу: меняется вся улица между перекрёстками, построенная или запланированная."));
+        ImGui::TextDisabled("%s", T("Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются."));
+    } else if (g_tfTool == 6) {
+        ImGui::TextUnformatted(T("Нажмите на улицу с фонарями или контактной сетью: опоры перейдут на другую сторону."));
     } else ImGui::TextUnformatted(T("Нажмите на знак на дороге."));
+    if (g_tfTool == 1 || g_tfTool == 2) ImGui::TextDisabled("%s", T("Цветная полоса на дороге - докуда действует знак (до перекрёстка или следующего знака)."));
 }

@@ -937,5 +937,15 @@
  "Двусторонняя": "Dwukierunkowa",
  "Меняется вся улица между перекрёстками.": "Zmienia się cała ulica między skrzyżowaniami.",
  "Нажмите на знак на дороге.": "Kliknij znak na drodze.",
- "Трафик": "Ruch"
+ "Трафик": "Ruch",
+ "всем": "wszystkim",
+ "Стрелки полос на дороге": "Strzałki pasów na jezdni",
+ "Апгрейд дороги": "Ulepsz drogę",
+ "Фонари и опоры на другую сторону": "Latarnie i słupy na drugą stronę",
+ "кому запрещать": "zakaz dla",
+ "новый вид": "nowy rodzaj",
+ "Нажмите на дорогу: меняется вся улица между перекрёстками, построенная или запланированная.": "Kliknij drogę: zmienia się cała ulica między skrzyżowaniami, zbudowana lub planowana.",
+ "Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются.": "Zbudowana droga idzie do modernizacji, jak w grze. Mosty, tunele i jednopasowe zostają.",
+ "Нажмите на улицу с фонарями или контактной сетью: опоры перейдут на другую сторону.": "Kliknij ulicę z latarniami lub siecią: słupy przejdą na drugą stronę.",
+ "Цветная полоса на дороге - докуда действует знак (до перекрёстка или следующего знака).": "Barwny pas pokazuje, dokąd działa znak (do skrzyżowania lub następnego znaku)."
 }

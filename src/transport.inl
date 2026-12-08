@@ -288,7 +288,7 @@ void TrPanel() {
 static bool g_icOpen = false, g_icEmbedded = false, g_icTabReq = false;   // the interchanges shown as a tab of the infrastructure window
 void IcBody();
 static bool g_icOpenReq = false, g_icCloseReq = false;   // the interchanges window asked for (opened in interchange.inl)
-static bool g_trafficTab = false;
+static bool g_trafficTab = false, g_tfArrows = true;
 static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static std::string g_infNote;
 static int g_infMode = 0; static unsigned g_infSeed = 1;
 // Road and bridge kinds as the game's own tools call the road manager (recorded 2026-11-28 by selecting each tool and
@@ -2450,11 +2450,11 @@ static void UiTestTick() {
     Log("uitest: %s", w);
 }
 
-static void InfSettingsWrite(FILE* f) {
+static void InfSettingsWrite(FILE* f) { fprintf(f, "tfArrows %d\n", (int)g_tfArrows);
     fprintf(f, "infKind %d\ninfBridgeKind %d\ninfMode %d\ninfTunnelKind %d\ninfOneWay %d\ninfOneWayKind %d\ninfBridgeOn %d\ninfTunnelOn %d\ninfJoin %d\n",
         g_infKind, g_infBridgeKind, g_infMode, g_infTunnelKind, (int)g_infOneWay, g_infOneWayKind, (int)g_infBridgeOn, (int)g_infTunnelOn, (int)g_infJoin);
 }
-static bool InfSettingsRead(const std::string& key, float v) {
+static bool InfSettingsRead(const std::string& key, float v) { if (key == "tfArrows") { g_tfArrows = v != 0; return true; }
     const int i = (int)v;
     if (key == "infKind") g_infKind = std::clamp(i, 0, (int)INF_N(kInfRoads) - 1);
     else if (key == "infBridgeKind") g_infBridgeKind = std::clamp(i, 0, (int)INF_N(kInfBridgeKinds) - 1);

@@ -1452,8 +1452,8 @@
   "en": "%.0f × %.0f m"
  },
  {
-  "ru": "весь моторный транспорт",
-  "en": "all motor vehicles"
+  "ru": "всем",
+  "en": "everyone"
  },
  {
   "ru": "легковые",
@@ -1468,6 +1468,14 @@
   "en": "trucks"
  },
  {
+  "ru": "сельхозтехника",
+  "en": "farm machinery"
+ },
+ {
+  "ru": "весь моторный транспорт",
+  "en": "all motor vehicles"
+ },
+ {
   "ru": "грузовики, кроме снабжения",
   "en": "trucks except supply"
  },
@@ -1478,10 +1486,6 @@
  {
   "ru": "с прицепом, кроме снабжения",
   "en": "with a trailer, except supply"
- },
- {
-  "ru": "сельхозтехника",
-  "en": "farm machinery"
  },
  {
   "ru": "пешеходы",
@@ -1516,6 +1520,10 @@
   "en": "Pick on the map"
  },
  {
+  "ru": "Стрелки полос на дороге",
+  "en": "Lane arrows on the road"
+ },
+ {
   "ru": "Перекрёсток и повороты",
   "en": "Junction and turns"
  },
@@ -1536,6 +1544,14 @@
   "en": "Remove a sign"
  },
  {
+  "ru": "Апгрейд дороги",
+  "en": "Upgrade road"
+ },
+ {
+  "ru": "Фонари и опоры на другую сторону",
+  "en": "Lamps and poles to the other side"
+ },
+ {
   "ru": "Нажмите на перекрёсток (оранжевый круг).",
   "en": "Click a junction (orange circle)."
  },
@@ -1550,6 +1566,10 @@
  {
   "ru": "светофор",
   "en": "traffic lights"
+ },
+ {
+  "ru": "кому запрещать",
+  "en": "banned for"
  },
  {
   "ru": "Куда можно ехать с каждого въезда (номер - как на карте):",
@@ -1596,8 +1616,28 @@
   "en": "The whole street between junctions changes."
  },
  {
+  "ru": "новый вид",
+  "en": "new kind"
+ },
+ {
+  "ru": "Нажмите на дорогу: меняется вся улица между перекрёстками, построенная или запланированная.",
+  "en": "Click a road: the whole street between junctions changes, built or planned."
+ },
+ {
+  "ru": "Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются.",
+  "en": "A built road goes into modernisation, as in the game. Bridges, tunnels and one-lane roads stay."
+ },
+ {
+  "ru": "Нажмите на улицу с фонарями или контактной сетью: опоры перейдут на другую сторону.",
+  "en": "Click a street with lamps or wires: the poles move to the other side."
+ },
+ {
   "ru": "Нажмите на знак на дороге.",
   "en": "Click a sign on the road."
+ },
+ {
+  "ru": "Цветная полоса на дороге - докуда действует знак (до перекрёстка или следующего знака).",
+  "en": "The coloured band shows how far a sign reaches (to the junction or the next sign)."
  },
  {
   "ru": "Автобус",

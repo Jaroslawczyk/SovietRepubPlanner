@@ -6,7 +6,8 @@
 // sign id for travel towards neighbour [1] / [0], +0x1b0 / +0x1b4 its value. Piece +0x1bc: one-way (0, 1, 2).
 namespace trf {
 static const DWORD kSignAdd = 0x43eab0, kSignChange = 0x43f3e0, kSignErase = 0x43c2e0, kCrossMode = 0x43c3e0,
-                   kSplit = 0x56abb0, kPieceIdx = 0x5639d0, kMesh = 0x567cf0;
+                   kSplit = 0x56abb0, kPieceIdx = 0x5639d0, kMerge = 0x567cf0,
+                   kSetKind = 0x545fd0, kRebuild = 0x578570;     // piece: new kind (as modernising does) / drawn again
 static const DWORD kClickFlag = 0xa9ef51;     // byte the click handlers require
 struct Site { DWORD rva; BYTE head[4]; };
 static bool Ok() {     // the functions are still where they were: a game update must not be called blind
@@ -38,7 +39,7 @@ static bool SplitCall(BYTE* piece, int at) {
         const int idx = ((int (*)(BYTE*, BYTE*))(gx::Base() + kPieceIdx))(m, piece);
         if (idx < 0) return false;
         ((void (*)(BYTE*, int, int, int))(gx::Base() + kSplit))(m, idx, at, 0);
-        if (!piece[0x140]) ((void (*)(BYTE*, BYTE*, int))(gx::Base() + kMesh))(m, piece, -1);
+        if (!piece[0x140]) ((void (*)(BYTE*, BYTE*, int))(gx::Base() + kMerge))(m, piece, -1);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: split faulted"); return false; }
 }
@@ -57,6 +58,70 @@ static BYTE* NodeAt(const V3& p) {
     V3 q{}; ReadMem(N.back() + 4, &q, 12);
     return hypotf(q.x - p.x, q.z - p.z) < 10 ? N.back() : nullptr;
 }
+static BYTE* PieceNearest(const V3& p, float most) {
+    std::vector<BYTE*> P; if (!Vec(RoadMgr() + 0x2b0, P)) return nullptr;
+    BYTE* best = nullptr;
+    for (BYTE* e : P) {
+        BYTE* v[2]; if (!e || !ReadMem(e + 8, v, 16) || !v[0]) continue;
+        const int cnt = (int)((v[1] - v[0]) / 0x18); if (cnt < 2 || cnt > 4096) continue;
+        for (int k = 0; k + 1 < cnt; ++k) {
+            V3 a, b; if (!ReadMem(v[0] + (size_t)k * 0x18, &a, 12) || !ReadMem(v[0] + (size_t)(k + 1) * 0x18, &b, 12)) break;
+            const float dx = b.x - a.x, dz = b.z - a.z, l2 = std::max(0.01f, dx * dx + dz * dz), t = std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / l2, 0.0f, 1.0f);
+            const float d = hypotf(p.x - a.x - dx * t, p.z - a.z - dz * t);
+            if (d < most) { most = d; best = e; }
+        }
+    }
+    return best;
+}
+// the pieces of the street through `first`, up to the next junction both ways
+static std::vector<BYTE*> Street(BYTE* first) {
+    std::vector<BYTE*> out{ first };
+    for (int end = 0; end < 2; ++end) {
+        BYTE* piece = first; BYTE* node = nullptr; ReadMem(first + (end ? 0x28 : 0x20), &node, 8);
+        for (int k = 0; node && k < 200; ++k) {
+            std::vector<BYTE*> pc; if (!Vec(node + 0x28, pc, 64) || pc.size() != 2) break;
+            BYTE* next = pc[0] == piece ? pc[1] : pc[0]; if (std::find(out.begin(), out.end(), next) != out.end()) break;
+            BYTE* nd[2] = {}; if (!ReadMem(next + 0x20, nd, 16)) break;
+            out.push_back(next); piece = next; node = nd[nd[0] == node ? 1 : 0];
+        }
+    }
+    return out;
+}
+static bool KindCall(BYTE* piece, int type, int sub) {
+    __try {
+        if (piece[0x141]) ((void (*)(BYTE*, BYTE*, int, int, int))(gx::Base() + kSetKind))(RoadMgr(), piece, type, sub, -1);
+        else {      // planned, not built yet: the game will not modernise it - its kind is set and it is drawn again
+            *(int*)(piece + 0x120) = type; *(int*)(piece + 0x124) = sub;
+            ((void (*)(BYTE*, BYTE*, int, unsigned char, UINT64))(gx::Base() + kRebuild))(RoadMgr(), piece, 0, 1, 0);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: kind change faulted"); return false; }
+}
+// the lamp posts and wire poles stand on one side of the piece's own direction: turned round, they change sides
+static bool FlipCall(BYTE* piece) {
+    __try {
+        float* p0 = *(float**)(piece + 8); float* p1 = *(float**)(piece + 0x10);
+        const int n = (int)((BYTE*)p1 - (BYTE*)p0) / 0x18; if (n < 2 || n > 4096) return false;
+        const float total = p0[5] + p0[(n - 1) * 6 + 5];       // point: position, two flags, distance along
+        for (int i = 0, j = n - 1; i < j; ++i, --j) for (int k = 0; k < 6; ++k) std::swap(p0[i * 6 + k], p0[j * 6 + k]);
+        for (int i = 0; i < n; ++i) p0[i * 6 + 5] = total - p0[i * 6 + 5];
+        std::swap(*(BYTE**)(piece + 0x20), *(BYTE**)(piece + 0x28));
+        int& ow = *(int*)(piece + 0x1bc); if (ow == 1 || ow == 2) ow = 3 - ow;
+        ((void (*)(BYTE*, BYTE*, int, unsigned char, UINT64))(gx::Base() + kRebuild))(RoadMgr(), piece, 0, 1, 0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: flip faulted"); return false; }
+}
+static void Upgrade(const V3& at, int type, int sub, bool flip) {
+    BYTE* e = PieceNearest(at, 8); if (!e) { Log("traffic: no road at %.0f %.0f", at.x, at.z); return; }
+    int done = 0, left = 0;
+    for (BYTE* p : Street(e)) {
+        int t = 0, u = 0; ReadMem(p + 0x120, &t, 4); ReadMem(p + 0x124, &u, 4);
+        if (t >= 8 || t < -1) { ++left; continue; }      // one-lane roads, bridges and tunnels keep their kind
+        if (!flip && t == type && u == sub) continue;
+        done += flip ? FlipCall(p) : KindCall(p, type, sub);
+    }
+    Log("traffic: street at %.0f %.0f - %d pieces %s, %d left as they are", at.x, at.z, done, flip ? "turned round" : "upgraded", left);
+}
 static void Dump(const V3& c, float r) {
     std::vector<BYTE*> N; if (!Vec(RoadMgr() + 0x298, N)) return;
     int shown = 0;
@@ -72,6 +137,15 @@ static void Dump(const V3& c, float r) {
         Log("trdump node %p %.1f %.1f: %d neighbours, %d pieces, cross %d%s", n, q.x, q.z, (int)nb.size(), (int)pc.size(), mode, s);
     }
     Log("trdump: %d nodes within %.0f m (of %d)", shown, r, (int)N.size());
+    std::vector<BYTE*> P; if (r > 200 || !Vec(RoadMgr() + 0x2b0, P)) return;
+    int pn = 0;
+    for (BYTE* e : P) {
+        BYTE* nd[2] = {}; V3 a{}, b{}; if (!e || !ReadMem(e + 0x20, nd, 16) || !nd[0] || !nd[1] || !ReadMem(nd[0] + 4, &a, 12) || !ReadMem(nd[1] + 4, &b, 12)) continue;
+        if (hypotf((a.x + b.x) / 2 - c.x, (a.z + b.z) / 2 - c.z) > r || pn++ > 30) continue;
+        int f[6] = {}; float v = 0; ReadMem(e + 0x120, f, 16); ReadMem(e + 0x1bc, &f[4], 4); ReadMem(e + 0x108, &v, 4);
+        BYTE done = 0; ReadMem(e + 0x141, &done, 1); BYTE* site = nullptr; ReadMem(e + 0x138, &site, 8);
+        Log("trdump piece %p %.0f %.0f -> %.0f %.0f: type %d sub %d +128 %d +12c %d oneway %d speed %.0f finished %d site %p", e, a.x, a.z, b.x, b.z, f[0], f[1], f[2], f[3], f[4], v, done, site);
+    }
 }
 // the handlers read what the mouse is over from the game state: set it, call, put it back
 static void Click(BYTE* node, BYTE* piece, DWORD fn, int arg) {
@@ -120,6 +194,7 @@ static int PieceDeg(BYTE* node, BYTE* piece) {
 static bool DegNear(int a, int b) { int d = abs(a - b) % 360; if (d > 180) d = 360 - d; return d <= 20; }
 // how: the search settings; byte +3 = searching backwards from the destination (travel runs child -> node -> parent)
 static bool BannedStep(BYTE* record, const BYTE* how) {
+    int vehicle = 0; ReadMem(how + 0x24, &vehicle, 4);
     BYTE* parent = nullptr; BYTE* node = nullptr; BYTE* in = nullptr; BYTE* out = nullptr;
     if (!ReadMem(record, &parent, 8) || !parent || !ReadMem(parent + 8, &node, 8) || !node || !ReadMem(parent + 0x10, &in, 8) || !in || !ReadMem(record + 0x10, &out, 8) || !out) return false;
     V3 n; if (!ReadMem(node + 4, &n, 12)) return false;
@@ -128,7 +203,7 @@ static bool BannedStep(BYTE* record, const BYTE* how) {
     bool no = false;
     AcquireSRWLockShared(&g_banLock);
     for (auto& b : g_bans) {
-        if (fabsf(b.x - n.x) >= 2 || fabsf(b.z - n.z) >= 2) continue;
+        if (fabsf(b.x - n.x) >= 2 || fabsf(b.z - n.z) >= 2 || (b.who && !(vehicle & b.who))) continue;
         if (DegNear(b.from, PieceDeg(node, in)) && DegNear(b.to, PieceDeg(node, out))) { no = true; break; }
     }
     ReleaseSRWLockShared(&g_banLock);
@@ -159,11 +234,12 @@ static bool InstallFilter() {
     return done == 1;
 }
 // test: the game's path finder from one building to another, as its own code calls it (0x138d10..0x138df8)
-static bool Solve(BYTE* a, BYTE* b, void* out) {
+static bool Solve(BYTE* a, BYTE* b, void* out, int vehicle, float mass, int trailer) {
     static BYTE obj[0x2000];
     __try {
         ((void (*)(void*))(gx::Base() + 0x1051c0))(obj);
         *(UINT64*)(obj + 0xb8) = 2; obj[0xa] = 1; obj[5] = 1; *(float*)(obj + 0x40) = 100; obj[0xd] = 1;
+        if (vehicle) { obj[0xc] = 1; *(int*)(obj + 0x24) = vehicle; *(float*)(obj + 0x38) = mass; obj[0x15] = (BYTE)trailer; }
         auto add = (void (*)(void*, void*, float, unsigned char, float))(gx::Base() + 0x5aa0a0);
         add(obj, a, 0, 1, -1); add(obj, b, 0, 1, -1);
         ((void (*)(void*))(gx::Base() + 0x5a8900))(obj);
@@ -180,29 +256,29 @@ static BYTE* RoadEnd(const V3& at) {     // what the road connection of the buil
     }
     return nullptr;
 }
-static void RouteTest(const V3& from, const V3& to) {
+static void RouteTest(const V3& from, const V3& to, int vehicle, float mass, int trailer) {
     BYTE* a = RoadEnd(from); BYTE* b = RoadEnd(to);
     if (!a || !b) { Log("trroute: no road connection %s", a ? "at the end" : "at the start"); return; }
     struct Raw { BYTE** v0; BYTE** v1; BYTE** v2; } out{};      // filled with the game's memory
     const LONG steps = g_steps, hits = g_banHits;
-    if (!Solve(a, b, &out)) return;
+    if (!Solve(a, b, &out, vehicle, mass, trailer)) return;
     std::string path; char t[64];
     for (BYTE** it = out.v0; it && it < out.v1; ++it) {
         BYTE* nd[2] = {}; V3 p{}, q{}; if (!ReadMem(*it + 0x20, nd, 16) || !nd[0] || !nd[1]) continue;
         ReadMem(nd[0] + 4, &p, 12); ReadMem(nd[1] + 4, &q, 12); snprintf(t, sizeof(t), " [%.0f %.0f|%.0f %.0f]", p.x, p.z, q.x, q.z); path += t;
     }
-    Log("trroute: %d pieces, %ld steps asked, %ld refused:%s", (int)(out.v1 - out.v0), g_steps - steps, g_banHits - hits, path.c_str());
+    Log("trroute vehicle %x mass %.0f trailer %d: %d pieces, %ld steps asked, %ld refused:%s", vehicle, mass, trailer, (int)(out.v1 - out.v0), g_steps - steps, g_banHits - hits, path.c_str());
 }
 
 static void SaveBans() {
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.traffic.txt").c_str(), L"w"); if (!f) return;
-    for (auto& b : g_bans) fprintf(f, "%d %d %d %d\n", (int)lroundf(b.x), (int)lroundf(b.z), b.from, b.to);
+    for (auto& b : g_bans) fprintf(f, "%d %d %d %d %d\n", (int)lroundf(b.x), (int)lroundf(b.z), b.from, b.to, b.who);
     fclose(f);
 }
 static void LoadBans() {
     static bool done = false; if (done) return; done = true;
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.traffic.txt").c_str(), L"r"); if (!f) return;
-    int x, z, a, b; while (fscanf(f, "%d %d %d %d", &x, &z, &a, &b) == 4) g_bans.push_back({ (float)x, (float)z, a, b });
+    char line[96]; while (fgets(line, sizeof(line), f)) { int x, z, a, b, w = 0; if (sscanf(line, "%d %d %d %d %d", &x, &z, &a, &b, &w) >= 4) g_bans.push_back({ (float)x, (float)z, a, b, w }); }
     fclose(f); g_banN = (int)g_bans.size();
 }
 
@@ -223,6 +299,8 @@ static void Run() {       // the queued changes, on the game's update thread
         } else if (c.kind == 1) {   // the sign at c.p off
             BYTE* n = NodeNear(c.p, 4); BYTE* sign = nullptr;
             if (n && ReadMem(n + 0xb8, &sign, 8) && sign) Click(n, nullptr, kSignErase, 0);
+        } else if (c.kind == 4 || c.kind == 5) {
+            Upgrade(c.p, c.a, c.b, c.kind == 5);
         } else if (c.kind == 2) {   // junction mode c.a
             BYTE* n = NodeNear(c.p, 3); BYTE* cross = nullptr;
             if (n && ReadMem(n + 0xc0, &cross, 8) && cross) Click(n, nullptr, kCrossMode, c.a);
@@ -263,11 +341,26 @@ static void Tick() {     // test: DistrictPlanner.trdump "x z r"; .trsign "x z t
     Run();
     if (DeleteFileW((GameDir() + L"DistrictPlanner.trcount").c_str())) { InstallFilter(); Log("trcount: steps asked %ld, refused %ld, bans %d", g_steps, g_banHits, (int)g_banN); }
     {   std::wstring fn = GameDir() + L"DistrictPlanner.trban";        // test: "x z from to 0|1"
-        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { float x, z; int a, b, on; const bool got = fscanf(f, "%f %f %d %d %d", &x, &z, &a, &b, &on) == 5; fclose(f);
-            if (DeleteFileW(fn.c_str()) && got) { TurnSet({ x, z, a, b }, on != 0); Log("trcount: ban %.0f %.0f %d -> %d: %d, now %d bans", x, z, a, b, on, (int)g_banN); } } }
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { float x, z; int a, b, on, who = 0; const bool got = fscanf(f, "%f %f %d %d %d %i", &x, &z, &a, &b, &on, &who) >= 5; fclose(f);
+            if (DeleteFileW(fn.c_str()) && got) { TurnSet({ x, z, a, b, who }, on != 0); Log("trcount: ban %.0f %.0f %d -> %d: %d, now %d bans", x, z, a, b, on, (int)g_banN); } } }
     {   std::wstring fn = GameDir() + L"DistrictPlanner.trroute";      // test: "x z x2 z2" - the buildings there
-        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}, q{}; const bool got = fscanf(f, "%f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4; fclose(f);
-            if (DeleteFileW(fn.c_str()) && got) { InstallFilter(); RouteTest(p, q); } } }
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}, q{}; int veh = 0, trailer = 0; float mass = 0; const bool got = fscanf(f, "%f %f %f %f %i %f %d", &p.x, &p.z, &q.x, &q.z, &veh, &mass, &trailer) >= 4; fclose(f);
+            if (DeleteFileW(fn.c_str()) && got) { InstallFilter(); RouteTest(p, q, veh, mass, trailer); } } }
+    {   std::wstring fn = GameDir() + L"DistrictPlanner.trpts";      // test: "x z" - the first points of the piece there
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}; const bool got = fscanf(f, "%f %f", &p.x, &p.z) == 2; fclose(f);
+            if (DeleteFileW(fn.c_str()) && got) if (BYTE* e = PieceNearest(p, 8)) { BYTE* v[2]; ReadMem(e + 8, v, 16); const int cnt = (int)((v[1] - v[0]) / 0x18);
+                for (int k = 0; k < cnt && k < 4; ++k) { float q[6]; ReadMem(v[0] + (size_t)k * 0x18, q, 24); Log("trpts %d/%d: %.2f %.2f %.2f | %.3f %.3f %.3f", k, cnt, q[0], q[1], q[2], q[3], q[4], q[5]); } } } }
+    {   std::wstring fn = GameDir() + L"DistrictPlanner.trkind";      // test: "x z type sub" (type -9: turn round)
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}; int t = 0, u = 0; const bool got = fscanf(f, "%f %f %d %d", &p.x, &p.z, &t, &u) == 4; fclose(f);
+            if (DeleteFileW(fn.c_str()) && got) {
+                if (t >= 100) { t -= 100; if (BYTE* e = PieceNearest(p, 8)) for (BYTE* q : Street(e)) q[0x141] = 0; }   // (100+: as a planned road)
+                Upgrade(p, t, u, t == -9); } } }
+    {   std::wstring fn = GameDir() + L"DistrictPlanner.trerase";      // test: "x z" - the sign there off
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}; const bool got = fscanf(f, "%f %f", &p.x, &p.z) == 2; fclose(f);
+            if (DeleteFileW(fn.c_str()) && got) { TrafficQueue({ 1, p, p }); Log("trerase %.0f %.0f", p.x, p.z); } } }
+    {   std::wstring fn = GameDir() + L"DistrictPlanner.troneway";     // test: "x z tox toz value"
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}, q{}; int v = 0; const bool got = fscanf(f, "%f %f %f %f %d", &p.x, &p.z, &q.x, &q.z, &v) == 5; fclose(f);
+            if (DeleteFileW(fn.c_str()) && got) TrafficQueue({ 3, p, q, v }); } }
     auto flag = [](const wchar_t* name, char* buf, int n) { std::wstring fn = GameDir() + name; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return false;
         const bool got = fgets(buf, n, f) != nullptr; fclose(f); return got && DeleteFileW(fn.c_str()); };
     char b[160]; float x, z, a, c; int i, v;
@@ -285,13 +378,18 @@ static void Tick() {     // test: DistrictPlanner.trdump "x z r"; .trsign "x z t
 }   // namespace trf
 
 bool TrafficOk() { return trf::Ok(); }
+// the game's own open windows (G+0xcb60, as the junction editor reads it)
+int GameWindows() {
+    BYTE* v[2]; if (!trf::Ok() || !ReadMem(gx::Game() + 0xcb60, v, 16) || v[1] < v[0]) return 0;
+    return (int)((v[1] - v[0]) / 8);
+}
 void TrafficQueue(const TrCmd& c) { std::lock_guard<std::mutex> l(trf::g_cmdMx); trf::g_cmds.push_back(c); }
 void TurnList(std::vector<TurnBan>& out) { trf::LoadBans(); AcquireSRWLockShared(&trf::g_banLock); out = trf::g_bans; ReleaseSRWLockShared(&trf::g_banLock); }
 void TurnSet(const TurnBan& b, bool banned) {
     trf::LoadBans();
     AcquireSRWLockExclusive(&trf::g_banLock);
     auto& v = trf::g_bans;
-    v.erase(std::remove_if(v.begin(), v.end(), [&](const TurnBan& o) { return fabsf(o.x - b.x) < 2 && fabsf(o.z - b.z) < 2 && trf::DegNear(o.from, b.from) && trf::DegNear(o.to, b.to); }), v.end());
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const TurnBan& o) { return o.who == b.who && fabsf(o.x - b.x) < 2 && fabsf(o.z - b.z) < 2 && trf::DegNear(o.from, b.from) && trf::DegNear(o.to, b.to); }), v.end());
     if (banned) v.push_back(b);
     trf::g_banN = (int)v.size(); trf::SaveBans();
     ReleaseSRWLockExclusive(&trf::g_banLock);
