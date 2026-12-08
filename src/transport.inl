@@ -327,11 +327,11 @@ static bool g_infTunnelOn = true;
 // z = +-3), the route is led to its two track ends by straight pieces 40 m long. Junctions: a route end within 40 m of a
 // road (60 m of a joint of rail pieces) is moved onto it; the joining piece is built first, from the existing line.
 static bool g_infStations = true, g_infJoin = true; static int g_infStationType = -1;
-struct InfStation { int type; V3 origin; float ang; V3 e1, e2; };
+struct InfStation { int type; V3 origin; float ang; V3 e1, e2; bool two = false; V3 f1, f2, a1, a2; };   // f: the second track's ends; a: where the straight approaches start
 static std::vector<InfStation> g_infStationList;
 static int g_infJoined = 0;
 // the station's through track: a pair of rail connections on one line, ends on opposite sides of the model origin
-static bool InfStationTrack(const BuildingType& t, Conn& c1, Conn& c2) {
+static bool InfStationTrack(const BuildingType& t, Conn& c1, Conn& c2, Conn* d1 = nullptr, Conn* d2 = nullptr) {
     bool found = false; float bestOff = -1e9f;
     for (size_t i = 0; i < t.railConns.size(); ++i) for (size_t k = 0; k < t.railConns.size(); ++k) {
         const Conn &a = t.railConns[i], &b = t.railConns[k];
@@ -340,6 +340,14 @@ static bool InfStationTrack(const BuildingType& t, Conn& c1, Conn& c2) {
         if (hypotf(b.x - a.x, b.z - a.z) < 15) continue;   // two ends of one side (the station's two tracks) are not a track
         float off = alongX ? a.z : a.x;                    // the first track (largest offset), like the game's own pick
         if (!found || off > bestOff) { found = true; bestOff = off; c1 = a; c2 = b; }
+    }
+    if (found && d1 && d2) {     // the second through track: the nearest one beside the first (d1 stays as it was if none)
+        const bool alongX = fabsf(c1.z - c2.z) < 0.1f; float next = -1e9f;
+        for (auto& a : t.railConns) for (auto& b : t.railConns) {
+            const bool same = alongX ? fabsf(a.z - b.z) < 0.1f && a.x < 0 && b.x > 0 : fabsf(a.x - b.x) < 0.1f && a.z < 0 && b.z > 0;
+            const float off = alongX ? a.z : a.x;
+            if (same && hypotf(b.x - a.x, b.z - a.z) >= 15 && off < bestOff - 1 && off > next) { next = off; *d1 = a; *d2 = b; }
+        }
     }
     return found;
 }
@@ -355,9 +363,11 @@ static const std::vector<int>& InfStationTypes() {
     { std::string names; for (int t : v) names += " " + all[t].id; Log("infrastructure: %d rail station types:%s (catalog %d)", (int)v.size(), names.c_str(), (int)all.size()); }
     return v;
 }
-static bool InfPlaceStation(int type, V3 P, float theta, InfStation& st) {
+// side: with a second line, the station is turned so that its second track lies on that line's side
+static bool InfPlaceStation(int type, V3 P, float theta, InfStation& st, bool side = false) {
     const BuildingType& t = catalog::All()[type];
-    Conn c1, c2; if (!InfStationTrack(t, c1, c2)) return false;
+    Conn c1, c2, d1{}, d2{}; if (!InfStationTrack(t, c1, c2, &d1, &d2)) return false;
+    st.two = hypotf(d2.x - d1.x, d2.z - d1.z) >= 15;
     float alpha = atan2f(c2.z - c1.z, c2.x - c1.x), phi = theta - alpha;
     auto R = [&](float x, float z) { return V3{ cosf(phi) * x - sinf(phi) * z, 0, sinf(phi) * x + cosf(phi) * z }; };
     V3 m = R((c1.x + c2.x) / 2, (c1.z + c2.z) / 2);
@@ -365,7 +375,15 @@ static bool InfPlaceStation(int type, V3 P, float theta, InfStation& st) {
     st.origin = { P.x - m.x, 0, P.z - m.z };
     V3 a = R(c1.x, c1.z), b = R(c2.x, c2.z);
     st.e1 = { st.origin.x + a.x, 0, st.origin.z + a.z }; st.e2 = { st.origin.x + b.x, 0, st.origin.z + b.z };
-    for (V3* q : { &st.origin, &st.e1, &st.e2 }) q->y = eng::TerrainHeight(q->x, q->z);
+    V3 c = R(d1.x, d1.z), d = R(d2.x, d2.z);
+    st.f1 = { st.origin.x + c.x, 0, st.origin.z + c.z }; st.f2 = { st.origin.x + d.x, 0, st.origin.z + d.z };
+    // the parallel line lies at +n = (-sin, cos) of the travel direction
+    if (side && st.two && (st.f1.x - st.e1.x) * -sinf(theta) + (st.f1.z - st.e1.z) * cosf(theta) < 0) {
+        if (!InfPlaceStation(type, P, theta + 3.14159265f, st)) return false;
+        std::swap(st.e1, st.e2); std::swap(st.f1, st.f2);
+        return true;
+    }
+    for (V3* q : { &st.origin, &st.e1, &st.e2, &st.f1, &st.f2 }) q->y = eng::TerrainHeight(q->x, q->z);
     return true;
 }
 static int g_infKind = 2, g_infBridgeKind = 3;
@@ -627,17 +645,27 @@ static void InfMakeRoute() {
     // nodes of the route; kindTo[k]: how node k is reached - 0 routed, 1 one straight piece, 2 through a station
     std::vector<V3> nodes{ U[0] }; std::vector<int> kindTo{ 0 };
     if (joinStart && railNet) { nodes.push_back(joinStartA); kindTo.push_back(1); }
+    std::vector<V3> leadIn;      // points whose direction is that of the straight they lead into (bridges, tunnels, stations)
     const auto& stTypes = InfStationTypes();
     if (g_infStationType < 0 && !stTypes.empty()) { g_infStationType = stTypes[0]; for (int t : stTypes) if (catalog::All()[t].id == "rail_station_passanger_small") g_infStationType = t; }
     for (size_t i = 1; i < U.size(); ++i) {
         InfStation st;
         if (railNet && g_infStations && g_infStationType >= 0 && i + 1 < U.size() &&
-            InfPlaceStation(g_infStationType, U[i], atan2f(U[i + 1].z - U[i - 1].z, U[i + 1].x - U[i - 1].x), st)) {
+            InfPlaceStation(g_infStationType, U[i], atan2f(U[i + 1].z - U[i - 1].z, U[i + 1].x - U[i - 1].x), st, g_infParallel)) {
             float dx = st.e2.x - st.e1.x, dz = st.e2.z - st.e1.z, dl = std::max(1.0f, hypotf(dx, dz)); dx /= dl; dz /= dl;
-            V3 a1{ st.e1.x - dx * 40, 0, st.e1.z - dz * 40 }, a2{ st.e2.x + dx * 40, 0, st.e2.z + dz * 40 };
+            // the second line into the second track: it comes in from its distance by an S of two arcs, 6 m of length
+            // for 1 m of shift (about 19 deg), and runs 20 m straight into the station - the approaches are that long
+            float lead = 40;
+            if (st.two) {
+                const float gap = (st.f1.x - st.e1.x) * -dz + (st.f1.z - st.e1.z) * dx, want = std::max(80.0f, 6 * fabsf(g_infParallelDist - gap)) + 20;
+                st.two = g_infParallel && hypotf(U[i].x - U[i - 1].x, U[i].z - U[i - 1].z) > 2 * want + 40 && hypotf(U[i + 1].x - U[i].x, U[i + 1].z - U[i].z) > 2 * want + 40;
+                if (st.two) lead = want;
+            }
+            V3 a1{ st.e1.x - dx * lead, 0, st.e1.z - dz * lead }, a2{ st.e2.x + dx * lead, 0, st.e2.z + dz * lead };
             a1.y = eng::TerrainHeight(a1.x, a1.z); a2.y = eng::TerrainHeight(a2.x, a2.z);
             nodes.push_back(a1); kindTo.push_back(0); nodes.push_back(st.e1); kindTo.push_back(1);
             nodes.push_back(st.e2); kindTo.push_back(2); nodes.push_back(a2); kindTo.push_back(1);
+            if (st.two) { st.a1 = a1; st.a2 = a2; leadIn.push_back(a1); leadIn.push_back(a2); }
             g_infStationList.push_back(st);
         } else if (i + 1 == U.size() && joinEnd && railNet) { nodes.push_back(joinEndA); kindTo.push_back(0); nodes.push_back(U[i]); kindTo.push_back(1); }
         else { nodes.push_back(U[i]); kindTo.push_back(0); }
@@ -821,7 +849,6 @@ static void InfMakeRoute() {
     // straight approaches to bridges (user 2026-12-04: "before the bridge a crooked bend - many extra points; lead the
     // road straight, then turn smoothly"): each bridge's line (bank to bank) is carried on 45 m beyond both banks as a
     // fixed point; points nearer the bank on that side are dropped; the smoothing then turns the road before it
-    std::vector<V3> leadIn;
     if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 4) {
         auto dryFree = [&](const V3& A, const V3& B) { float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 5));
             for (int k = 0; k <= n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n; if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) return false; } return true; };
@@ -1179,7 +1206,7 @@ static void InfMakeRoute() {
             else if (pts[i].y >= kInfWater && pts[i + 1].y < kInfWater && !tunTo[i + 1] && !skipTo[i + 1]) {   // a bridge's near end
                 size_t k = i + 1; while (k + 1 < n && pts[k].y < kInfWater) ++k; tg[i] = dirOf(i, k);
             }
-            else if (isLead(pts[i])) tg[i] = i + 2 < n && (pts[i + 2].y < kInfWater || tunTo[i + 2]) ? dirOf(i, i + 1) : dirOf(i - 1, i);   // a bridge / tunnel approach: on its line
+            else if (isLead(pts[i])) tg[i] = i + 2 < n && (pts[i + 2].y < kInfWater || tunTo[i + 2] || skipTo[i + 2]) ? dirOf(i, i + 1) : dirOf(i - 1, i);   // a bridge / tunnel / station approach: on its line
             else if (rigid(i)) tg[i] = dirOf(i - 1, i);
             else if (rigid(i + 1)) tg[i] = dirOf(i, i + 1);
             else if (i == 1) tg[i] = dirOf(0, 1);              // the first piece starts on nothing: it stays straight
@@ -1351,8 +1378,31 @@ static void InfMakeRoute() {
             keep.push_back(i);
         }
         int blocked = 0;
+        // a station with a second track: between the approaches' starts the parallel line has a shape of its own
+        const InfStation* in = nullptr;
+        auto at = [](const V3& p, const V3& q) { return hypotf(p.x - q.x, p.z - q.z) < 0.5f; };
+        auto intoStation = [&](const InfStation& st) {
+            float ux = st.e2.x - st.e1.x, uz = st.e2.z - st.e1.z; const float ul = std::max(1.0f, hypotf(ux, uz)); ux /= ul; uz /= ul;
+            const float gap = (st.f1.x - st.e1.x) * -uz + (st.f1.z - st.e1.z) * ux, shift = g_infParallelDist - gap;
+            const float L = std::max(80.0f, 6 * fabsf(shift)), th = 2 * atanf(fabsf(shift) / L), R = th > 1e-3f ? L / (2 * sinf(th)) : 0;
+            for (int end = 0; end < 2; ++end) {          // 0: from a1 into f1; 1: from f2 out to a2 (the same S mirrored)
+                const V3 a = end ? st.a2 : st.a1; const float dir = end ? -1.0f : 1.0f;     // t runs from a towards the station
+                std::vector<V3> line;
+                auto put = [&](float t, float off) { V3 p{ a.x + dir * ux * t - uz * off, 0, a.z + dir * uz * t + ux * off }; p.y = eng::TerrainHeight(p.x, p.z); line.push_back(p); };
+                put(0, g_infParallelDist);
+                for (int q = 1; q <= 4; ++q) {           // two pieces to each arc
+                    const float phi = th * (q <= 2 ? q : 4 - q) / 2, x = R * sinf(phi), y = (R * (1 - cosf(phi))) * (shift < 0 ? -1.0f : 1.0f);
+                    if (q <= 2) put(x, g_infParallelDist - y); else put(L - x, gap + y);
+                }
+                line.push_back(end ? st.f2 : st.f1);
+                if (end) std::reverse(line.begin(), line.end());
+                for (size_t q = 0; q + 1 < line.size(); ++q) g_infRoute2.push_back({ line[q], line[q + 1], 0, 0 });
+            }
+        };
         for (size_t kk = 1; kk < keep.size(); ++kk) {
             size_t i = keep[kk], i0 = keep[kk - 1];
+            if (!in) for (auto& st : g_infStationList) if (st.two && at(pts[i0], st.a1)) { in = &st; intoStation(st); }
+            if (in) { if (at(pts[i], in->a2)) in = nullptr; continue; }
             // (past a station the second track runs on: only the main line goes through the building)
             InfPiece pc{ op[i0], op[i], h[i0] - pts[i0].y, h[i] - pts[i].y, bridgeTo[i] != 0 && !skipTo[i], tunTo[i] != 0 };
             pc.curve = curveTo[i] && i0 + 1 == i;
