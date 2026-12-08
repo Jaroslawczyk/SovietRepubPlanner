@@ -392,6 +392,43 @@ void InfPicking() {
     if (ok && ImGui::IsMouseClicked(0) && g_infPts.size() < 64) { g_infPts.push_back(hit); g_infRoute.clear(); }
 }
 // route one leg A -> B; appends the straightened points (world, with heights over the ground) to out
+// where a road end joins: a joint within 12 m is taken itself (a T split nearer to a joint leaves a stub the game
+// refuses; "6 m back from the road's end", in game 2026-12-07)
+static void InfOntoJoint(V3& p) {
+    std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(0xf7a0, P, N);
+    float best = 12.0f; const eng::NetNode* to = nullptr;
+    for (auto& n : N) { const float d = hypotf(n.p.x - p.x, n.p.z - p.z); if (d < best) { best = d; to = &n; } }
+    if (to) { p.x = to->p.x; p.z = to->p.z; p.y = eng::TerrainHeight(p.x, p.z); }
+}
+// crossing of the segments a-b and c-d: t along a-b (0..1)
+static bool InfCrossAt(const V3& a, const V3& b, const V3& c, const V3& d, float& t) {
+    const float rx = b.x - a.x, rz = b.z - a.z, sx = d.x - c.x, sz = d.z - c.z, den = rx * sz - rz * sx;
+    if (fabsf(den) < 1e-4f) return false;
+    t = ((c.x - a.x) * sz - (c.z - a.z) * sx) / den;
+    const float u = ((c.x - a.x) * rz - (c.z - a.z) * rx) / den;
+    return t >= 0 && t <= 1 && u >= -0.02f && u <= 1.02f;
+}
+// The parallel line joins the road its main line joined (it used to end loose beside it, or on it unsnapped: refused):
+// its end goes where its own end piece meets the road, up to 30 m out or 25 m in.
+static void InfJoinParallel(bool start, const std::vector<std::vector<V3>>& roads) {
+    if (g_infRoute2.empty()) return;
+    InfPiece& p = start ? g_infRoute2.front() : g_infRoute2.back();
+    if (p.bridge || p.tunnel) return;
+    const V3 end = start ? p.a : p.b, other = start ? p.b : p.a;
+    const float L = std::max(1.0f, hypotf(other.x - end.x, other.z - end.z)), ux = (other.x - end.x) / L, uz = (other.z - end.z) / L;
+    const V3 s0{ end.x - ux * 30, 0, end.z - uz * 30 }, s1{ end.x + ux * 25, 0, end.z + uz * 25 };
+    float best = 1e9f; V3 hit{};
+    for (auto& l : roads) for (size_t k = 0; k + 1 < l.size(); ++k) {
+        float t; if (!InfCrossAt(s0, s1, l[k], l[k + 1], t)) continue;
+        const float off = fabsf(t * 55 - 30);
+        if (off < best) { best = off; hit = { s0.x + (s1.x - s0.x) * t, 0, s0.z + (s1.z - s0.z) * t }; }
+    }
+    if (best > 30) return;
+    hit.y = eng::TerrainHeight(hit.x, hit.z); InfOntoJoint(hit);
+    if (hypotf(other.x - hit.x, other.z - hit.z) < 10) return;
+    (start ? p.a : p.b) = hit; (start ? p.ha : p.hb) = 0; p.join = start ? 1 : 2; p.curve = false;
+    Log("infrastructure: the parallel line joined at %.0f %.0f", hit.x, hit.z);
+}
 static bool InfRouteLeg(V3 A, V3 B, const InfModeDef& M0, std::vector<V3>& out, std::vector<char>& outTun, const std::vector<PathSeg>& roads) {
     const float S = 10;
     InfModeDef M = M0;
@@ -560,6 +597,20 @@ static void InfMakeRoute() {
                 if (d < bd) { bd = d; bq = { qu, 0, qv }; bt = { (sg.u2 - sg.u1) / ll, 0, (sg.v2 - sg.v1) / ll }; f = true; }
             }
             if (!f) continue;
+            if (!railNet && U.size() >= 2) {
+                // the road the route reaches first: clicked on the far side of a dual road, the end piece ran into the
+                // near one and was refused (in game 2026-12-07)
+                const V3 o = end ? U[U.size() - 2] : U[1];
+                float first = 1e9f; V3 hit{};
+                for (auto& l : NL) for (size_t k = 0; k + 1 < l.size(); ++k) {
+                    float t; if (!InfCrossAt(o, bq, l[k], l[k + 1], t) || t >= first) continue;
+                    const V3 q{ o.x + (bq.x - o.x) * t, 0, o.z + (bq.z - o.z) * t };
+                    const float d = hypotf(q.x - bq.x, q.z - bq.z);
+                    if (d > 3 && d < 45) { first = t; hit = q; }
+                }
+                if (first < 1e8f) bq = hit;
+                InfOntoJoint(bq);
+            }
             *e = bq; e->y = eng::TerrainHeight(e->x, e->z); ++g_infJoined;
             Log("infrastructure: route end joined to a %s %.0f m away at %.0f %.0f", railNet ? "track" : "road", bd, e->x, e->z);
             if (railNet && U.size() >= 2) {
@@ -1439,6 +1490,11 @@ static void InfMakeRoute() {
             if (kk > 1.0f) ++kinks2;
             worst2 = std::max(worst2, kk);
         }
+        if (!railNet && (joinStart || joinEnd)) {
+            std::vector<std::vector<V3>> NL2; eng::ListNetLines(0xf7a0, NL2);
+            if (joinStart) InfJoinParallel(true, NL2);
+            if (joinEnd) InfJoinParallel(false, NL2);
+        }
         Log("infrastructure: parallel route %.0f m aside, %d pieces, %d cross a building; straight joints bent over 1 deg: %d, worst %.1f deg", g_infParallelDist, (int)g_infRoute2.size(), blocked, kinks2, worst2);
     }
     char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined);
@@ -1906,7 +1962,7 @@ static void InfBuild() {
     jobs.insert(jobs.end(), selfIc.begin(), selfIc.end());
     // joining pieces first, drawn from the existing line: a rail piece then takes the track's tangent and bends off it
     // as a switch; a road piece starting on the middle of a road is split into a T (a piece ending there was refused)
-    for (auto& p : g_infRoute) if (p.join) {
+    for (const auto* line : { &g_infRoute, &g_infRoute2 }) for (const auto& p : *line) if (p.join) {
         const bool rl = g_infNet == 1;
         const InfKind& k = rl ? kInfRails[g_infRailKind] : kInfRoads[g_infKind];
         eng::InstantJob j; j.kind = 1; j.mgr = rl ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.curve = rl;
@@ -1963,6 +2019,7 @@ static void InfBuild() {
     prevEnd = { 1e9f, 0, 1e9f }; owSign = -owSign;
     for (size_t q = 0; q < par.size(); ++q) {               // the parallel line, after the main one
         InfPiece p = par[q]; const bool rail = g_infNet == 1;
+        if (p.join) continue;
         const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
                          : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
