@@ -239,6 +239,121 @@ static BYTE* HopHook(BYTE* how, BYTE* record, int i) {
     BYTE* out = g_hop(how, record, i);
     return out || *(int*)(how + 0xbc) != 1 || how[3] ? out : GateStep(record, i);     // +3: a search run backwards
 }
+// ---- a long train drawn whole on the road ----------------------------------------------------------------------------
+// While the head is on a road (+0x67d) the game places the cars behind from 25 points 1.5 m apart (about 40 m: a car
+// farther back lands on the head), and after leaving it walks a list of passed pieces that never got the road ones.
+// Then, and until the tail is clear, the cars are put on the head's own recorded way instead.
+// vehicle: +0x398 the head, +0x3a0..+0x3a8 the head's cars, +0x4c4 car turned round, +0xd98 world matrix (rows right,
+// up, nose, position), +0xdd8 its inverse, +0xe18 position; type +0x1748, length type+0x7aa4
+struct Way { std::deque<V3> p; float sinceRoad = 1e9f; };
+static std::unordered_map<BYTE*, Way> g_way;
+static float CarLength(BYTE* v) { BYTE* t = *(BYTE**)(v + 0x1748); return t ? *(float*)(t + 0x7aa4) : 0; }
+static float Dist(const V3& a, const V3& b) { return hypotf(a.x - b.x, a.z - b.z); }     // on the map: a jump in height must not count as way
+static bool OnWay(const std::deque<V3>& p, float d, V3& out) {     // the point d metres back along the way (newest first)
+    for (size_t k = 1; k < p.size(); ++k) {
+        const float l = Dist(p[k - 1], p[k]);
+        if (d <= l && l > 0) { const float t = d / l; out = { p[k - 1].x + (p[k].x - p[k - 1].x) * t, p[k - 1].y + (p[k].y - p[k - 1].y) * t, p[k - 1].z + (p[k].z - p[k - 1].z) * t }; return true; }
+        d -= l;
+    }
+    return false;
+}
+// once a frame, when all has moved (while the cars are being placed the head's position is a half-way one at road joints)
+static void Record(BYTE* head) {
+    BYTE** first = *(BYTE***)(head + 0x3a0); BYTE** end = *(BYTE***)(head + 0x3a8);
+    if (*(BYTE**)(head + 0x398) || !first || end - first < 2 || end - first > 200) return;      // trucks with a trailer are the game's business
+    float total = CarLength(head); for (BYTE** c = first; c < end; ++c) total += CarLength(*c);
+    const V3 h = *(V3*)(head + 0xdc8);
+    Way& w = g_way[head];
+    const float moved = w.p.empty() ? 1e9f : Dist(w.p.front(), h);
+    // is h behind the newest point? A big step back is the turn at a station (the head jumps to the other end); a big
+    // step forward is the head skipping the gate as it takes to the road, and the way stays
+    const bool back = w.p.size() > 1 && (h.x - w.p[0].x) * (w.p[0].x - w.p[1].x) + (h.z - w.p[0].z) * (w.p[0].z - w.p[1].z) < 0;
+    if (moved > 100 || (moved > 30 && back)) { w.p.assign(1, h); w.sinceRoad = 1e9f; }
+    else if (moved >= 0.5f) {
+        // the head's reference point steps back a little where the road placing takes over: drop what lies ahead of it
+        while (w.p.size() > 1 && (h.x - w.p[0].x) * (w.p[0].x - w.p[1].x) + (h.z - w.p[0].z) * (w.p[0].z - w.p[1].z) < 0) w.p.pop_front();
+        w.p.push_front(h); w.sinceRoad += moved;
+        float len = 0; size_t k = 1; while (k < w.p.size() && len < total + 20) { len += Dist(w.p[k - 1], w.p[k]); ++k; }
+        w.p.resize(k);
+    }
+    if (head[0x67d]) w.sinceRoad = 0;
+}
+static void SeatCar(BYTE* car) {
+    BYTE* head = *(BYTE**)(car + 0x398); if (!head) return;
+    const Way& w = g_way[head];      // a new one is filled from the next frame on
+    BYTE** first = *(BYTE***)(head + 0x3a0); BYTE** end = *(BYTE***)(head + 0x3a8);
+    float behind = CarLength(head) / 2, total = CarLength(head), mine = -1;
+    for (BYTE** c = first; c < end; ++c) { const float l = CarLength(*c); if (*c == car) mine = behind + l / 2; behind += l; total += l; }
+    if (mine < 0 || (!head[0x67d] && w.sinceRoad > total + 2)) return;
+    V3 at, fore, aft;
+    if (!OnWay(w.p, mine, at) || !OnWay(w.p, mine - 4, fore) || !OnWay(w.p, mine + 4, aft)) return;     // not recorded that far yet
+    const float way_ = car[0x4c4] ? -1.0f : 1.0f;
+    V3 n = { (fore.x - aft.x) * way_, (fore.y - aft.y) * way_, (fore.z - aft.z) * way_ };
+    const float nl = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z), rl = sqrtf(n.x * n.x + n.z * n.z); if (nl < 0.1f || rl < 0.1f) return;
+    n = { n.x / nl, n.y / nl, n.z / nl };
+    const V3 r = { n.z * nl / rl, 0, -n.x * nl / rl };                                                  // right = up x nose
+    const V3 u = { n.y * r.z - n.z * r.y, n.z * r.x - n.x * r.z, n.x * r.y - n.y * r.x };              // up = nose x right
+    float* m = (float*)(car + 0xd98); float* inv = (float*)(car + 0xdd8);
+    const V3 row[3] = { r, u, n };
+    for (int i = 0; i < 3; ++i) {
+        m[i * 4] = row[i].x; m[i * 4 + 1] = row[i].y; m[i * 4 + 2] = row[i].z;
+        inv[i] = row[i].x; inv[4 + i] = row[i].y; inv[8 + i] = row[i].z;
+        inv[12 + i] = -(at.x * row[i].x + at.y * row[i].y + at.z * row[i].z);
+    }
+    m[12] = at.x; m[13] = at.y; m[14] = at.z;
+    *(V3*)(car + 0xe18) = at;
+}
+typedef void (*Seat_t)(BYTE*);
+static Seat_t g_seatRoad = nullptr, g_seatRail = nullptr;
+static SRWLOCK g_wayLock = SRWLOCK_INIT;
+static void Seat(BYTE* car) {
+    AcquireSRWLockExclusive(&g_wayLock);
+    __try { SeatCar(car); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    ReleaseSRWLockExclusive(&g_wayLock);
+}
+static void SeatRoadHook(BYTE* car) { g_seatRoad(car); Seat(car); }
+static void SeatRailHook(BYTE* car) { g_seatRail(car); Seat(car); }
+// ---- a train keeps the road's speed limit ----------------------------------------------------------------------------
+// The game never limits a railway vehicle on a road. The one leading (speed +0xd44, km/h) is held to the road piece's
+// limit (+0x108) and to a speed sign passed on the way (node +0xb8, ids 3 limit / 1 end). Trams are left as they are.
+struct Limit { BYTE* piece = nullptr; int sign = 0; };
+static std::unordered_map<BYTE*, Limit> g_limit;
+static void KeepLimit(BYTE* v) {
+    BYTE* t = *(BYTE**)(v + 0x1748);
+    if (*(BYTE**)(v + 0x398) || !t || *(int*)(t + 0x2b8) != 4) return;      // a car behind, or not on rails
+    BYTE* p = *(BYTE**)(v + 0x798);
+    if (!p || *(int*)(p + 0x12c) != 0) { g_limit.erase(v); return; }
+    if (((bool (*)(BYTE*, bool))(gx::Base() + 0x6f1920))(v, false)) return;
+    Limit& l = g_limit[v];
+    if (l.piece != p) {
+        l.piece = p;
+        const bool rev = v[0x7a0] != 0;
+        BYTE* from = *(BYTE**)(p + (rev ? 0x28 : 0x20)); BYTE* to = *(BYTE**)(p + (rev ? 0x20 : 0x28));
+        BYTE* sign = from ? *(BYTE**)(from + 0xb8) : nullptr;
+        BYTE** nb = from ? *(BYTE***)(from + 0x10) : nullptr;
+        if (sign && nb && (*(BYTE***)(from + 0x18) - nb) == 2) {
+            const int side = nb[1] == to ? 0 : 1, id = sign[0x1ab + side];
+            if (id == 3) l.sign = *(int*)(sign + 0x1b0 + 4 * side); else if (id == 1) l.sign = 0;
+        }
+    }
+    float cap = *(float*)(p + 0x108); if (l.sign > 0 && l.sign < cap) cap = (float)l.sign;
+    float& speed = *(float*)(v + 0xd44);
+    if (cap >= 5 && speed > cap) speed = speed - 1 > cap ? speed - 1 : cap;      // brakes, not a jolt
+}
+static bool Follow(BYTE* head) {      // false: no longer a train (sold, another game)
+    __try {
+        BYTE** first = *(BYTE***)(head + 0x3a0);
+        if (!first || *(BYTE**)(*first + 0x398) != head) return false;
+        Record(head); KeepLimit(head);
+        for (BYTE** c = first; c < *(BYTE***)(head + 0x3a8); ++c) SeatCar(*c);      // last word of the frame: after the game's own placing
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static void TrainsTick() {
+    AcquireSRWLockExclusive(&g_wayLock);
+    for (auto it = g_way.begin(); it != g_way.end();) { if (Follow(it->first)) ++it; else { g_limit.erase(it->first); it = g_way.erase(it); } }
+    ReleaseSRWLockExclusive(&g_wayLock);
+}
 typedef float (*Cost_t)(void*, BYTE*, void*);
 static Cost_t g_cost1 = nullptr, g_cost2 = nullptr;
 static float CostHook1(void* s, BYTE* record, void* r8) {
@@ -264,6 +379,11 @@ static bool InstallFilter() {
     done = g_cost1 && g_cost2;
     const BYTE h3[8] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c };
     if (done && !memcmp(gx::Base() + 0x5a6b60, h3, 8)) g_hop = (Hop_t)gx::Detour(0x5a6b60, 15, (void*)&HopHook);
+    const BYTE h4[8] = { 0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08, 0x48 }, h5[8] = { 0x48, 0x8b, 0xc4, 0x55, 0x53, 0x48, 0x8d, 0x68 };
+    if (g_hop && !memcmp(gx::Base() + 0x6d9850, h4, 8) && !memcmp(gx::Base() + 0x6d8ec0, h5, 8)) {
+        g_seatRoad = (Seat_t)gx::Detour(0x6d9850, 16, (void*)&SeatRoadHook);
+        g_seatRail = (Seat_t)gx::Detour(0x6d8ec0, 16, (void*)&SeatRailHook);
+    }
     Log("traffic: turn restrictions in the path finder %s, trains through tram gates %s", done ? "installed" : "FAILED", g_hop ? "on" : "off");
     return done == 1;
 }
@@ -372,6 +492,7 @@ static void Run() {       // the queued changes, on the game's update thread
 static void Tick() {     // test: DistrictPlanner.trdump "x z r"; .trsign "x z tox toz id value"; .trcross "x z mode"
     if (!Ok()) return;
     LoadBans(); InstallFilter();
+    TrainsTick();
     Run();
     if (DeleteFileW((GameDir() + L"DistrictPlanner.trcount").c_str())) { InstallFilter(); Log("trcount: steps asked %ld, refused %ld, bans %d", g_steps, g_banHits, (int)g_banN); }
     {   std::wstring fn = GameDir() + L"DistrictPlanner.trban";        // test: "x z from to 0|1"
