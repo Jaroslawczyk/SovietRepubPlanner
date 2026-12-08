@@ -1278,6 +1278,7 @@ static void OnePieceTest() {
     const InfKind& rk = isBr ? kInfBridgeKinds[brK] : kInfRoads[anyKind >= 0 ? std::clamp(anyKind, 0, (int)INF_N(kInfRoads) - 1) : cv >= 10 ? std::clamp(cv / 10, 0, (int)INF_N(kInfRoads) - 1) : 2]; cv = isBr ? 0 : cv % 10;
     eng::InstantJob j; j.kind = 1; j.type = rk.tool; j.lineType = rk.type; j.sub = rk.sub; j.curve = cv != 0;
     j.a = { v[0], 0, v[1] }; j.b = { v[2], 0, v[3] }; j.a.y = eng::TerrainHeight(j.a.x, j.a.z); j.b.y = eng::TerrainHeight(j.b.x, j.b.z);
+    if (anyKind == 1000) { j.mgr = 0xf908; j.type = "rail_concrete"; j.lineType = 1; j.sub = 0; }     // (2000: one concrete track)
     if (isBr) { j.ha = hh[0]; j.hb = hh[1]; }   // (a bridge: its end heights over the ground, 6th and 7th numbers)
     {   std::string pr; char t[24]; for (int k = 0; k <= 20; ++k) { float x = v[0] + (v[2] - v[0]) * k / 20, z = v[1] + (v[3] - v[1]) * k / 20; snprintf(t, sizeof(t), " %.2f", eng::TerrainHeight(x, z)); pr += t; }
         Log("onepiece ground every 1/20:%s", pr.c_str()); }

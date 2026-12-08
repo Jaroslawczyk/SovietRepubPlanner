@@ -209,15 +209,47 @@ static bool BannedStep(BYTE* record, const BYTE* how) {
     ReleaseSRWLockShared(&g_banLock);
     return no;
 }
+// ---- trains on tram roads --------------------------------------------------------------------------------------------
+// The game lets only trams cross a tram/rail gate (building type 300). A railway search (settings +0xbc == 1) is let
+// through it too, and on the road network keeps to roads with tram rails (type 4). A gate's connections: two tracks
+// (one only in: flag +4, one only out: flag +5) and the road end, which has no piece of its own (+0x20).
+static bool NoRails(const BYTE* record, const BYTE* how) {
+    int net = 0, road = 1, type = 4; BYTE* p = nullptr;
+    return ReadMem(how + 0xbc, &net, 4) && net == 1 && ReadMem(record + 0x10, &p, 8) && p && ReadMem(p + 0x12c, &road, 4) && road == 0
+        && ReadMem(p + 0x120, &type, 4) && type != 4;
+}
+typedef BYTE* (*Hop_t)(BYTE*, BYTE*, int);     // the search record on the far side of a building at the record's node, or null
+static Hop_t g_hop = nullptr;
+static BYTE* GateStep(BYTE* record, int i) {
+    __try {
+        BYTE* node = *(BYTE**)(record + 8); BYTE* b = (*(BYTE***)(node + 0x70))[i];
+        BYTE* kind = *(BYTE**)(b + 0x318); if (!kind || *(int*)(kind + 0x368) != 300) return nullptr;
+        const int own = (*(int**)(node + 0x88))[i], other = (*(int**)(node + 0xa0))[i]; if (own < 0 || other < 0) return nullptr;
+        BYTE* c = *(BYTE**)(b + 0xa10); BYTE* from = c + own * 0x60; BYTE* to = c + other * 0x60;
+        if (!from[4] || !to[5]) return nullptr;
+        BYTE* piece = *(BYTE**)(from + 0x20); if (!piece) piece = *(BYTE**)(to + 0x20);
+        BYTE* target = *(BYTE**)(to + 0x30); if (!piece || !target) return nullptr;
+        BYTE* r = (BYTE*)((void* (*)(size_t))(gx::Base() + 0x890c14))(0x40);     // the game's new: the search frees it
+        memcpy(r, record, 0x40);
+        *(BYTE**)r = record; *(BYTE**)(r + 8) = target; *(BYTE**)(r + 0x10) = piece; ++*(int*)(r + 0x38);
+        return r;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+static BYTE* HopHook(BYTE* how, BYTE* record, int i) {
+    BYTE* out = g_hop(how, record, i);
+    return out || *(int*)(how + 0xbc) != 1 || how[3] ? out : GateStep(record, i);     // +3: a search run backwards
+}
 typedef float (*Cost_t)(void*, BYTE*, void*);
 static Cost_t g_cost1 = nullptr, g_cost2 = nullptr;
 static float CostHook1(void* s, BYTE* record, void* r8) {
     InterlockedIncrement(&g_steps);
+    if (NoRails(record, (const BYTE*)s)) return -1.0f;
     if (g_banN.load(std::memory_order_relaxed) && BannedStep(record, (const BYTE*)s)) { InterlockedIncrement(&g_banHits); return -1.0f; }
     return g_cost1(s, record, r8);
 }
 static float CostHook2(void* s, BYTE* record, void* r8) {
     InterlockedIncrement(&g_steps);
+    if (NoRails(record, (const BYTE*)s)) return -1.0f;
     if (g_banN.load(std::memory_order_relaxed) && BannedStep(record, (const BYTE*)s)) { InterlockedIncrement(&g_banHits); return -1.0f; }
     return g_cost2(s, record, r8);
 }
@@ -230,7 +262,9 @@ static bool InstallFilter() {
     g_cost1 = (Cost_t)gx::Detour(0x59f970, 17, (void*)&CostHook1);
     g_cost2 = (Cost_t)gx::Detour(0x5a0500, 15, (void*)&CostHook2);
     done = g_cost1 && g_cost2;
-    Log("traffic: turn restrictions in the path finder %s", done ? "installed" : "FAILED");
+    const BYTE h3[8] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c };
+    if (done && !memcmp(gx::Base() + 0x5a6b60, h3, 8)) g_hop = (Hop_t)gx::Detour(0x5a6b60, 15, (void*)&HopHook);
+    Log("traffic: turn restrictions in the path finder %s, trains through tram gates %s", done ? "installed" : "FAILED", g_hop ? "on" : "off");
     return done == 1;
 }
 // test: the game's path finder from one building to another, as its own code calls it (0x138d10..0x138df8)
@@ -337,7 +371,7 @@ static void Run() {       // the queued changes, on the game's update thread
 
 static void Tick() {     // test: DistrictPlanner.trdump "x z r"; .trsign "x z tox toz id value"; .trcross "x z mode"
     if (!Ok()) return;
-    LoadBans(); if (g_banN) InstallFilter();
+    LoadBans(); InstallFilter();
     Run();
     if (DeleteFileW((GameDir() + L"DistrictPlanner.trcount").c_str())) { InstallFilter(); Log("trcount: steps asked %ld, refused %ld, bans %d", g_steps, g_banHits, (int)g_banN); }
     {   std::wstring fn = GameDir() + L"DistrictPlanner.trban";        // test: "x z from to 0|1"

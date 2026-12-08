@@ -952,5 +952,7 @@
  "как основная": "jako první",
  "Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара.": "Například asfalt s tramvají: tramvaj pojede jen po jedné straně bulváru.",
  "ж/д между полосами": "železnice mezi pásy",
- "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.": "Kolej pro skutečné vlaky uprostřed. Ověřeno od 16 m mezi osami; v ostrých zatáčkách se koleje nemusí položit."
+ "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.": "Kolej pro skutečné vlaky uprostřed. Ověřeno od 16 m mezi osami; v ostrých zatáčkách se koleje nemusí položit.",
+ "Улицу в бульвар": "Ulici na bulvár",
+ "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Klikněte na ulici z té strany, kde má být druhá polovina."
 }

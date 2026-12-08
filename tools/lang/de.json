@@ -952,5 +952,7 @@
  "как основная": "wie die erste",
  "Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара.": "Zum Beispiel Asphalt mit Straßenbahn: die Bahn fährt dann nur auf einer Seite des Boulevards.",
  "ж/д между полосами": "Gleis zwischen den Fahrbahnen",
- "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.": "Gleis für echte Züge in der Mitte. Ab 16 m Achsabstand geprüft; in engen Kurven werden Schienen evtl. abgelehnt."
+ "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.": "Gleis für echte Züge in der Mitte. Ab 16 m Achsabstand geprüft; in engen Kurven werden Schienen evtl. abgelehnt.",
+ "Улицу в бульвар": "Straße zum Boulevard",
+ "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Straße auf der Seite anklicken, wo die zweite Hälfte entstehen soll."
 }

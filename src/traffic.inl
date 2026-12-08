@@ -176,8 +176,13 @@ static void TfRefresh() {
         TfZoneBuild(all);
         for (auto& p : all) if ((p.oneway == 1 || p.oneway == 2) && hypotf(p.pts[0].x - g_tfLook.x, p.pts[0].z - g_tfLook.z) < 900) g_tfOne.push_back(std::move(p)); }
 }
+static void TfBoulevard(const V3& click);
 static void TfDraw() {
     if (!eng::TrafficOk()) return;
+    {   // test: DistrictPlanner.trblvd "x z" - the street beside that point into a boulevard on that side
+        static DWORD t = 0; if (GetTickCount() - t > 500) { t = GetTickCount();
+            std::wstring fn = GameDir() + L"DistrictPlanner.trblvd"; FILE* f = _wfopen(fn.c_str(), L"r");
+            if (f) { V3 p{}; const bool got = fscanf(f, "%f %f", &p.x, &p.z) == 2; fclose(f); if (DeleteFileW(fn.c_str()) && got) TfBoulevard(p); } } }
     TfRefresh();
     if (eng::GameWindows() > 0) return;      // not across the game's own dialogs (lane arrows lay over "Save as")
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -240,6 +245,123 @@ static void TfDraw() {
     }
 }
 
+// ---- a standing street into a boulevard ------------------------------------------------------------------------------
+// The clicked side gets a second carriageway at the parallel distance, both become one-way (right-hand traffic), a
+// railway may go between. The new carriageway's ends start on the crossing road where one passes (a road piece may
+// begin on the middle of a road, not end there); where none does, it is linked back to the old street's end.
+static bool TfStreet(const V3& at, std::vector<V3>& line) {
+    std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(0xf7a0, P, N);
+    auto same = [](const V3& a, const V3& b) { return fabsf(a.x - b.x) < 0.7f && fabsf(a.z - b.z) < 0.7f; };
+    const eng::NetPiece* first = nullptr; float best = 12;
+    for (auto& e : P) for (auto& q : e.pts) { const float d = hypotf(q.x - at.x, q.z - at.z); if (d < best) { best = d; first = &e; } }
+    if (!first) return false;
+    line = first->pts;
+    std::vector<const eng::NetPiece*> used{ first };
+    for (int end = 0; end < 2; ++end) {
+        for (int k = 0; k < 100; ++k) {
+            const V3 e = end ? line.back() : line.front();
+            const eng::NetPiece* next = nullptr; int ways = 0; bool front = true, taken = false;
+            for (auto& p : P) {
+                const bool f = same(p.pts.front(), e), b = same(p.pts.back(), e);
+                if (!(f || b)) continue;
+                if (std::find(used.begin(), used.end(), &p) != used.end()) continue;
+                ++ways; next = &p; front = f;
+            }
+            if (ways != 1 || taken) break;
+            used.push_back(next);
+            std::vector<V3> add = next->pts; if (!front) std::reverse(add.begin(), add.end());   // from e onwards
+            if (end) line.insert(line.end(), add.begin() + 1, add.end());
+            else { std::reverse(add.begin(), add.end()); line.insert(line.begin(), add.begin(), add.end() - 1); }
+        }
+    }
+    return line.size() > 1;
+}
+// the corners that matter: points off the straight by more than 1.5 m
+static void TfSimplify(const std::vector<V3>& in, size_t a, size_t b, std::vector<size_t>& keep) {
+    const float dx = in[b].x - in[a].x, dz = in[b].z - in[a].z, l = std::max(0.01f, hypotf(dx, dz));
+    float worst = 1.5f; size_t at = a;
+    for (size_t i = a + 1; i < b; ++i) { const float d = fabsf((in[i].x - in[a].x) * dz - (in[i].z - in[a].z) * dx) / l; if (d > worst) { worst = d; at = i; } }
+    if (at == a) { keep.push_back(b); return; }
+    TfSimplify(in, a, at, keep); TfSimplify(in, at, b, keep);
+}
+static bool TfRoadUnder(const V3& p) {
+    std::vector<std::vector<V3>> L; eng::ListNetLines(0xf7a0, L);
+    for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
+        const float dx = l[k + 1].x - l[k].x, dz = l[k + 1].z - l[k].z, l2 = std::max(0.01f, dx * dx + dz * dz);
+        const float t = std::clamp(((p.x - l[k].x) * dx + (p.z - l[k].z) * dz) / l2, 0.0f, 1.0f);
+        if (hypotf(p.x - l[k].x - dx * t, p.z - l[k].z - dz * t) < 3) return true;
+    }
+    return false;
+}
+static void TfBoulevard(const V3& click) {
+    std::vector<V3> line;
+    if (!TfStreet(click, line)) return;
+    std::vector<size_t> keep{ 0 }; TfSimplify(line, 0, line.size() - 1, keep);
+    std::vector<V3> v; for (size_t k : keep) v.push_back(line[k]);
+    if (v.size() < 2) return;
+    // which side of the street was clicked: +1 right of the direction v runs, -1 left
+    float best = 1e9f, side = 1;
+    for (size_t i = 0; i + 1 < v.size(); ++i) {
+        const float dx = v[i + 1].x - v[i].x, dz = v[i + 1].z - v[i].z, l2 = std::max(0.01f, dx * dx + dz * dz);
+        const float t = std::clamp(((click.x - v[i].x) * dx + (click.z - v[i].z) * dz) / l2, 0.0f, 1.0f), x = v[i].x + dx * t, z = v[i].z + dz * t;
+        const float d = hypotf(click.x - x, click.z - z);
+        if (d < best) { best = d; side = (click.x - x) * dz - (click.z - z) * dx >= 0 ? 1.0f : -1.0f; }
+    }
+    auto shifted = [&](float dist) {
+        std::vector<V3> o(v.size());
+        for (size_t i = 0; i < v.size(); ++i) {
+            float nx = 0, nz = 0; int n = 0;
+            for (int s = -1; s <= 0; ++s) { const size_t a = i + s; if (a + 1 >= v.size()) continue;
+                const float dx = v[a + 1].x - v[a].x, dz = v[a + 1].z - v[a].z, l = std::max(0.01f, hypotf(dx, dz)); nx += dz / l; nz += -dx / l; ++n; }
+            const float l = std::max(0.01f, hypotf(nx, nz)), grow = n == 2 ? std::min(2.0f, 2.0f / l) : 1.0f;
+            o[i] = { v[i].x + side * nx / l * dist * grow, 0, v[i].z + side * nz / l * dist * grow };
+            o[i].y = eng::TerrainHeight(o[i].x, o[i].z);
+        }
+        return o; };
+    const std::vector<V3> o = shifted(g_infParallelDist), mid = shifted(g_infParallelDist / 2);
+    std::vector<eng::NetPiece> P; std::vector<eng::NetNode> N; eng::ListNetPieces(0xf7a0, P, N);
+    int type = 1; for (auto& e : P) for (auto& q : e.pts) if (hypotf(q.x - v[0].x, q.z - v[0].z) < 1 && e.type >= -1 && e.type < 8) type = e.type;
+    const InfKind* kind = &kInfRoads[2];
+    for (auto& k : kInfRoads) if (k.type == type) { kind = &k; break; }
+    if (g_infKind2 >= 0) kind = &kInfRoads[g_infKind2];
+    const bool startRoad = TfRoadUnder(o.front()), endRoad = TfRoadUnder(o.back());
+    // right-hand traffic: the carriageway on the right of a direction drives that way
+    const bool newForward = side > 0;
+    std::vector<eng::InstantJob> jobs;
+    auto road = [&](const V3& a, const V3& b, bool along) {      // along: a -> b runs the same way as v
+        eng::InstantJob j; j.kind = 1; j.type = kind->tool; j.lineType = kind->type; j.sub = kind->sub; j.a = a; j.b = b;
+        j.oneWay = along == newForward ? 1 : 2; jobs.push_back(j); };
+    std::vector<V3> w = o;
+    if (w.size() == 2 && startRoad && endRoad) {
+        V3 m{ (w[0].x + w[1].x) / 2, 0, (w[0].z + w[1].z) / 2 }; m.y = eng::TerrainHeight(m.x, m.z); w.insert(w.begin() + 1, m); }
+    const size_t last = w.size() - 1;
+    // no crossing road: the new carriageway stops short and a slanted link joins it to the old end (a square one is refused)
+    auto inset = [&](V3& p, const V3& to) {
+        const float l = hypotf(to.x - p.x, to.z - p.z), d = std::min(2 * g_infParallelDist, l * 0.4f);
+        p.x += (to.x - p.x) * d / l; p.z += (to.z - p.z) * d / l; p.y = eng::TerrainHeight(p.x, p.z); };
+    if (!startRoad) inset(w[0], w[1]);
+    if (!endRoad) inset(w[last], w[last - 1]);
+    for (size_t i = 0; i + 1 < (endRoad ? last : w.size()); ++i) road(w[i], w[i + 1], true);
+    if (endRoad) road(w[last], w[last - 1], false);     // from the crossing road back to meet the rest
+    if (!startRoad) road(w[0], v.front(), false);       // no crossing road: back to the old street's end, both ways round
+    if (!endRoad) road(v.back(), w[last], true);
+    std::vector<V3> rail = mid;     // the track stays clear of the slanted links
+    if (!startRoad) inset(rail.front(), rail[1]);
+    if (!endRoad) inset(rail.back(), rail[rail.size() - 2]);
+    if (g_infMidRail) for (size_t i = 0; i + 1 < mid.size(); ++i) {
+        const InfKind& k = kInfRails[g_infRailKind];
+        eng::InstantJob j; j.kind = 1; j.mgr = 0xf908; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = rail[i]; j.b = rail[i + 1]; j.curve = i > 0;
+        jobs.push_back(j);
+    }
+    // the old street the other way
+    V3 on = v.front(), to = newForward ? v.front() : v.back();
+    const size_t m = line.size() / 2; on = line[m];
+    to = newForward ? line[m - 1] : line[std::min(m + 1, line.size() - 1)];
+    eng::TrafficQueue({ 3, on, to, 1 });
+    eng::QueueInstant(jobs);
+    Log("traffic: boulevard - %d pieces beside the street %.0f %.0f .. %.0f %.0f (%s side, crossing roads at the ends %d %d)",
+        (int)jobs.size(), v.front().x, v.front().z, v.back().x, v.back().z, side > 0 ? "right" : "left", (int)startRoad, (int)endRoad);
+}
 // ---- clicks ---------------------------------------------------------------------------------------------------------
 // the road under p: a point on it and its direction there, turned the way traffic drives on p's side of the road
 static bool TfRoadAt(const V3& p, V3& on, V3& ahead) {
@@ -310,6 +432,7 @@ static void TfPicking() {
         return;
     }
     if (!road) return;
+    if (g_tfTool == 7) { TfBoulevard(hit); return; }
     if (g_tfTool >= 5) { eng::TrafficQueue({ g_tfTool == 5 ? 4 : 5, on, on, kInfRoads[g_tfRoad].type, kInfRoads[g_tfRoad].sub }); return; }
     eng::TrCmd c{ 0, on, ahead }; c.both = g_tfBoth;
     if (g_tfTool == 1) { c.a = 3; c.b = 30 + 10 * g_tfSpeed; }
@@ -331,8 +454,8 @@ static void TfBody() {
     if (!eng::TrafficOk()) { ImGui::TextUnformatted(T("Эта версия игры не поддерживается вкладкой «Трафик».")); return; }
     if (ImGui::Button(g_tfPick ? T("Выбор на карте включён (ПКМ - назад)") : T("Включить выбор на карте"))) g_tfPick = !g_tfPick;
     if (ImGui::Checkbox(T("Стрелки полос на дороге"), &g_tfArrows)) SettingsSave();
-    const char* tools[] = { T("Перекрёсток и повороты"), T("Ограничение скорости"), T("Запреты транспорту"), T("Одностороннее движение"), T("Убрать знак"), T("Апгрейд дороги"), T("Фонари и опоры на другую сторону") };
-    for (int i = 0; i < 7; ++i) if (ImGui::RadioButton(tools[i], g_tfTool == i)) { g_tfTool = i; g_tfPick = true; g_tfHasSel = false; g_tfFrom = g_tfDrag = -1; }
+    const char* tools[] = { T("Перекрёсток и повороты"), T("Ограничение скорости"), T("Запреты транспорту"), T("Одностороннее движение"), T("Убрать знак"), T("Апгрейд дороги"), T("Фонари и опоры на другую сторону"), T("Улицу в бульвар") };
+    for (int i = 0; i < 8; ++i) if (ImGui::RadioButton(tools[i], g_tfTool == i)) { g_tfTool = i; g_tfPick = true; g_tfHasSel = false; g_tfFrom = g_tfDrag = -1; }
     ImGui::Separator();
     if (g_tfTool == 0) {
         const eng::TrNode* n = TfJunction();
@@ -401,6 +524,18 @@ static void TfBody() {
         }
         ImGui::TextUnformatted(T("Нажмите на дорогу: меняется вся улица между перекрёстками, построенная или запланированная."));
         ImGui::TextDisabled("%s", T("Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются."));
+    } else if (g_tfTool == 7) {
+        ImGui::SetNextItemWidth(FitW(220));
+        if (ImGui::BeginCombo(T("вид второй полосы"), g_infKind2 < 0 ? T("как основная") : T(kInfRoads[g_infKind2].name))) {
+            if (ImGui::Selectable(T("как основная"), g_infKind2 < 0)) { g_infKind2 = -1; SettingsSave(); }
+            for (int i = 0; i < (int)(sizeof(kInfRoads) / sizeof(kInfRoads[0])); ++i) if (kInfRoads[i].type < 8)
+                if (ImGui::Selectable(T(kInfRoads[i].name), g_infKind2 == i)) { g_infKind2 = i; SettingsSave(); }
+            ImGui::EndCombo();
+        }
+        ImGui::SetNextItemWidth(FitW(160));
+        if (ImGui::InputFloat(T("расстояние между осями, м"), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 16.0f, 200.0f); SettingsSave(); }
+        if (ImGui::Checkbox(T("ж/д между полосами"), &g_infMidRail)) SettingsSave();
+        ImGui::TextUnformatted(T("Нажмите на улицу с той стороны, где пристроить вторую половину."));
     } else if (g_tfTool == 6) {
         ImGui::TextUnformatted(T("Нажмите на улицу с фонарями или контактной сетью: опоры перейдут на другую сторону."));
     } else ImGui::TextUnformatted(T("Нажмите на знак на дороге."));

@@ -1552,6 +1552,10 @@
   "en": "Lamps and poles to the other side"
  },
  {
+  "ru": "Улицу в бульвар",
+  "en": "Street into a boulevard"
+ },
+ {
   "ru": "Нажмите на перекрёсток (оранжевый круг).",
   "en": "Click a junction (orange circle)."
  },
@@ -1626,6 +1630,22 @@
  {
   "ru": "Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются.",
   "en": "A built road goes into modernisation, as in the game. Bridges, tunnels and one-lane roads stay."
+ },
+ {
+  "ru": "вид второй полосы",
+  "en": "second carriageway"
+ },
+ {
+  "ru": "как основная",
+  "en": "same as the first"
+ },
+ {
+  "ru": "ж/д между полосами",
+  "en": "railway between the carriageways"
+ },
+ {
+  "ru": "Нажмите на улицу с той стороны, где пристроить вторую половину.",
+  "en": "Click the street on the side where the second half should go."
  },
  {
   "ru": "Нажмите на улицу с фонарями или контактной сетью: опоры перейдут на другую сторону.",
@@ -2072,20 +2092,8 @@
   "en": "Checked in the game: closer than 22 m the game refuses the second road next to every bend and joint of the first - parts of the route will not be built. 10-14 m works only for lone straight pieces."
  },
  {
-  "ru": "вид второй полосы",
-  "en": "second carriageway"
- },
- {
-  "ru": "как основная",
-  "en": "same as the first"
- },
- {
   "ru": "Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара.",
   "en": "For example asphalt with tram: the tram then runs on one side of the boulevard only."
- },
- {
-  "ru": "ж/д между полосами",
-  "en": "railway between the carriageways"
  },
  {
   "ru": "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.",
