@@ -2072,6 +2072,26 @@
   "en": "Checked in the game: closer than 22 m the game refuses the second road next to every bend and joint of the first - parts of the route will not be built. 10-14 m works only for lone straight pieces."
  },
  {
+  "ru": "вид второй полосы",
+  "en": "second carriageway"
+ },
+ {
+  "ru": "как основная",
+  "en": "same as the first"
+ },
+ {
+  "ru": "Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара.",
+  "en": "For example asphalt with tram: the tram then runs on one side of the boulevard only."
+ },
+ {
+  "ru": "ж/д между полосами",
+  "en": "railway between the carriageways"
+ },
+ {
+  "ru": "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.",
+  "en": "Track for real trains in the middle. Tested with 16 m and more between the axes; in sharp bends the rails may be refused."
+ },
+ {
   "ru": "Основная линия и параллельная — каждая в свою сторону (правостороннее движение), съезды развязок на пересечениях — по ходу движения.",
   "en": "The main and the parallel line - each one way (right-hand traffic), interchange ramps along the traffic."
  },

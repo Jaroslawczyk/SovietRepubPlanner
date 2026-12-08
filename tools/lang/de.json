@@ -947,5 +947,10 @@
  "Нажмите на дорогу: меняется вся улица между перекрёстками, построенная или запланированная.": "Straße anklicken: die ganze Straße zwischen den Kreuzungen ändert sich, gebaut oder geplant.",
  "Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются.": "Eine gebaute Straße wird wie im Spiel modernisiert. Brücken, Tunnel und einspurige bleiben.",
  "Нажмите на улицу с фонарями или контактной сетью: опоры перейдут на другую сторону.": "Straße mit Laternen oder Oberleitung anklicken: die Masten wechseln die Seite.",
- "Цветная полоса на дороге - докуда действует знак (до перекрёстка или следующего знака).": "Der farbige Streifen zeigt, wie weit ein Schild gilt (bis zur Kreuzung oder zum nächsten Schild)."
+ "Цветная полоса на дороге - докуда действует знак (до перекрёстка или следующего знака).": "Der farbige Streifen zeigt, wie weit ein Schild gilt (bis zur Kreuzung oder zum nächsten Schild).",
+ "вид второй полосы": "zweite Fahrbahn",
+ "как основная": "wie die erste",
+ "Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара.": "Zum Beispiel Asphalt mit Straßenbahn: die Bahn fährt dann nur auf einer Seite des Boulevards.",
+ "ж/д между полосами": "Gleis zwischen den Fahrbahnen",
+ "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.": "Gleis für echte Züge in der Mitte. Ab 16 m Achsabstand geprüft; in engen Kurven werden Schienen evtl. abgelehnt."
 }

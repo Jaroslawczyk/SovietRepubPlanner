@@ -392,6 +392,9 @@ static bool g_infBridgeOn = true;            // bridges over water: the game ref
                                              // tool tried (road_bridge, _concrete, _wood; sub 0/1) - test switch only
 struct InfPiece { V3 a, b; float ha, hb; bool bridge = false, tunnel = false; int join = 0; bool curve = false; bool rev = false; };   // rev: built from b to a (straight) - it ends in the middle of a game road   // curve: an arc continuing the previous piece   // join: 1 a, 2 b lies on an existing track
 static std::vector<V3> g_infTightBanks;   // bridge banks a corner arc comes within 10 m of (those bridges are not lengthened)
+// a boulevard: the second carriageway may be of its own kind (tram on one side only) and a railway for trains may run
+// between the two (the game has no road with rails in it; two roads and a track side by side it takes, 16 m apart on)
+static std::vector<InfPiece> g_infMid; static int g_infKind2 = -1; static bool g_infMidRail = false;
 static std::vector<InfPiece> g_infRoute, g_infRoute2; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0, g_infTunnels = 0, g_infCuts = 0;
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
 // the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge piece from bank to bank.
@@ -588,7 +591,7 @@ static bool InfRouteLeg(V3 A, V3 B, const InfModeDef& M0, std::vector<V3>& out, 
     return true;
 }
 static void InfMakeRoute() {
-    g_infRoute.clear(); g_infRoute2.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0; g_infTunnels = 0; g_infCuts = 0;
+    g_infRoute.clear(); g_infRoute2.clear(); g_infMid.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0; g_infTunnels = 0; g_infCuts = 0;
     if (g_infPts.size() < 2) return;
     const InfModeDef& M = kInfModes[g_infMode];
     std::vector<PathSeg> roads;
@@ -1378,6 +1381,13 @@ static void InfMakeRoute() {
             if (plain && i + 1 < pts.size() && (op[i].x - op[lk].x) * (pts[i].x - pts[lk].x) + (op[i].z - op[lk].z) * (pts[i].z - pts[lk].z) <= 0) continue;
             keep.push_back(i);
         }
+        if (g_infMidRail && g_infNet == 0) for (size_t kk = 1; kk < keep.size(); ++kk) {   // the track halfway between
+            const size_t i = keep[kk], i0 = keep[kk - 1];
+            if (bridgeTo[i] || tunTo[i]) continue;
+            V3 a{ (pts[i0].x + op[i0].x) / 2, 0, (pts[i0].z + op[i0].z) / 2 }, b{ (pts[i].x + op[i].x) / 2, 0, (pts[i].z + op[i].z) / 2 };
+            a.y = eng::TerrainHeight(a.x, a.z); b.y = eng::TerrainHeight(b.x, b.z);
+            g_infMid.push_back({ a, b, 0, 0 });
+        }
         int blocked = 0;
         // a station with a second track: between the approaches' starts the parallel line has a shape of its own
         const InfStation* in = nullptr;
@@ -2041,7 +2051,7 @@ static void PlanProbeTick() {
     }
     if (g_lateState != 0 || g_embWait || g_tunWait || eng::InstantBusy()) return;
     std::vector<eng::InstantJob> jobs; const size_t h = PlanJobs(jobs);
-    if (jobs.empty()) { g_planBad.clear(); g_planHash = g_planHashDone = 0; return; }
+    if (jobs.empty()) return;      // (the window closed: what was checked or just built stays so - reopened, a built road was drawn as refused)
     if (h != g_planHash) { g_planHash = h; g_planT = GetTickCount(); return; }       // changed: wait till it stays
     if (h == g_planHashDone || GetTickCount() - g_planT < 1200) return;
     g_planSegs.clear(); std::vector<eng::InstantJob> q;
@@ -2137,13 +2147,18 @@ static void InfBuild() {
         if (p.join) continue;
         const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
                          : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
-                         : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
+                         : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind2 >= 0 ? g_infKind2 : g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
         j.curve = rail ? q > 0 : p.curve;
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
         if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, &g_infRoute2);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
         InfOneWayJob(j, p, owSign);
+        jobs.push_back(j);
+    }
+    if (g_infNet == 0 && g_infParallel) for (size_t q = 0; q < g_infMid.size(); ++q) {   // the track between the carriageways
+        const InfKind& k = kInfRails[g_infRailKind];
+        eng::InstantJob j; j.kind = 1; j.mgr = 0xf908; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = g_infMid[q].a; j.b = g_infMid[q].b; j.curve = q > 0;
         jobs.push_back(j);
     }
     jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
@@ -2199,6 +2214,7 @@ void InfDraw() {
         for (auto& p : g_infPts) { V3 w = p; w.y += 1; line.push_back(w); }
         DrawPolyline(dl, line, IM_COL32(90, 90, 90, 150), 2.0f);
     }
+    if (!g_infRoute.empty()) for (auto& m : g_infMid) { V3 a = m.a, b = m.b; a.y += 1; b.y += 1; DrawPolyline(dl, { a, b }, IM_COL32(120, 75, 45, 255), 4.0f); }   // the track
     std::vector<InfPiece> drawn = g_infRoute; if (!g_infRoute.empty()) drawn.insert(drawn.end(), g_infRoute2.begin(), g_infRoute2.end());
     V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f };
     for (auto& pc : drawn) {                  // pieces coloured by grade; raised ones orange
@@ -2303,6 +2319,18 @@ void InfPanel() {
         ImGui::Indent(); ImGui::SetNextItemWidth(std::min(140.0f, ImGui::GetContentRegionAvail().x * 0.45f));
         if (ImGui::InputFloat(NL(T("расстояние между осями, м")), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 10.0f, 200.0f); g_infRoute.clear(); SettingsSave(); }
         ImGui::SetItemTooltip("%s", T("Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков."));
+        if (g_infNet == 0) {
+            ImGui::SetNextItemWidth(FitW(220));
+            if (ImGui::BeginCombo(NL(T("вид второй полосы")), g_infKind2 < 0 ? T("как основная") : T(kInfRoads[g_infKind2].name))) {
+                if (ImGui::Selectable(T("как основная"), g_infKind2 < 0)) { g_infKind2 = -1; SettingsSave(); }
+                for (int i = 0; i < (int)(sizeof(kInfRoads) / sizeof(kInfRoads[0])); ++i) if (kInfRoads[i].type < 8)
+                    if (ImGui::Selectable(T(kInfRoads[i].name), g_infKind2 == i)) { g_infKind2 = i; SettingsSave(); }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", T("Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара."));
+            if (ImGui::Checkbox(T("ж/д между полосами"), &g_infMidRail)) { g_infRoute.clear(); SettingsSave(); }
+            ImGui::SetItemTooltip("%s", T("Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь."));
+        }
         ImGui::Unindent();
     }
     if (g_infParallel && g_infNet == 0) OneWayUi(g_infOneWay, g_infOneWayKind, kInfRoads[g_infKind], "Основная линия и параллельная — каждая в свою сторону (правостороннее движение), съезды развязок на пересечениях — по ходу движения.");
@@ -2450,11 +2478,13 @@ static void UiTestTick() {
     Log("uitest: %s", w);
 }
 
-static void InfSettingsWrite(FILE* f) { fprintf(f, "tfArrows %d\n", (int)g_tfArrows);
+static void InfSettingsWrite(FILE* f) { fprintf(f, "tfArrows %d\ninfKind2 %d\ninfMidRail %d\n", (int)g_tfArrows, g_infKind2, (int)g_infMidRail);
     fprintf(f, "infKind %d\ninfBridgeKind %d\ninfMode %d\ninfTunnelKind %d\ninfOneWay %d\ninfOneWayKind %d\ninfBridgeOn %d\ninfTunnelOn %d\ninfJoin %d\n",
         g_infKind, g_infBridgeKind, g_infMode, g_infTunnelKind, (int)g_infOneWay, g_infOneWayKind, (int)g_infBridgeOn, (int)g_infTunnelOn, (int)g_infJoin);
 }
 static bool InfSettingsRead(const std::string& key, float v) { if (key == "tfArrows") { g_tfArrows = v != 0; return true; }
+    if (key == "infKind2") { g_infKind2 = std::clamp((int)v, -1, (int)INF_N(kInfRoads) - 1); return true; }
+    if (key == "infMidRail") { g_infMidRail = v != 0; return true; }
     const int i = (int)v;
     if (key == "infKind") g_infKind = std::clamp(i, 0, (int)INF_N(kInfRoads) - 1);
     else if (key == "infBridgeKind") g_infBridgeKind = std::clamp(i, 0, (int)INF_N(kInfBridgeKinds) - 1);

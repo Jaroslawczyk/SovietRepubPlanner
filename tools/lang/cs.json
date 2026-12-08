@@ -947,5 +947,10 @@
  "Нажмите на дорогу: меняется вся улица между перекрёстками, построенная или запланированная.": "Klikněte na silnici: změní se celá ulice mezi křižovatkami, postavená i plánovaná.",
  "Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются.": "Postavená silnice jde do modernizace jako ve hře. Mosty, tunely a jednopruhové se nemění.",
  "Нажмите на улицу с фонарями или контактной сетью: опоры перейдут на другую сторону.": "Klikněte na ulici s lampami nebo trolejí: sloupy přejdou na druhou stranu.",
- "Цветная полоса на дороге - докуда действует знак (до перекрёстка или следующего знака).": "Barevný pruh ukazuje, kam značka platí (po křižovatku nebo další značku)."
+ "Цветная полоса на дороге - докуда действует знак (до перекрёстка или следующего знака).": "Barevný pruh ukazuje, kam značka platí (po křižovatku nebo další značku).",
+ "вид второй полосы": "typ druhého pásu",
+ "как основная": "jako první",
+ "Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара.": "Například asfalt s tramvají: tramvaj pojede jen po jedné straně bulváru.",
+ "ж/д между полосами": "železnice mezi pásy",
+ "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.": "Kolej pro skutečné vlaky uprostřed. Ověřeno od 16 m mezi osami; v ostrých zatáčkách se koleje nemusí položit."
 }
