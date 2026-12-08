@@ -2066,13 +2066,14 @@ static void TraceUpdTick() {
     char nm[48] = "x"; int mo = 0xf7a0; float x = 0, z = 0; fscanf(f, "%47s %x %f %f", nm, &mo, &x, &z); fclose(f); DeleteFileW(fn.c_str());
     gx::TraceUpdTest(nm, mo, V3{ x, 0, z });
 }
+#include "traffic_game.inl"
 static void GameThreadTick() {
     if (DeleteFileW((GameDir() + L"DistrictPlanner.piecewatch").c_str())) PieceWatchArm();
     PieceTestTick(); gx::TraceTick(); DestroyLineTick(); TraceUpdTick();
     if (!gx::Supported()) return;
     GuiDiffTick();
     { std::wstring fa = GameDir() + L"DistrictPlanner.chainarm"; if (DeleteFileW(fa.c_str())) { gx::InstallChainHooks(); InterlockedExchange(&gx::g_chainN, 0); InterlockedExchange(&gx::g_chainArm, 1); Log("chain log armed"); } }
-    BldDumpTick(); PieceDumpTick();
+    BldDumpTick(); PieceDumpTick(); trf::Tick();
     {   std::wstring fn = GameDir() + L"DistrictPlanner.destroytest";      // test: "x z" - the buildings within 6 m are removed at once
         FILE* f = _wfopen(fn.c_str(), L"r");
         if (f) { float x = 0, z = 0, ft = 1e-5f; int fl = 0; fscanf(f, "%f %f %d %f", &x, &z, &fl, &ft); fclose(f); DeleteFileW(fn.c_str());
@@ -2959,7 +2960,11 @@ void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<Net
         NetPiece P; if (!ReadPiece(e, P.pts) || P.pts.size() < 2) continue;
         // the road kind: int at +0x120 (0 gravel, 1 asphalt, 2 with pavements, 3 trolleybus, 4 tram, 8 one lane - one
         // piece of each built and compared, 2026-12-01; +0x108 is the speed limit 60 / 80 / 110)
-        if (mgrOffset == 0xf7a0) ReadMem(e + 0x120, &P.type, 4);
+        if (mgrOffset == 0xf7a0) {   // one-way: 1 from the start node to the end node, 2 the other way; told here as the order of pts
+            ReadMem(e + 0x120, &P.type, 4); ReadMem(e + 0x1bc, &P.oneway, 4);
+            BYTE* s = nullptr; V3 sp; if ((P.oneway == 1 || P.oneway == 2) && ReadMem(e + 0x20, &s, 8) && s && ReadMem(s + 4, &sp, 12)
+                && hypotf(P.pts.back().x - sp.x, P.pts.back().z - sp.z) < hypotf(P.pts.front().x - sp.x, P.pts.front().z - sp.z)) P.oneway = 3 - P.oneway;
+        }
         BYTE* nd[2] = {}; ReadMem(e + 0x20, nd, 16);
         for (int k = 0; k < 2; ++k) {
             V3 np; if (!nd[k] || !ReadMem(nd[k] + 4, &np, 12)) continue;

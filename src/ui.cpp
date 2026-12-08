@@ -3401,7 +3401,7 @@ void ApplyStyle() {
     c[ImGuiCol_NavCursor] = red;
 }
 
-bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0 || g_infPick || g_trPick || g_icPick; }
+bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0 || g_infPick || g_trPick || g_icPick || (g_tfPick && g_infOpen && g_trafficTab); }
 // Esc: cancels a pick, else closes the mod window in front (user, 2026-11-30); returns whether Esc is the mod's now
 static bool* EscFlag(const std::string& n) {
     if (n.find("dp_zone") != std::string::npos) return &g_zoneOpen;
@@ -3538,7 +3538,7 @@ void Draw() {
         DrawZone(); DrawDelete();
         DrawIndustry();
         if (g_pick) Picking();
-        InfPicking(); TrPicking(); InfDraw(); TrDraw(); IcDraw();
+        InfPicking(); TrPicking(); TfPicking(); InfDraw(); TrDraw(); TfDraw(); IcDraw();
         StampTick();
         {   // test: DistrictPlanner.typetest - a window with a focused text field; what arrives in it goes to the log
             static bool on = false; static char buf[128] = ""; static std::string last;

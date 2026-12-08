@@ -288,6 +288,7 @@ void TrPanel() {
 static bool g_icOpen = false, g_icEmbedded = false, g_icTabReq = false;   // the interchanges shown as a tab of the infrastructure window
 void IcBody();
 static bool g_icOpenReq = false, g_icCloseReq = false;   // the interchanges window asked for (opened in interchange.inl)
+static bool g_trafficTab = false;
 static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static std::string g_infNote;
 static int g_infMode = 0; static unsigned g_infSeed = 1;
 // Road and bridge kinds as the game's own tools call the road manager (recorded 2026-11-28 by selecting each tool and
@@ -2191,7 +2192,7 @@ static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, s
     const float d = (tn.x * cx + tn.z * cz) / cl; tEnd = { 2 * d * cx / cl - tn.x, 0, 2 * d * cz / cl - tn.z };
 }
 void InfDraw() {
-    if (!g_infOpen || g_infPts.empty()) return;
+    if (!g_infOpen || g_infPts.empty() || g_trafficTab) return;   // (the route preview would cover the traffic marks)
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     if (g_infRoute.empty()) {
         std::vector<V3> line;
@@ -2226,6 +2227,8 @@ void InfDraw() {
     }
     for (auto& p : g_infPts) { ImVec2 sp; if (Proj(p, sp)) dl->AddCircleFilled(sp, 6, IM_COL32(146, 45, 38, 255)); }
 }
+#include "traffic.inl"
+static bool g_tfTabReq = false;
 void InfPanel() {
     ImGui::SetNextWindowSize(ImVec2(500, 420), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(760, 110), ImGuiCond_FirstUseEver);
@@ -2236,9 +2239,12 @@ void InfPanel() {
     if (ImGui::BeginTabBar("##inftabs")) {
         if (ImGui::BeginTabItem(T("Трасса"), nullptr, 0)) ImGui::EndTabItem();
         if (ImGui::BeginTabItem(T("Развязки"), nullptr, g_icTabReq ? ImGuiTabItemFlags_SetSelected : 0)) { icTab = true; ImGui::EndTabItem(); }
+        const bool was = g_trafficTab; g_trafficTab = false;
+        if (ImGui::BeginTabItem(T("Трафик"), nullptr, g_tfTabReq ? ImGuiTabItemFlags_SetSelected : 0)) { g_trafficTab = true; if (!was) { g_tfPick = true; g_infPick = false; g_tfRead = 0; } ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
-    g_icTabReq = false;
+    g_icTabReq = g_tfTabReq = false;
+    if (g_trafficTab) { if (g_icEmbedded) { g_icOpen = false; g_icEmbedded = false; } TfBody(); ImGui::End(); return; }
     if (icTab) { g_icOpen = true; g_icEmbedded = true; IcBody(); ImGui::End(); return; }
     if (g_icEmbedded) { g_icOpen = false; g_icEmbedded = false; }
     if (ImGui::Button(g_infPick ? T("Готово (ПКМ)") : T("Точки на карте"))) g_infPick = !g_infPick;
@@ -2439,7 +2445,7 @@ static void UiTestTick() {
     if (got < 1) return;
     std::string c = w;
     if (c == "tr") { g_trOpen = true; g_trPts.clear(); if (got >= 2) g_trKm = a; if (got >= 3) g_trPerDay = b; }
-    else if (c == "inf") g_infOpen = true; else if (c == "ictab") g_icOpenReq = true; else if (c == "set") g_setOpen = true; else if (c == "park") g_parkOpen = true;
+    else if (c == "inf") g_infOpen = true; else if (c == "tf") { g_infOpen = true; g_tfTabReq = true; } else if (c == "ictab") g_icOpenReq = true; else if (c == "set") g_setOpen = true; else if (c == "park") g_parkOpen = true;
     else if (c == "off") { g_trOpen = g_infOpen = g_setOpen = false; g_icCloseReq = true; }
     Log("uitest: %s", w);
 }

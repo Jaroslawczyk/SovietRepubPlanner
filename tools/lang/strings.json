@@ -1452,6 +1452,154 @@
   "en": "%.0f × %.0f m"
  },
  {
+  "ru": "весь моторный транспорт",
+  "en": "all motor vehicles"
+ },
+ {
+  "ru": "легковые",
+  "en": "cars"
+ },
+ {
+  "ru": "автобусы",
+  "en": "buses"
+ },
+ {
+  "ru": "грузовики",
+  "en": "trucks"
+ },
+ {
+  "ru": "грузовики, кроме снабжения",
+  "en": "trucks except supply"
+ },
+ {
+  "ru": "с прицепом",
+  "en": "with a trailer"
+ },
+ {
+  "ru": "с прицепом, кроме снабжения",
+  "en": "with a trailer, except supply"
+ },
+ {
+  "ru": "сельхозтехника",
+  "en": "farm machinery"
+ },
+ {
+  "ru": "пешеходы",
+  "en": "pedestrians"
+ },
+ {
+  "ru": "обгон",
+  "en": "overtaking"
+ },
+ {
+  "ru": "прямо",
+  "en": "straight"
+ },
+ {
+  "ru": "налево",
+  "en": "left"
+ },
+ {
+  "ru": "направо",
+  "en": "right"
+ },
+ {
+  "ru": "Эта версия игры не поддерживается вкладкой «Трафик».",
+  "en": "The Traffic tab does not support this game version."
+ },
+ {
+  "ru": "Выбор на карте включён (ПКМ - назад)",
+  "en": "Map picking on (right click: back)"
+ },
+ {
+  "ru": "Включить выбор на карте",
+  "en": "Pick on the map"
+ },
+ {
+  "ru": "Перекрёсток и повороты",
+  "en": "Junction and turns"
+ },
+ {
+  "ru": "Ограничение скорости",
+  "en": "Speed limit"
+ },
+ {
+  "ru": "Запреты транспорту",
+  "en": "Vehicle bans"
+ },
+ {
+  "ru": "Одностороннее движение",
+  "en": "One-way traffic"
+ },
+ {
+  "ru": "Убрать знак",
+  "en": "Remove a sign"
+ },
+ {
+  "ru": "Нажмите на перекрёсток (оранжевый круг).",
+  "en": "Click a junction (orange circle)."
+ },
+ {
+  "ru": "без знаков",
+  "en": "no signs"
+ },
+ {
+  "ru": "главная дорога",
+  "en": "main road"
+ },
+ {
+  "ru": "светофор",
+  "en": "traffic lights"
+ },
+ {
+  "ru": "Куда можно ехать с каждого въезда (номер - как на карте):",
+  "en": "Where each entrance may go (numbers as on the map):"
+ },
+ {
+  "ru": "Въезд %d:",
+  "en": "Entrance %d:"
+ },
+ {
+  "ru": "Разрешить всё на этом перекрёстке",
+  "en": "Allow everything at this junction"
+ },
+ {
+  "ru": "Запреты поворотов хранит мод, знаки и светофоры - сама игра.",
+  "en": "Turn bans are kept by the mod; signs and lights by the game."
+ },
+ {
+  "ru": "В обе стороны",
+  "en": "Both directions"
+ },
+ {
+  "ru": "Нажмите на дорогу: знак встанет для полосы, по которой кликнули.",
+  "en": "Click a road: the sign is for the lane you click."
+ },
+ {
+  "ru": "ограничение массы",
+  "en": "weight limit"
+ },
+ {
+  "ru": "конец ограничений",
+  "en": "end of restrictions"
+ },
+ {
+  "ru": "Односторонняя (в сторону полосы клика)",
+  "en": "One-way (the way of the clicked lane)"
+ },
+ {
+  "ru": "Двусторонняя",
+  "en": "Two-way"
+ },
+ {
+  "ru": "Меняется вся улица между перекрёстками.",
+  "en": "The whole street between junctions changes."
+ },
+ {
+  "ru": "Нажмите на знак на дороге.",
+  "en": "Click a sign on the road."
+ },
+ {
   "ru": "Автобус",
   "en": "Bus"
  },
@@ -1802,6 +1950,10 @@
  {
   "ru": "Развязки",
   "en": "Interchanges"
+ },
+ {
+  "ru": "Трафик",
+  "en": "Traffic"
  },
  {
   "ru": "Убрать последнюю",
@@ -2186,10 +2338,6 @@
  {
   "ru": "авто: лента или грузовики",
   "en": "auto: belt or trucks"
- },
- {
-  "ru": "грузовики",
-  "en": "trucks"
  },
  {
   "ru": "привоз (не строить)",
