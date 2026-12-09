@@ -954,5 +954,8 @@
  "ж/д между полосами": "voie ferrée entre les chaussées",
  "Пути для настоящих поездов посередине. Проверено при расстоянии между осями от 16 м; на крутых поворотах рельсы могут не лечь.": "Voie pour de vrais trains au milieu. Testé dès 16 m entre axes ; dans les virages serrés les rails peuvent être refusés.",
  "Улицу в бульвар": "Rue en boulevard",
- "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Cliquez sur la rue du côté où ajouter la seconde moitié."
+ "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Cliquez sur la rue du côté où ajouter la seconde moitié.",
+ "трамваи": "tramways",
+ "поезда": "trains",
+ "Здесь нет трамвайных путей.": "Il n'y a pas de voies de tram ici."
 }

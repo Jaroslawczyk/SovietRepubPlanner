@@ -8,7 +8,11 @@ struct TfZone { std::vector<V3> line; ImU32 col; };
 static std::vector<TfZone> g_tfZones;
 struct TfWho { int bits; const char* name; const char* icon; };
 static const TfWho kTfWho[] = { { 0, "всем", "sign_no_entry.png" }, { 1, "легковые", "sign_no_car.png" }, { 0x10, "автобусы", "sign_no_bus.png" },
-                                { 0x1000, "грузовики", "sign_no_cargo.png" }, { 0x100, "сельхозтехника", "sign_no_agri.png" } };
+                                { 0x1000, "грузовики", "sign_no_cargo.png" }, { 0x100, "сельхозтехника", "sign_no_agri.png" },
+                                { 0x10000, "трамваи", "road_asphalttram" }, { 0x20000, "поезда", "icon_train.png" } };
+static const int kTfWhoN = (int)(sizeof(kTfWho) / sizeof(kTfWho[0]));
+static bool TfRail(int who) { return who >= 0x10000; }      // trams and trains: their own turns, on the rails only
+static void* TfWhoIcon(int w) { const char* f = kTfWho[w].icon; return strncmp(f, "road_", 5) ? EdIcon(f) : Icon(f); }
 static bool g_tfHasSel = false; static V3 g_tfSel{};
 static std::vector<eng::TrNode> g_tfNodes;
 static std::vector<eng::TurnBan> g_tfBans;
@@ -43,15 +47,62 @@ static V3 TfAt(const V3& j, int deg, float out, float side) {
     V3 p{ j.x + d.x * out + d.z * side, 0, j.z + d.z * out - d.x * side };
     p.y = eng::TerrainHeight(p.x, p.z) + 0.4f; return p;
 }
+static bool TfProj(const V3& p, ImVec2& s);
+// lanes as they lie on the road: a point s metres out along the road's own course, its outward direction
+static void TfAlong(const V3& j, const eng::TrRoad& r, float s, V3& p, V3& d) {
+    d = TfDir(r.deg); p = { j.x + d.x * s, j.y, j.z + d.z * s };
+    if (r.line.size() < 2) { p.y = eng::TerrainHeight(p.x, p.z); return; }
+    float run = 0;
+    for (size_t k = 1; k < r.line.size(); ++k) {
+        const V3 &a = r.line[k - 1], &b = r.line[k]; const float l = hypotf(b.x - a.x, b.z - a.z); if (l < 0.01f) continue;
+        d = { (b.x - a.x) / l, 0, (b.z - a.z) / l };
+        if (run + l >= s || k + 1 == r.line.size()) { const float t = std::min(1.0f, (s - run) / l); p = { a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t }; return; }
+        run += l;
+    }
+}
+// how far from the middle of the road the lanes run (right-hand traffic; one-way streets: their middle)
+static float TfLaneOff(const eng::TrRoad& r) {
+    if (r.oneway || r.type == 8) return 0;
+    return r.type == 4 || r.type == 2 ? 1.75f : r.type <= 0 ? 1.3f : 1.6f;
+}
+// where the junction's lanes begin: past the width of the crossing roads
+static float TfMouth(const eng::TrNode& n) { float w = 0; for (auto& r : n.roads) w = std::max(w, r.type == 4 || r.type == 2 ? 5.5f : 4.5f); return w + 4; }
+// the entrance (in) or exit of road r: a point on its lane and the way into / out of the junction there
+static V3 TfLaneEnd(const eng::TrNode& n, const eng::TrRoad& r, bool in, V3* along = nullptr) {
+    V3 p, d; TfAlong(n.p, r, TfMouth(n), p, d);
+    const float side = in ? -TfLaneOff(r) : TfLaneOff(r);      // right of the outward direction
+    V3 q{ p.x + d.z * side, p.y + 0.4f, p.z - d.x * side };
+    if (along) *along = in ? V3{ -d.x, 0, -d.z } : d;
+    return q;
+}
+// a lane through the junction, from the end of one road's lane to the start of another's
+static void TfLaneCurve(ImDrawList* dl, const eng::TrNode& n, size_t i, size_t k, ImU32 col, float w, bool rail) {
+    V3 ti, to; const V3 a = TfLaneEnd(n, n.roads[i], true, &ti), b = TfLaneEnd(n, n.roads[k], false, &to);
+    const float h = 0.42f * hypotf(b.x - a.x, b.z - a.z);
+    const V3 c1{ a.x + ti.x * h, a.y, a.z + ti.z * h }, c2{ b.x - to.x * h, b.y, b.z - to.z * h };
+    auto at = [&](float t, float off) {
+        const float u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t;
+        V3 p{ A * a.x + B * c1.x + C * c2.x + D * b.x, A * a.y + B * c1.y + C * c2.y + D * b.y, A * a.z + B * c1.z + C * c2.z + D * b.z };
+        if (off != 0) {      // rails: two lines either side of the lane
+            const float dx = 3 * (u * u * (c1.x - a.x) + 2 * u * t * (c2.x - c1.x) + t * t * (b.x - c2.x)), dz = 3 * (u * u * (c1.z - a.z) + 2 * u * t * (c2.z - c1.z) + t * t * (b.z - c2.z));
+            const float l = std::max(0.01f, hypotf(dx, dz)); p.x += dz / l * off; p.z -= dx / l * off; }
+        return p; };
+    for (float off : rail ? std::initializer_list<float>{ -0.75f, 0.75f } : std::initializer_list<float>{ 0.0f }) {
+        ImVec2 prev; bool had = false;
+        for (int s = 0; s <= 24; ++s) { ImVec2 q; const bool ok = TfProj(at(s / 24.0f, off), q); if (ok && had) dl->AddLine(prev, q, col, rail ? w * 0.7f : w); prev = q; had = ok; }
+    }
+}
+// whether road r has a lane for the kind of vehicle looked at: rails only on roads with tram tracks
+static bool TfHasLane(const eng::TrRoad& r) { return !TfRail(kTfWho[g_tfWho].bits) || r.type == 4; }
 static bool TfRule(const V3& j, int from, int to, int who) {
     for (auto& b : g_tfBans) if (b.who == who && fabsf(b.x - j.x) < 2 && fabsf(b.z - j.z) < 2 && fabsf(TfWrap((float)(b.from - from))) <= 20 && fabsf(TfWrap((float)(b.to - to))) <= 20) return true;
     return false;
 }
 // closed to the kind of vehicle being looked at (a ban for everyone closes it to each)
-static bool TfBanned(const V3& j, int from, int to) { return TfRule(j, from, to, 0) || (kTfWho[g_tfWho].bits && TfRule(j, from, to, kTfWho[g_tfWho].bits)); }
+static bool TfBanned(const V3& j, int from, int to) { const int w = kTfWho[g_tfWho].bits; return (!TfRail(w) && TfRule(j, from, to, 0)) || (w && TfRule(j, from, to, w)); }
 static void TfToggle(const V3& j, int from, int to) {
     const int who = kTfWho[g_tfWho].bits;
-    if (who && TfRule(j, from, to, 0)) return;          // closed to everyone: lift that first
+    if (who && !TfRail(who) && TfRule(j, from, to, 0)) return;          // closed to everyone: lift that first
     eng::TurnSet({ j.x, j.z, from, to, who }, !TfRule(j, from, to, who)); g_tfRead = 0;
 }
 static const eng::TrNode* TfJunction() {
@@ -83,15 +134,17 @@ static void TfLaneArrow(ImDrawList* dl, const V3& j, const eng::TrNode& n, size_
         (fabsf(rel) < 35 ? ahead : rel > 0 ? left : right) = true;
     }
     {   int k = 0;
-        for (int w = 1; w < 5; ++w) {
+        for (int w = 1; w < kTfWhoN; ++w) {
             bool has = false; for (size_t i = 0; i < n.roads.size(); ++i) has = has || (i != from && TfRule(j, fd, n.roads[i].deg, kTfWho[w].bits));
             if (!has) continue;
-            ImVec2 p; V3 at = TfAt(j, fd, 27.0f + 4.0f * k++, -6.0f); at.y += 1;
-            if (TfProj(at, p)) if (void* t = EdIcon(kTfWho[w].icon)) dl->AddImage((ImTextureID)(intptr_t)t, ImVec2(p.x - 12, p.y - 12), ImVec2(p.x + 12, p.y + 12));
+            V3 o, d; TfAlong(j, n.roads[from], TfMouth(n) + 17.0f + 4.0f * k++, o, d);
+            ImVec2 p; const float sd = -TfLaneOff(n.roads[from]) - 4.0f; V3 at{ o.x + d.z * sd, o.y + 1, o.z - d.x * sd };
+            if (TfProj(at, p)) if (void* t = TfWhoIcon(w)) dl->AddImage((ImTextureID)(intptr_t)t, ImVec2(p.x - 12, p.y - 12), ImVec2(p.x + 12, p.y + 12));
         } }
-    // local frame: f forwards (towards the junction), r to the right of travel
-    const float side = -2.4f, base = 18.0f;
-    auto at = [&](float f, float r) { return TfAt(j, fd, base - f, side - r); };
+    // local frame on the entering lane, following the road's course: f forwards (towards the junction), r to the right of travel
+    const float side = -TfLaneOff(n.roads[from]), base = TfMouth(n) + 8.0f;
+    V3 o, d; TfAlong(j, n.roads[from], base, o, d);
+    auto at = [&](float f, float r) { const float sd = side - r; V3 p{ o.x - d.x * f + d.z * sd, 0, o.z - d.z * f - d.x * sd }; p.y = o.y + 0.4f; return p; };
     auto quad = [&](float f0, float r0, float f1, float r1, float w) {
         const float dx = f1 - f0, dr = r1 - r0, l = std::max(0.01f, hypotf(dx, dr)), nf = -dr / l * w, nr = dx / l * w;
         const V3 q[4] = { at(f0 + nf, r0 + nr), at(f1 + nf, r1 + nr), at(f1 - nf, r1 - nr), at(f0 - nf, r0 - nr) };
@@ -105,16 +158,6 @@ static void TfLaneArrow(ImDrawList* dl, const V3& j, const eng::TrNode& n, size_
     if (ahead) { quad(-1, 0, 2.6f, 0, 0.28f); head(2.6f, 0, 1, 0); }
     if (left)  { quad(-3, 0, -0.8f, -1.3f, 0.28f); head(-0.8f, -1.3f, 0.45f, -0.9f); }
     if (right) { quad(-3, 0, -0.8f, 1.3f, 0.28f); head(-0.8f, 1.3f, 0.45f, 0.9f); }
-}
-static void TfCurve(ImDrawList* dl, const V3& a, const V3& j, const V3& b, ImU32 col, float w) {
-    ImVec2 prev; bool had = false;
-    for (int k = 0; k <= 20; ++k) {
-        const float t = k / 20.0f, u = 1 - t;
-        V3 p{ u * u * a.x + 2 * u * t * j.x + t * t * b.x, u * u * a.y + 2 * u * t * j.y + t * t * b.y + 0.2f, u * u * a.z + 2 * u * t * j.z + t * t * b.z };
-        ImVec2 s; const bool ok = TfProj(p, s);
-        if (ok && had) dl->AddLine(prev, s, col, w);
-        prev = s; had = ok;
-    }
 }
 static void TfIcon(ImDrawList* dl, const V3& p, const char* file, float half) {
     ImVec2 s; if (!TfProj(p, s)) return;
@@ -182,7 +225,11 @@ static void TfDraw() {
     {   // test: DistrictPlanner.trblvd "x z" - the street beside that point into a boulevard on that side
         static DWORD t = 0; if (GetTickCount() - t > 500) { t = GetTickCount();
             std::wstring fn = GameDir() + L"DistrictPlanner.trblvd"; FILE* f = _wfopen(fn.c_str(), L"r");
-            if (f) { V3 p{}; const bool got = fscanf(f, "%f %f", &p.x, &p.z) == 2; fclose(f); if (DeleteFileW(fn.c_str()) && got) TfBoulevard(p); } } }
+            if (f) { V3 p{}; const bool got = fscanf(f, "%f %f", &p.x, &p.z) == 2; fclose(f); if (DeleteFileW(fn.c_str()) && got) TfBoulevard(p); }
+            // test: DistrictPlanner.trsel "x z who [from]" - the junction tool on that junction, for kTfWho[who], one entrance shown
+            fn = GameDir() + L"DistrictPlanner.trsel"; f = _wfopen(fn.c_str(), L"r");
+            if (f) { V3 p{}; int w = 0, fr = -1; const int got = fscanf(f, "%f %f %d %d", &p.x, &p.z, &w, &fr); fclose(f);
+                if (DeleteFileW(fn.c_str()) && got >= 2) { g_tfPick = true; g_tfTool = 0; g_tfSel = p; g_tfHasSel = true; g_tfWho = std::clamp(w, 0, kTfWhoN - 1); g_tfFrom = fr; g_tfRead = 0; } } } }
     TfRefresh();
     if (eng::GameWindows() > 0) return;      // not across the game's own dialogs (lane arrows lay over "Save as")
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -224,18 +271,19 @@ static void TfDraw() {
     }
     // the chosen junction: a dot at every entrance, curves to every exit (as in the picture), crossed out where banned
     if (const eng::TrNode* n = TfJunction()) {
+        const bool rail = TfRail(kTfWho[g_tfWho].bits);
         for (size_t i = 0; i < n->roads.size(); ++i) {
-            const auto& in = n->roads[i]; if (in.oneway == 1) continue;
+            const auto& in = n->roads[i]; if (in.oneway == 1 || !TfHasLane(in)) continue;
             const ImU32 col = kTfColors[i % 8];
-            const V3 a = TfAt(n->p, in.deg, 32, -3);
+            const V3 a = TfLaneEnd(*n, in, true);
             ImVec2 s; if (TfProj(a, s)) { dl->AddCircleFilled(s, (int)i == g_tfFrom ? 13.0f : 10.0f, col); char t[8]; snprintf(t, sizeof(t), "%d", (int)i + 1);
                 dl->AddText(ImVec2(s.x - 4, s.y - 8), IM_COL32(20, 20, 20, 255), t); }
             if (g_tfFrom >= 0 && (int)i != g_tfFrom) continue;
             for (size_t k = 0; k < n->roads.size(); ++k) {
-                const auto& out = n->roads[k]; if (k == i || out.oneway == 2) continue;
-                const V3 b = TfAt(n->p, out.deg, 32, 3);
+                const auto& out = n->roads[k]; if (k == i || out.oneway == 2 || !TfHasLane(out)) continue;
+                const V3 b = TfLaneEnd(*n, out, false);
                 const bool no = TfBanned(n->p, in.deg, out.deg);
-                if (!no) TfCurve(dl, a, n->p, b, col, g_tfFrom >= 0 ? 4.0f : 2.5f);
+                if (!no) TfLaneCurve(dl, *n, i, k, col, g_tfFrom >= 0 ? 4.0f : 2.5f, rail);
                 ImVec2 e; if (g_tfFrom >= 0 && TfProj(b, e)) {
                     dl->AddCircle(e, 10, col, 0, 3);
                     if (no) { dl->AddLine(ImVec2(e.x - 7, e.y - 7), ImVec2(e.x + 7, e.y + 7), IM_COL32(230, 40, 30, 255), 4); dl->AddLine(ImVec2(e.x - 7, e.y + 7), ImVec2(e.x + 7, e.y - 7), IM_COL32(230, 40, 30, 255), 4); }
@@ -400,10 +448,10 @@ static void TfPicking() {
         const eng::TrNode* n = TfJunction();
         ImVec2 s;
         if (!n || g_tfDrag >= (int)n->roads.size()) { g_tfDrag = -1; return; }
-        if (TfProj(TfAt(n->p, n->roads[g_tfDrag].deg, 32, -3), s)) dl->AddLine(s, io.MousePos, kTfColors[g_tfDrag % 8], 4);
+        if (TfProj(TfLaneEnd(*n, n->roads[g_tfDrag], true), s)) dl->AddLine(s, io.MousePos, kTfColors[g_tfDrag % 8], 4);
         if (ImGui::IsMouseReleased(0)) {
             for (size_t k = 0; k < n->roads.size(); ++k) {
-                ImVec2 e; if ((int)k != g_tfDrag && n->roads[k].oneway != 2 && TfProj(TfAt(n->p, n->roads[k].deg, 32, 3), e) && hypotf(e.x - io.MousePos.x, e.y - io.MousePos.y) < 24) {
+                ImVec2 e; if ((int)k != g_tfDrag && n->roads[k].oneway != 2 && TfHasLane(n->roads[k]) && TfProj(TfLaneEnd(*n, n->roads[k], false), e) && hypotf(e.x - io.MousePos.x, e.y - io.MousePos.y) < 24) {
                     TfToggle(n->p, n->roads[g_tfDrag].deg, n->roads[k].deg); break; }
             }
             g_tfDrag = -1;
@@ -415,10 +463,10 @@ static void TfPicking() {
     if (g_tfTool == 0) {            // junction: an entrance dot, an exit ring, or another junction
         if (const eng::TrNode* n = TfJunction()) {
             for (size_t i = 0; i < n->roads.size(); ++i) {
-                ImVec2 s; if (n->roads[i].oneway != 1 && TfProj(TfAt(n->p, n->roads[i].deg, 32, -3), s) && hypotf(s.x - io.MousePos.x, s.y - io.MousePos.y) < 16) { g_tfFrom = g_tfDrag = (int)i; return; }
+                ImVec2 s; if (n->roads[i].oneway != 1 && TfHasLane(n->roads[i]) && TfProj(TfLaneEnd(*n, n->roads[i], true), s) && hypotf(s.x - io.MousePos.x, s.y - io.MousePos.y) < 16) { g_tfFrom = g_tfDrag = (int)i; return; }
             }
             if (g_tfFrom >= 0 && g_tfFrom < (int)n->roads.size()) for (size_t k = 0; k < n->roads.size(); ++k) {
-                ImVec2 e; if ((int)k != g_tfFrom && n->roads[k].oneway != 2 && TfProj(TfAt(n->p, n->roads[k].deg, 32, 3), e) && hypotf(e.x - io.MousePos.x, e.y - io.MousePos.y) < 16) {
+                ImVec2 e; if ((int)k != g_tfFrom && n->roads[k].oneway != 2 && TfHasLane(n->roads[k]) && TfProj(TfLaneEnd(*n, n->roads[k], false), e) && hypotf(e.x - io.MousePos.x, e.y - io.MousePos.y) < 16) {
                     TfToggle(n->p, n->roads[g_tfFrom].deg, n->roads[k].deg); return; }
             }
         }
@@ -471,16 +519,18 @@ static void TfBody() {
         }
         ImGui::SetNextItemWidth(FitW(200));
         if (ImGui::BeginCombo(T("кому запрещать"), T(kTfWho[g_tfWho].name))) {
-            for (int w = 0; w < 5; ++w) if (ImGui::Selectable(T(kTfWho[w].name), g_tfWho == w)) { g_tfWho = w; g_tfRead = 0; }
+            for (int w = 0; w < kTfWhoN; ++w) if (ImGui::Selectable(T(kTfWho[w].name), g_tfWho == w)) { g_tfWho = w; g_tfRead = 0; g_tfFrom = g_tfDrag = -1; }
             ImGui::EndCombo();
         }
+        {   int lanes = 0; for (auto& r : n->roads) lanes += TfHasLane(r);
+            if (lanes < 2) { ImGui::TextUnformatted(T("Здесь нет трамвайных путей.")); return; } }
         ImGui::TextUnformatted(T("Куда можно ехать с каждого въезда (номер - как на карте):"));
         for (size_t i = 0; i < n->roads.size(); ++i) {
-            if (n->roads[i].oneway == 1) continue;
+            if (n->roads[i].oneway == 1 || !TfHasLane(n->roads[i])) continue;
             ImGui::PushID((int)i);
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTfColors[i % 8]), T("Въезд %d:"), (int)i + 1);
             for (size_t k = 0; k < n->roads.size(); ++k) {
-                if (k == i || n->roads[k].oneway == 2) continue;
+                if (k == i || n->roads[k].oneway == 2 || !TfHasLane(n->roads[k])) continue;
                 bool can = !TfBanned(n->p, n->roads[i].deg, n->roads[k].deg);
                 char label[96]; snprintf(label, sizeof(label), "%s (%d)##%d", TfWay(n->roads[i].deg, n->roads[k].deg), (int)k + 1, (int)k);
                 FlowSameLine(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label, nullptr, true).x);   // five exits do not fit one line

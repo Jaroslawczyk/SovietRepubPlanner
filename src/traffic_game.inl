@@ -193,9 +193,12 @@ static int PieceDeg(BYTE* node, BYTE* piece) {
 }
 static bool DegNear(int a, int b) { int d = abs(a - b) % 360; if (d > 180) d = 360 - d; return d <= 20; }
 // how: the search settings; byte +3 = searching backwards from the destination (travel runs child -> node -> parent)
+// rail vehicles only by bans of their own (a ban for "everyone" is about the road traffic): settings +0xbc 8 tram, 1 train
+static const int kWhoTram = 0x10000, kWhoTrain = 0x20000;
 static bool BannedStep(BYTE* record, const BYTE* how) {
-    int net = 0; if (ReadMem(how + 0xbc, &net, 4) && net == 1) return false;      // a train cannot turn off its rails: a ban would only cut the line
+    int net = 0; ReadMem(how + 0xbc, &net, 4);
     int vehicle = 0; ReadMem(how + 0x24, &vehicle, 4);
+    const bool rail = net == 1 || net == 8; if (rail) vehicle = net == 8 ? kWhoTram : kWhoTrain;
     BYTE* parent = nullptr; BYTE* node = nullptr; BYTE* in = nullptr; BYTE* out = nullptr;
     if (!ReadMem(record, &parent, 8) || !parent || !ReadMem(parent + 8, &node, 8) || !node || !ReadMem(parent + 0x10, &in, 8) || !in || !ReadMem(record + 0x10, &out, 8) || !out) return false;
     V3 n; if (!ReadMem(node + 4, &n, 12)) return false;
@@ -204,7 +207,7 @@ static bool BannedStep(BYTE* record, const BYTE* how) {
     bool no = false;
     AcquireSRWLockShared(&g_banLock);
     for (auto& b : g_bans) {
-        if (fabsf(b.x - n.x) >= 2 || fabsf(b.z - n.z) >= 2 || (b.who && !(vehicle & b.who))) continue;
+        if (fabsf(b.x - n.x) >= 2 || fabsf(b.z - n.z) >= 2 || (b.who ? !(vehicle & b.who) : rail)) continue;
         if (DegNear(b.from, PieceDeg(node, in)) && DegNear(b.to, PieceDeg(node, out))) { no = true; break; }
     }
     ReleaseSRWLockShared(&g_banLock);
@@ -538,6 +541,10 @@ static void LoadBans() {
 
 static std::mutex g_cmdMx;
 static std::vector<TrCmd> g_cmds;
+static bool Rebuilt(BYTE* piece) {      // 0x569160(any, piece): the game's handling of a rebuilt road piece for the vehicles on it
+    __try { ((void (*)(BYTE*, BYTE*))(gx::Base() + 0x569160))(RoadMgr(), piece); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 static void Run() {       // the queued changes, on the game's update thread
     std::vector<TrCmd> todo;
     { std::lock_guard<std::mutex> l(g_cmdMx); todo.swap(g_cmds); }
@@ -550,6 +557,12 @@ static void Run() {       // the queued changes, on the game's update thread
             BYTE* next = (a.x - here.x) * tx + (a.z - here.z) * tz > (b.x - here.x) * tx + (b.z - here.z) * tz ? nb[0] : nb[1];
             Sign(n, next, c.a, c.b);
             if (c.both) Sign(n, next == nb[0] ? nb[1] : nb[0], c.a, c.b);
+        } else if (c.kind == 6) {   // the game's own "this piece was rebuilt" for every road there: vehicles whose way runs over it plan again
+            BYTE* n = NodeNear(c.p, 3); std::vector<BYTE*> pc;
+            static const BYTE head[8] = { 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c };
+            if (!n || !Vec(n + 0x28, pc, 64) || memcmp(gx::Base() + 0x569160, head, 8)) continue;
+            for (BYTE* p : pc) if (!Rebuilt(p)) Log("traffic: re-planning at %.0f %.0f faulted", c.p.x, c.p.z);
+            Log("traffic: vehicles through %.0f %.0f re-plan (%d roads)", c.p.x, c.p.z, (int)pc.size());
         } else if (c.kind == 1) {   // the sign at c.p off
             BYTE* n = NodeNear(c.p, 4); BYTE* sign = nullptr;
             if (n && ReadMem(n + 0xb8, &sign, 8) && sign) Click(n, nullptr, kSignErase, 0);
@@ -647,6 +660,8 @@ void TurnSet(const TurnBan& b, bool banned) {
     if (banned) v.push_back(b);
     trf::g_banN = (int)v.size(); trf::SaveBans();
     ReleaseSRWLockExclusive(&trf::g_banLock);
+    trf::InstallFilter();
+    TrafficQueue({ 6, { b.x, 0, b.z }, { b.x, 0, b.z } });      // and at once, not at the end of the trip
 }
 int TurnRefused() { return (int)trf::g_banHits; }
 void TrafficList(const V3& c, float r, std::vector<TrNode>& out) {
@@ -666,6 +681,20 @@ void TrafficList(const V3& c, float r, std::vector<TrNode>& out) {
             // 1: only away from this node, 2: only towards it (1 forbids entering the piece's start node)
             rd.oneway = !ow ? 0 : (ow == 1) == (start == n) ? 1 : 2;
             if (sign && nb.size() == 2) { const int side = i == 0 ? 1 : 0; rd.sign = st[side]; rd.value = sv[side]; }
+            ReadMem(pc[i] + 0x120, &rd.type, 4);
+            if (nb.size() >= 3) {       // the road's own course, for lanes drawn on it
+                BYTE* v[2] = {}; ReadMem(pc[i] + 8, v, 16); const int cnt = v[0] ? (int)((v[1] - v[0]) / 0x18) : 0;
+                if (cnt >= 2 && cnt < 4096) {
+                    V3 a, z; ReadMem(v[0], &a, 12); ReadMem(v[0] + (size_t)(cnt - 1) * 0x18, &z, 12);
+                    const bool fromStart = hypotf(a.x - t.p.x, a.z - t.p.z) <= hypotf(z.x - t.p.x, z.z - t.p.z);
+                    float run = 0;
+                    for (int k = 0; k < cnt && run < 60; ++k) {
+                        V3 q; if (!ReadMem(v[0] + (size_t)(fromStart ? k : cnt - 1 - k) * 0x18, &q, 12)) break;
+                        if (!rd.line.empty()) run += hypotf(q.x - rd.line.back().x, q.z - rd.line.back().z);
+                        rd.line.push_back(q);
+                    }
+                }
+            }
             t.roads.push_back(rd);
         }
         out.push_back(std::move(t));
