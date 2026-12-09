@@ -957,5 +957,8 @@
  "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Haga clic en la calle por el lado donde irá la segunda mitad.",
  "трамваи": "tranvías",
  "поезда": "trenes",
- "Здесь нет трамвайных путей.": "Aquí no hay vías de tranvía."
+ "Здесь нет трамвайных путей.": "Aquí no hay vías de tranvía.",
+ "Семафор для поездов и трамваев": "Semáforo para trenes y tranvías",
+ "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Haga clic en una calle con vías por el lado que va hacia el semáforo. El tren o tranvía espera ante él mientras el tramo hasta el siguiente semáforo en el mismo sentido esté ocupado. Otro clic lo quita.",
+ "Семафоров: %d": "Semáforos: %d"
 }

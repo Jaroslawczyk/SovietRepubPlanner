@@ -127,6 +127,9 @@ namespace eng {
     void TrafficQueue(const TrCmd& c);
     void TurnList(std::vector<TurnBan>& out);
     void TurnSet(const TurnBan& b, bool banned);
+    struct RailSignal { V3 p, d; bool busy = false; std::vector<V3> lane; };   // a block signal for trains and trams on a road with rails: at p for travel along d; lane: its block
+    void SignalList(std::vector<RailSignal>& out);
+    void SignalSet(const V3& p, const V3& d, bool on);
     int TurnRefused();
     int GameWindows();                                                     // how many of the game's own windows are open
     // test: road pieces with a point within r of c - their ints +0..+0x3ff logged; setOff >= 0 writes setVal there

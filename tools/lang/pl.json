@@ -957,5 +957,8 @@
  "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Kliknij ulicę od strony, po której ma powstać druga połowa.",
  "трамваи": "tramwaje",
  "поезда": "pociągi",
- "Здесь нет трамвайных путей.": "Nie ma tu torów tramwajowych."
+ "Здесь нет трамвайных путей.": "Nie ma tu torów tramwajowych.",
+ "Семафор для поездов и трамваев": "Semafor dla pociągów i tramwajów",
+ "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Kliknij drogę z torami po stronie jadącej do semafora. Pociąg lub tramwaj czeka przed nim, póki odcinek do następnego semafora w tę samą stronę jest zajęty. Ponowne kliknięcie usuwa semafor.",
+ "Семафоров: %d": "Semaforów: %d"
 }

@@ -17,6 +17,8 @@ static bool g_tfHasSel = false; static V3 g_tfSel{};
 static std::vector<eng::TrNode> g_tfNodes;
 static std::vector<eng::TurnBan> g_tfBans;
 static std::vector<eng::NetPiece> g_tfOne;
+static std::vector<eng::RailSignal> g_tfSigs;
+static int g_tfRoadType = 1;      // kind of the road TfRoadAt found
 static DWORD g_tfRead = 0; static V3 g_tfLook{};
 static const ImU32 kTfColors[] = { IM_COL32(80, 220, 90, 255), IM_COL32(255, 110, 100, 255), IM_COL32(255, 205, 40, 255), IM_COL32(90, 170, 255, 255),
                                    IM_COL32(200, 100, 230, 255), IM_COL32(70, 230, 210, 255), IM_COL32(255, 150, 60, 255), IM_COL32(190, 255, 110, 255) };
@@ -209,10 +211,10 @@ static void TfRefresh() {
     g_tfRead = GetTickCount();
     const ImVec2 ds = ImGui::GetIO().DisplaySize;
     V3 hit; if (eng::ScreenToTerrain(ds.x / 2, ds.y / 2, ds.x, ds.y, hit)) g_tfLook = hit;
-    eng::TurnList(g_tfBans);
+    eng::TurnList(g_tfBans); eng::SignalList(g_tfSigs);
     const bool shown = g_infOpen && g_trafficTab;
     g_tfNodes.clear(); g_tfOne.clear();
-    if (!shown && g_tfBans.empty()) return;
+    if (!shown && g_tfBans.empty() && g_tfSigs.empty()) return;
     eng::TrafficList(g_tfLook, 900, g_tfNodes);
     g_tfZones.clear();
     if (shown) { std::vector<eng::NetNode> nn; std::vector<eng::NetPiece> all; eng::ListNetPieces(0xf7a0, all, nn);
@@ -244,6 +246,16 @@ static void TfDraw() {
         bool any = shown && g_tfHasSel && hypotf(n.p.x - g_tfSel.x, n.p.z - g_tfSel.z) < 2;
         for (auto& b : g_tfBans) any = any || (fabsf(b.x - n.p.x) < 2 && fabsf(b.z - n.p.z) < 2);
         if (any && g_tfArrows) for (size_t i = 0; i < n.roads.size(); ++i) if (n.roads[i].oneway != 1) TfLaneArrow(dl, n.p, n, i);
+    }
+    for (auto& s : g_tfSigs) {
+        if (s.lane.empty()) continue;
+        V3 up = s.lane[0]; up.y += 5;
+        TfIcon(dl, up, s.busy ? "sign_semaphore_red.png" : "sign_semaphore_green.png", 15);
+        if (!shown) continue;
+        const ImU32 col = s.busy ? IM_COL32(230, 60, 50, 200) : IM_COL32(70, 210, 90, 200);
+        ImVec2 prev; bool had = false;
+        for (auto p : s.lane) { p.y += 0.5f; ImVec2 q; const bool ok = TfProj(p, q); if (ok && had) dl->AddLine(prev, q, col, 5); prev = q; had = ok; }
+        ImVec2 a; if (TfProj(s.lane[0], a)) dl->AddCircleFilled(a, 6, col);
     }
     if (!shown) return;
     TfZoneDraw(dl);
@@ -419,7 +431,7 @@ static bool TfRoadAt(const V3& p, V3& on, V3& ahead) {
         const V3 &a = e.pts[k], &b = e.pts[k + 1]; const float dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz; if (l2 < 0.01f) continue;
         const float t = std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / l2, 0.0f, 1.0f), x = a.x + dx * t, z = a.z + dz * t, d = hypotf(p.x - x, p.z - z);
         if (d >= best) continue;
-        best = d; found = true; const float l = sqrtf(l2);
+        best = d; found = true; const float l = sqrtf(l2); g_tfRoadType = e.type;
         float ux = dx / l, uz = dz / l;
         if ((p.x - x) * uz - (p.z - z) * ux < 0) { ux = -ux; uz = -uz; }     // p lies right of the way we drive
         on = { x, eng::TerrainHeight(x, z), z }; ahead = { x + ux * 20, 0, z + uz * 20 };
@@ -434,7 +446,10 @@ static void TfPicking() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     V3 on{}, ahead{};
     const bool road = g_tfTool != 0 && g_tfTool != 4 && TfRoadAt(hit, on, ahead);
-    if (road && g_tfTool >= 5) {
+    if (road && g_tfTool == 8) {      // preview: the signal for the lane under the cursor
+        ImVec2 a, b; if (TfProj(on, a) && TfProj({ ahead.x, on.y, ahead.z }, b)) dl->AddLine(a, b, IM_COL32(255, 255, 255, 230), 4);
+        V3 up = on; up.y += 6; TfIcon(dl, up, g_tfRoadType == 4 ? "sign_semaphore.png" : "sign_no_entry.png", 20);
+    } else if (road && g_tfTool >= 5) {
         ImVec2 s; V3 up = on; up.y += 5;
         if (TfProj(up, s)) if (void* t = Icon(kInfRoads[g_tfTool == 5 ? g_tfRoad : 3].tool)) dl->AddImage((ImTextureID)(intptr_t)t, ImVec2(s.x - 22, s.y - 22), ImVec2(s.x + 22, s.y + 22));
         if (TfProj(on, s)) dl->AddCircle(s, 14, IM_COL32(255, 255, 255, 240), 0, 4);
@@ -481,6 +496,12 @@ static void TfPicking() {
     }
     if (!road) return;
     if (g_tfTool == 7) { TfBoulevard(hit); return; }
+    if (g_tfTool == 8) {      // a block signal: off where one stands for this way, else on (roads with tracks only)
+        if (g_tfRoadType != 4) return;
+        const V3 d{ ahead.x - on.x, 0, ahead.z - on.z };
+        bool there = false; for (auto& s : g_tfSigs) there = there || (hypotf(s.p.x - on.x, s.p.z - on.z) < 6 && s.d.x * d.x + s.d.z * d.z > 0);
+        eng::SignalSet(on, d, !there); g_tfRead = 0; return;
+    }
     if (g_tfTool >= 5) { eng::TrafficQueue({ g_tfTool == 5 ? 4 : 5, on, on, kInfRoads[g_tfRoad].type, kInfRoads[g_tfRoad].sub }); return; }
     eng::TrCmd c{ 0, on, ahead }; c.both = g_tfBoth;
     if (g_tfTool == 1) { c.a = 3; c.b = 30 + 10 * g_tfSpeed; }
@@ -502,8 +523,8 @@ static void TfBody() {
     if (!eng::TrafficOk()) { ImGui::TextUnformatted(T("Эта версия игры не поддерживается вкладкой «Трафик».")); return; }
     if (ImGui::Button(g_tfPick ? T("Выбор на карте включён (ПКМ - назад)") : T("Включить выбор на карте"))) g_tfPick = !g_tfPick;
     if (ImGui::Checkbox(T("Стрелки полос на дороге"), &g_tfArrows)) SettingsSave();
-    const char* tools[] = { T("Перекрёсток и повороты"), T("Ограничение скорости"), T("Запреты транспорту"), T("Одностороннее движение"), T("Убрать знак"), T("Апгрейд дороги"), T("Фонари и опоры на другую сторону"), T("Улицу в бульвар") };
-    for (int i = 0; i < 8; ++i) if (ImGui::RadioButton(tools[i], g_tfTool == i)) { g_tfTool = i; g_tfPick = true; g_tfHasSel = false; g_tfFrom = g_tfDrag = -1; }
+    const char* tools[] = { T("Перекрёсток и повороты"), T("Ограничение скорости"), T("Запреты транспорту"), T("Одностороннее движение"), T("Убрать знак"), T("Апгрейд дороги"), T("Фонари и опоры на другую сторону"), T("Улицу в бульвар"), T("Семафор для поездов и трамваев") };
+    for (int i = 0; i < 9; ++i) if (ImGui::RadioButton(tools[i], g_tfTool == i)) { g_tfTool = i; g_tfPick = true; g_tfHasSel = false; g_tfFrom = g_tfDrag = -1; }
     ImGui::Separator();
     if (g_tfTool == 0) {
         const eng::TrNode* n = TfJunction();
@@ -574,6 +595,9 @@ static void TfBody() {
         }
         ImGui::TextUnformatted(T("Нажмите на дорогу: меняется вся улица между перекрёстками, построенная или запланированная."));
         ImGui::TextDisabled("%s", T("Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются."));
+    } else if (g_tfTool == 8) {
+        ImGui::TextWrapped("%s", T("Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор."));
+        ImGui::Text(T("Семафоров: %d"), (int)g_tfSigs.size());
     } else if (g_tfTool == 7) {
         ImGui::SetNextItemWidth(FitW(220));
         if (ImGui::BeginCombo(T("вид второй полосы"), g_infKind2 < 0 ? T("как основная") : T(kInfRoads[g_infKind2].name))) {

@@ -957,5 +957,8 @@
  "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Kliknite na ulicu z tej strany, kde má byť druhá polovica.",
  "трамваи": "električky",
  "поезда": "vlaky",
- "Здесь нет трамвайных путей.": "Nie sú tu električkové koľaje."
+ "Здесь нет трамвайных путей.": "Nie sú tu električkové koľaje.",
+ "Семафор для поездов и трамваев": "Návestidlo pre vlaky a električky",
+ "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Kliknite na cestu s koľajami na strane, ktorá vedie k návestidlu. Vlak či električka pred ním čaká, kým je úsek k ďalšiemu návestidlu rovnakým smerom obsadený. Ďalší klik návestidlo odstráni.",
+ "Семафоров: %d": "Návestidiel: %d"
 }

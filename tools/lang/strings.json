@@ -1564,6 +1564,10 @@
   "en": "Street into a boulevard"
  },
  {
+  "ru": "Семафор для поездов и трамваев",
+  "en": "Signal for trains and trams"
+ },
+ {
   "ru": "Нажмите на перекрёсток (оранжевый круг).",
   "en": "Click a junction (orange circle)."
  },
@@ -1642,6 +1646,14 @@
  {
   "ru": "Построенная дорога уходит на модернизацию, как в игре. Мосты, тоннели и однополосные не меняются.",
   "en": "A built road goes into modernisation, as in the game. Bridges, tunnels and one-lane roads stay."
+ },
+ {
+  "ru": "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.",
+  "en": "Click a road with rails on the side that runs towards the signal. A train or tram waits before it while the stretch to the next signal the same way is taken. Clicking it again removes the signal."
+ },
+ {
+  "ru": "Семафоров: %d",
+  "en": "Signals: %d"
  },
  {
   "ru": "вид второй полосы",

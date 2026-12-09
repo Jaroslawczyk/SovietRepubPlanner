@@ -957,5 +957,8 @@
  "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Straße auf der Seite anklicken, wo die zweite Hälfte entstehen soll.",
  "трамваи": "Straßenbahnen",
  "поезда": "Züge",
- "Здесь нет трамвайных путей.": "Hier gibt es keine Straßenbahngleise."
+ "Здесь нет трамвайных путей.": "Hier gibt es keine Straßenbahngleise.",
+ "Семафор для поездов и трамваев": "Signal für Züge und Straßenbahnen",
+ "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Straße mit Gleisen auf der Seite anklicken, die zum Signal führt. Zug oder Straßenbahn wartet davor, solange der Abschnitt bis zum nächsten Signal in dieselbe Richtung belegt ist. Erneutes Klicken entfernt das Signal.",
+ "Семафоров: %d": "Signale: %d"
 }

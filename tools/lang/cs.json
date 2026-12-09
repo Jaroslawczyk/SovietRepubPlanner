@@ -957,5 +957,8 @@
  "Нажмите на улицу с той стороны, где пристроить вторую половину.": "Klikněte na ulici z té strany, kde má být druhá polovina.",
  "трамваи": "tramvaje",
  "поезда": "vlaky",
- "Здесь нет трамвайных путей.": "Nejsou tu tramvajové koleje."
+ "Здесь нет трамвайных путей.": "Nejsou tu tramvajové koleje.",
+ "Семафор для поездов и трамваев": "Návěstidlo pro vlaky a tramvaje",
+ "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Klikněte na silnici s kolejemi na straně, která vede k návěstidlu. Vlak či tramvaj před ním čeká, dokud je úsek k dalšímu návěstidlu stejným směrem obsazen. Další klik návěstidlo odstraní.",
+ "Семафоров: %d": "Návěstidel: %d"
 }

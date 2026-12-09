@@ -474,11 +474,133 @@ static void HoldFor(BYTE* head, float sinceRoad) {
 }
 // the game has just built a vehicle's matrix: the vehicles are moved on a thread of their own, so all this happens
 // here and not in the frame tick (from there the cars shook: a frame saw now the old place, now the new one)
+// ---- block signals on roads with rails -------------------------------------------------------------------------------
+// The game has rail signals only on rails. A signal of the mod stands on a road with tram tracks, for one direction;
+// its block runs along that lane to the next signal the same way (or the end of the tracks, at most 600 m). A train or
+// tram coming to it waits before it while a car of another rail vehicle is in the block. DistrictPlanner.signals.txt.
+struct Sig { V3 p, d; bool busy = false; std::vector<V3> lane; };
+static std::vector<Sig> g_sigs;          // under g_wayLock
+static bool g_sigDirty = true;
+static bool PiecePts(BYTE* e, std::vector<V3>& out) {
+    out.clear(); BYTE* v[2] = {}; if (!e || !ReadMem(e + 8, v, 16) || !v[0]) return false;
+    const int n = (int)((v[1] - v[0]) / 0x18); if (n < 2 || n > 4096) return false;
+    for (int k = 0; k < n; ++k) { V3 q; if (!ReadMem(v[0] + (size_t)k * 0x18, &q, 12)) return false; out.push_back(q); }
+    return true;
+}
+static void SigLoad() {
+    static bool done = false; if (done) return; done = true;
+    FILE* f = _wfopen((GameDir() + L"DistrictPlanner.signals.txt").c_str(), L"r"); if (!f) return;
+    char line[96]; while (fgets(line, sizeof(line), f)) { Sig s; if (sscanf(line, "%f %f %f %f", &s.p.x, &s.p.z, &s.d.x, &s.d.z) == 4) g_sigs.push_back(s); }
+    fclose(f);
+}
+static void SigSave() {
+    FILE* f = _wfopen((GameDir() + L"DistrictPlanner.signals.txt").c_str(), L"w"); if (!f) return;
+    for (auto& s : g_sigs) fprintf(f, "%.1f %.1f %.3f %.3f\n", s.p.x, s.p.z, s.d.x, s.d.z);
+    fclose(f);
+}
+// the block of signal s: from it along the tracks in its direction, offset to its lane (right of travel)
+static void SigBuild(Sig& s, const std::vector<Sig>& all) {
+    s.lane.clear();
+    std::vector<BYTE*> P; if (!Vec(RoadMgr() + 0x2b0, P)) return;
+    BYTE* cur = nullptr; std::vector<V3> pts; size_t at = 0; float best = 6;
+    for (BYTE* e : P) {
+        int type = 0; if (!e || !ReadMem(e + 0x120, &type, 4) || type != 4) continue;
+        std::vector<V3> q; if (!PiecePts(e, q)) continue;
+        for (size_t k = 0; k + 1 < q.size(); ++k) { const float d = hypotf(q[k].x - s.p.x, q[k].z - s.p.z); if (d < best) { best = d; cur = e; pts = q; at = k; } }
+    }
+    if (!cur) return;
+    bool rev = (pts[at + 1].x - pts[at].x) * s.d.x + (pts[at + 1].z - pts[at].z) * s.d.z < 0;
+    if (rev) { std::reverse(pts.begin(), pts.end()); at = pts.size() - 2 - at; }
+    std::vector<V3> line{ { s.p.x, pts[at].y, s.p.z } }; float len = 0;
+    for (int hop = 0; hop < 40 && len < 600; ++hop) {
+        for (size_t k = at + 1; k < pts.size(); ++k) {
+            const V3& q = pts[k]; len += hypotf(q.x - line.back().x, q.z - line.back().z);
+            for (const Sig& o : all) {      // the next signal this way ends the block
+                if (&o == &s || o.d.x * s.d.x + o.d.z * s.d.z < 0.7f || len < 5) continue;
+                if (hypotf(o.p.x - q.x, o.p.z - q.z) < 4) { line.push_back(o.p); goto done; }
+            }
+            line.push_back(q);
+        }
+        {   // on along the straightest piece with tracks from the end node
+            BYTE* node = *(BYTE**)(cur + (rev ? 0x20 : 0x28)); std::vector<BYTE*> pc; if (!node || !Vec(node + 0x28, pc, 64)) break;
+            const V3 a = line[line.size() - 2], b = line.back(); const float hl = std::max(0.01f, hypotf(b.x - a.x, b.z - a.z));
+            BYTE* next = nullptr; float bestDot = 0.8f; bool nrev = false; std::vector<V3> npts;
+            for (BYTE* e : pc) {
+                int type = 0; if (e == cur || !ReadMem(e + 0x120, &type, 4) || type != 4) continue;
+                std::vector<V3> q; if (!PiecePts(e, q)) continue;
+                const bool r = hypotf(q.front().x - b.x, q.front().z - b.z) > hypotf(q.back().x - b.x, q.back().z - b.z);
+                if (r) std::reverse(q.begin(), q.end());
+                const size_t k = std::min<size_t>(3, q.size() - 1); const float dl = std::max(0.01f, hypotf(q[k].x - q[0].x, q[k].z - q[0].z));
+                const float dot = ((q[k].x - q[0].x) * (b.x - a.x) + (q[k].z - q[0].z) * (b.z - a.z)) / (dl * hl);
+                if (dot > bestDot) { bestDot = dot; next = e; nrev = r; npts = q; }
+            }
+            if (!next) break;
+            cur = next; rev = nrev; pts = npts; at = 0;
+        }
+    }
+done:
+    for (size_t k = 0; k < line.size(); ++k) {      // the lane: 1.75 m right of travel
+        const V3 a = line[k == 0 ? 0 : k - 1], b = line[k == 0 ? std::min<size_t>(1, line.size() - 1) : k];
+        const float l = std::max(0.01f, hypotf(b.x - a.x, b.z - a.z)), rx = (b.z - a.z) / l, rz = -(b.x - a.x) / l;
+        s.lane.push_back({ line[k].x + rx * 1.75f, line[k].y, line[k].z + rz * 1.75f });
+    }
+    if (s.lane.size() == 1) s.lane.clear();
+}
+static bool InBlock(const Sig& s, const V3& p) {
+    for (size_t k = 0; k + 1 < s.lane.size(); ++k) {
+        const V3 &a = s.lane[k], &b = s.lane[k + 1]; const float dx = b.x - a.x, dz = b.z - a.z, l2 = std::max(0.0001f, dx * dx + dz * dz);
+        const float t = std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / l2, 0.0f, 1.0f);
+        if (hypotf(p.x - a.x - dx * t, p.z - a.z - dz * t) < 2.0f) return true;
+    }
+    return false;
+}
+static bool IsRail(BYTE* o) { BYTE* t = *(BYTE**)(o + 0x1748); if (!t) return false; const int c = *(int*)(t + 0x2b8); return c == 3 || c == 4; }
+static bool BlockBusy(const Sig& s, BYTE* self) {
+    BYTE** v = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+    if (!v || last - v > 100000) return false;
+    for (; v < last; ++v) {
+        BYTE* o = *v; if (!o || o == self || (self && *(BYTE**)(o + 0x398) == self) || !IsRail(o)) continue;
+        if (InBlock(s, *(V3*)(o + 0xdc8))) return true;
+    }
+    return false;
+}
+static std::unordered_map<BYTE*, std::pair<V3, V3>> g_sigDir;     // a rail vehicle's last place and way of travel
+static void SignalHold(BYTE* v) {
+    if (g_sigs.empty()) return;      // on the road or still on the rails before it
+    const V3 h = *(V3*)(v + 0xdc8);
+    auto& m = g_sigDir[v];
+    const float mv = hypotf(h.x - m.first.x, h.z - m.first.z);
+    if (mv > 0.2f && mv < 20) m.second = { (h.x - m.first.x) / mv, 0, (h.z - m.first.z) / mv };
+    if (mv > 0.2f) m.first = h;
+    const V3 d = m.second; if (d.x == 0 && d.z == 0) return;
+    float& speed = *(float*)(v + 0xd44);
+    const float half = CarLength(v) / 2;
+    for (const Sig& s : g_sigs) {
+        if (s.lane.size() < 2 || s.d.x * d.x + s.d.z * d.z < 0.7f) continue;
+        const V3& a = s.lane[0]; const float along = (a.x - h.x) * d.x + (a.z - h.z) * d.z, side = (a.x - h.x) * d.z - (a.z - h.z) * d.x;
+        if (along < half - 1 || along > 200 || fabsf(side) > 2.5f) continue;      // not ahead in this lane, or already at it
+        if (!BlockBusy(s, v)) continue;
+        const float stop = along - half - 4, cap = stop > 0 ? sqrtf(2 * 1.2f * stop) * 3.6f : 0;    // brakes to stand 4 m short
+        if (speed > cap) speed = cap;
+    }
+}
+static void SigTick() {      // game thread: the blocks and how they stand, every 2 s or on a change
+    static DWORD t = 0; if (!g_sigDirty && GetTickCount() - t < 2000) return; t = GetTickCount();
+    AcquireSRWLockExclusive(&g_wayLock);
+    SigLoad();
+    __try {
+        for (auto& s : g_sigs) SigBuild(s, g_sigs);
+        for (auto& s : g_sigs) s.busy = BlockBusy(s, nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    g_sigDirty = false;
+    ReleaseSRWLockExclusive(&g_wayLock);
+}
 static void Placed(BYTE* v) {
     BYTE* head = *(BYTE**)(v + 0x398);
     if (!head) {      // a head comes before its cars in a frame
         BYTE** first = *(BYTE***)(v + 0x3a0); BYTE** end = *(BYTE***)(v + 0x3a8);
         if (first && end - first >= 2) { Record(v); KeepLimit(v); }
+        if (IsRail(v)) SignalHold(v);      // trains and trams on a road
         return;
     }
     SeatCar(v);
@@ -630,9 +752,12 @@ static void Run() {       // the queued changes, on the game's update thread
 
 static void Tick() {     // test: DistrictPlanner.trdump "x z r"; .trsign "x z tox toz id value"; .trcross "x z mode"
     if (!Ok()) return;
-    LoadBans(); InstallFilter();
+    LoadBans(); InstallFilter(); SigTick();
     Run();
     if (DeleteFileW((GameDir() + L"DistrictPlanner.trcount").c_str())) { InstallFilter(); Log("trcount: steps asked %ld, refused %ld, bans %d", g_steps, g_banHits, (int)g_banN); }
+    {   std::wstring fn = GameDir() + L"DistrictPlanner.trsig";        // test: "x z dx dz 0|1" - a block signal on / off
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}, d{}; int on = 0; const bool got = fscanf(f, "%f %f %f %f %d", &p.x, &p.z, &d.x, &d.z, &on) == 5; fclose(f);
+            if (DeleteFileW(fn.c_str()) && got) { SignalSet(p, d, on != 0); Log("trsig %.0f %.0f %d", p.x, p.z, on); } } }
     {   std::wstring fn = GameDir() + L"DistrictPlanner.trban";        // test: "x z from to 0|1"
         FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { float x, z; int a, b, on, who = 0; const bool got = fscanf(f, "%f %f %d %d %d %i", &x, &z, &a, &b, &on, &who) >= 5; fclose(f);
             if (DeleteFileW(fn.c_str()) && got) { TurnSet({ x, z, a, b, who }, on != 0); Log("trcount: ban %.0f %.0f %d -> %d: %d, now %d bans", x, z, a, b, on, (int)g_banN); } } }
@@ -677,6 +802,21 @@ int GameWindows() {
     return (int)((v[1] - v[0]) / 8);
 }
 void TrafficQueue(const TrCmd& c) { std::lock_guard<std::mutex> l(trf::g_cmdMx); trf::g_cmds.push_back(c); }
+void SignalList(std::vector<RailSignal>& out) {
+    out.clear();
+    AcquireSRWLockShared(&trf::g_wayLock);
+    for (auto& s : trf::g_sigs) { RailSignal r; r.p = s.p; r.d = s.d; r.busy = s.busy; r.lane = s.lane; out.push_back(std::move(r)); }
+    ReleaseSRWLockShared(&trf::g_wayLock);
+}
+void SignalSet(const V3& p, const V3& d, bool on) {
+    AcquireSRWLockExclusive(&trf::g_wayLock);
+    trf::SigLoad();
+    auto& v = trf::g_sigs; const float l = std::max(0.01f, hypotf(d.x, d.z));
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const trf::Sig& s) { return hypotf(s.p.x - p.x, s.p.z - p.z) < 6 && (s.d.x * d.x + s.d.z * d.z) / l > 0.7f; }), v.end());
+    if (on) { trf::Sig s; s.p = p; s.d = { d.x / l, 0, d.z / l }; v.push_back(s); }
+    trf::SigSave(); trf::g_sigDirty = true;
+    ReleaseSRWLockExclusive(&trf::g_wayLock);
+}
 void TurnList(std::vector<TurnBan>& out) { trf::LoadBans(); AcquireSRWLockShared(&trf::g_banLock); out = trf::g_bans; ReleaseSRWLockShared(&trf::g_banLock); }
 void TurnSet(const TurnBan& b, bool banned) {
     trf::LoadBans();
