@@ -249,7 +249,7 @@ static BYTE* HopHook(BYTE* how, BYTE* record, int i) {
 // put on the head's own recorded way.
 // vehicle: +0x398 the head, +0x3a0..+0x3a8 the head's cars, +0x4c4 car turned round, +0xd98 world matrix (rows right,
 // up, nose, position), +0xdd8 its inverse, +0xe18 position, +0x1418 drawn; type +0x1748, length type+0x7aa4
-struct Way { std::deque<V3> p; V3 cur{}; float since = 1e9f; };     // p: a point every 0.5 m, cur: the head now, since: metres since it was off plain rail
+struct Way { std::deque<V3> p; V3 cur{}; float since = 1e9f; int odd = 0; };     // odd: heights in a row that jumped     // p: a point every 0.5 m, cur: the head now, since: metres since it was off plain rail
 static std::unordered_map<BYTE*, Way> g_way;
 static float CarLength(BYTE* v) { BYTE* t = *(BYTE**)(v + 0x1748); return t ? *(float*)(t + 0x7aa4) : 0; }
 static float Dist(const V3& a, const V3& b) { return hypotf(a.x - b.x, a.z - b.z); }     // on the map: a jump in height must not count as way
@@ -298,11 +298,14 @@ static void Record(BYTE* head) {
     // is h behind the newest point? A step back of many metres is the turn at a station (the head jumps to the other
     // end); a long step forward is the head skipping the gate as it takes to the road, and the way stays
     const bool back = w.p.size() > 1 && (h.x - w.p[0].x) * (w.p[0].x - w.p[1].x) + (h.z - w.p[0].z) * (w.p[0].z - w.p[1].z) < 0;
-    if (w.p.empty()) Seed(w, head, h);
+    if (w.p.empty() || fabsf(w.p[0].y) < 0.01f) Seed(w, head, h);
     else if (moved > 100 || (moved > 8 && back)) { if (!TurnAbout(w, h)) Seed(w, head, h); }
     else {
-        // the height at road joints jumps for a moment: a way no steeper than 10 % keeps a car off its end
-        const float lim = 0.1f * moved + 0.05f; h.y = fminf(fmaxf(h.y, w.p[0].y - lim), w.p[0].y + lim);
+        // the height jumps for a moment at road joints (and reads 0 now and then): such a point keeps the last height;
+        // a jump that stays (3 points in a row) is real and is taken (cars rode ~19 m under the road when every step was
+        // held to a 10 % slope from a first height of 0)
+        if (fabsf(h.y - w.p[0].y) > 0.35f * moved + 0.6f && w.odd < 3) { h.y = w.p[0].y; ++w.odd; }
+        else w.odd = 0;
         if (moved >= 0.5f) {
             // the head's reference point steps back a little where the road placing takes over: drop what lies ahead of it
             while (w.p.size() > 1 && (h.x - w.p[0].x) * (w.p[0].x - w.p[1].x) + (h.z - w.p[0].z) * (w.p[0].z - w.p[1].z) < 0) w.p.pop_front();
@@ -359,8 +362,39 @@ typedef void* (*RoadMat_t)(BYTE*, void*, float, BYTE, float, float);
 typedef void* (*RailMat_t)(BYTE*, void*, float, float);
 static RoadMat_t g_roadMat = nullptr;
 static RailMat_t g_railMat = nullptr;
+// vehicles through a junction plan their way again when a turn ban there changes: the game's own handling of a rebuilt
+// road piece, 0x569160(any, piece), for each road of the junction. Done here, between two vehicles of the vehicle
+// thread, and with the trains on a road marked off it (+0x67d) for the call: they are taken for road vehicles there,
+// lose their way and stand ("cannot reach", a speed of -1500 km/h, cars thrown about at the next station).
+static std::vector<V3> g_replan;      // under g_wayLock
+static bool Rebuilt(BYTE* piece) {
+    __try { ((void (*)(BYTE*, BYTE*))(gx::Base() + 0x569160))(RoadMgr(), piece); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static bool IsTram(BYTE* v) {
+    __try { return ((bool (*)(BYTE*, bool))(gx::Base() + 0x6f1920))(v, false); } __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+}
+static void Replan() {
+    static const BYTE head[8] = { 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c };
+    std::vector<V3> todo; todo.swap(g_replan);
+    if (memcmp(gx::Base() + 0x569160, head, 8)) return;
+    std::vector<BYTE*> trains, all;
+    if (Vec(gx::Base() + 0xa317e8, all)) for (BYTE* v : all) {
+        BYTE* t = nullptr; int cls = 0; BYTE on = 0;
+        if (!v || !ReadMem(v + 0x1748, &t, 8) || !t || !ReadMem(t + 0x2b8, &cls, 4) || cls != 4 || !ReadMem(v + 0x67d, &on, 1) || !on) continue;
+        if (!IsTram(v)) { trains.push_back(v); v[0x67d] = 0; }
+    }
+    for (const V3& at : todo) {
+        BYTE* n = NodeNear(at, 3); std::vector<BYTE*> pc;
+        if (!n || !Vec(n + 0x28, pc, 64)) continue;
+        for (BYTE* p : pc) if (!Rebuilt(p)) Log("traffic: re-planning at %.0f %.0f faulted", at.x, at.z);
+        Log("traffic: vehicles through %.0f %.0f re-plan (%d roads, %d trains kept out)", at.x, at.z, (int)pc.size(), (int)trains.size());
+    }
+    for (BYTE* v : trains) v[0x67d] = 1;
+}
 static void Composed(BYTE* v) {
     AcquireSRWLockExclusive(&g_wayLock);
+    if (!g_replan.empty()) Replan();
     __try { Placed(v); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     ReleaseSRWLockExclusive(&g_wayLock);
 }
@@ -541,10 +575,6 @@ static void LoadBans() {
 
 static std::mutex g_cmdMx;
 static std::vector<TrCmd> g_cmds;
-static bool Rebuilt(BYTE* piece) {      // 0x569160(any, piece): the game's handling of a rebuilt road piece for the vehicles on it
-    __try { ((void (*)(BYTE*, BYTE*))(gx::Base() + 0x569160))(RoadMgr(), piece); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-}
 static void Run() {       // the queued changes, on the game's update thread
     std::vector<TrCmd> todo;
     { std::lock_guard<std::mutex> l(g_cmdMx); todo.swap(g_cmds); }
@@ -557,12 +587,8 @@ static void Run() {       // the queued changes, on the game's update thread
             BYTE* next = (a.x - here.x) * tx + (a.z - here.z) * tz > (b.x - here.x) * tx + (b.z - here.z) * tz ? nb[0] : nb[1];
             Sign(n, next, c.a, c.b);
             if (c.both) Sign(n, next == nb[0] ? nb[1] : nb[0], c.a, c.b);
-        } else if (c.kind == 6) {   // the game's own "this piece was rebuilt" for every road there: vehicles whose way runs over it plan again
-            BYTE* n = NodeNear(c.p, 3); std::vector<BYTE*> pc;
-            static const BYTE head[8] = { 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c };
-            if (!n || !Vec(n + 0x28, pc, 64) || memcmp(gx::Base() + 0x569160, head, 8)) continue;
-            for (BYTE* p : pc) if (!Rebuilt(p)) Log("traffic: re-planning at %.0f %.0f faulted", c.p.x, c.p.z);
-            Log("traffic: vehicles through %.0f %.0f re-plan (%d roads)", c.p.x, c.p.z, (int)pc.size());
+        } else if (c.kind == 6) {   // vehicles through the junction plan again, on the vehicle thread (Replan)
+            AcquireSRWLockExclusive(&g_wayLock); g_replan.push_back(c.p); ReleaseSRWLockExclusive(&g_wayLock);
         } else if (c.kind == 1) {   // the sign at c.p off
             BYTE* n = NodeNear(c.p, 4); BYTE* sign = nullptr;
             if (n && ReadMem(n + 0xb8, &sign, 8) && sign) Click(n, nullptr, kSignErase, 0);
