@@ -565,14 +565,41 @@ static bool BlockBusy(const Sig& s, BYTE* self) {
     return false;
 }
 static std::unordered_map<BYTE*, std::pair<V3, V3>> g_sigDir;     // a rail vehicle's last place and way of travel
-static void SignalHold(BYTE* v) {
-    if (g_sigs.empty()) return;      // on the road or still on the rails before it
+static V3 TravelDir(BYTE* v) {      // from the last places: the nose of a train that turned round points back
     const V3 h = *(V3*)(v + 0xdc8);
     auto& m = g_sigDir[v];
     const float mv = hypotf(h.x - m.first.x, h.z - m.first.z);
     if (mv > 0.2f && mv < 20) m.second = { (h.x - m.first.x) / mv, 0, (h.z - m.first.z) / mv };
     if (mv > 0.2f) m.first = h;
-    const V3 d = m.second; if (d.x == 0 && d.z == 0) return;
+    return m.second;
+}
+// ---- a train keeps its distance ---------------------------------------------------------------------------------------
+// The game does not brake a railway vehicle for what is ahead on a road (a tram stood, the train drove into it, in game
+// 2026-12-10). A train head on a road piece looks along its lane (2 m either side, 80 m on) and holds a speed it can
+// stop from 3 m short of the nearest vehicle there: v^2 = v_ahead^2 + 2 * 1.5 m/s2 * gap.
+static void KeepGap(BYTE* v, const V3& d) {
+    __try {
+        BYTE* p = *(BYTE**)(v + 0x798); if (!p || *(int*)(p + 0x12c) != 0 || (d.x == 0 && d.z == 0)) return;
+        const V3 h = *(V3*)(v + 0xdc8); const float half = CarLength(v) / 2;
+        BYTE** o = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+        if (!o || last - o > 100000) return;
+        float cap = 1e9f;
+        for (; o < last; ++o) {
+            BYTE* w = *o; if (!w || w == v || *(BYTE**)(w + 0x398) == v) continue;
+            const V3 at = *(V3*)(w + 0xdc8);
+            const float along = (at.x - h.x) * d.x + (at.z - h.z) * d.z, side = (at.x - h.x) * d.z - (at.z - h.z) * d.x;
+            if (along <= 0 || along > 80 + half || fabsf(side) > 2.0f || fabsf(at.y - h.y) > 3) continue;
+            const float gap = along - half - CarLength(w) / 2 - 3, ahead = std::max(0.0f, *(float*)(w + 0xd44)) / 3.6f;
+            const float c = gap > 0 ? sqrtf(ahead * ahead + 2 * 1.5f * gap) * 3.6f : 0;
+            if (c < cap) cap = c;
+        }
+        float& speed = *(float*)(v + 0xd44);
+        if (speed > cap) speed = cap;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+static void SignalHold(BYTE* v, const V3& d) {
+    if (g_sigs.empty() || (d.x == 0 && d.z == 0)) return;      // on the road or still on the rails before it
+    const V3 h = *(V3*)(v + 0xdc8);
     float& speed = *(float*)(v + 0xd44);
     const float half = CarLength(v) / 2;
     for (const Sig& s : g_sigs) {
@@ -599,8 +626,9 @@ static void Placed(BYTE* v) {
     BYTE* head = *(BYTE**)(v + 0x398);
     if (!head) {      // a head comes before its cars in a frame
         BYTE** first = *(BYTE***)(v + 0x3a0); BYTE** end = *(BYTE***)(v + 0x3a8);
-        if (first && end - first >= 2) { Record(v); KeepLimit(v); }
-        if (IsRail(v)) SignalHold(v);      // trains and trams on a road
+        const bool train = first && end - first >= 2;
+        if (train) { Record(v); KeepLimit(v); }
+        if (IsRail(v)) { const V3 d = TravelDir(v); SignalHold(v, d); if (train) KeepGap(v, d); }      // trains and trams on a road
         return;
     }
     SeatCar(v);
