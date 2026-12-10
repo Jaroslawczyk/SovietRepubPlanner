@@ -142,6 +142,20 @@ arrêts et aux services, et ce qui n'a pas pu être placé.
   l'eau, tunnels sous les collines, routes à sens unique et parallèles, courbes ajustées aux règles du jeu. *Échangeurs*
   propose des trèfles, des losanges, des échangeurs en trompette et des jonctions ferroviaires (saut-de-mouton,
   embranchement, triangle de virage).
+- **Infrastructure → Trafic** — carrefours et rues de la circulation du jeu lui-même, par clics sur la carte :
+  - Mode de carrefour : sans panneaux, routes prioritaires ou feux. Les virages autorisés depuis chaque entrée sont
+    dessinés en arcs et flèches sur l'asphalte. Un virage peut être interdit à tous ou seulement aux voitures, bus,
+    camions, engins agricoles, tramways ou trains. Les véhicules déjà en route cherchent aussitôt un autre chemin.
+  - Limitations de vitesse 30–90, interdictions par type et poids de véhicule, sens uniques, retrait de panneaux,
+    mise à niveau d'une rue vers n'importe quel type de route (aussi en boulevard), lampadaires et poteaux de l'autre côté.
+  - **Trains sur les routes :** une route avec voies de tram peut être reliée au chemin de fer par des portes de tram.
+    Le train y roule entier, respecte les limitations et panneaux, s'arrête au rouge, garde ses distances avec les
+    véhicules et les autres trains devant, et les voitures et bus attendent au lieu de rentrer dans le train.
+  - **Signaux pour trains et tramways** sur les routes avec rails : ils découpent la voie en cantons ; un train ou un
+    tram attend devant le signal tant que le canton jusqu'au signal suivant est occupé.
+  - Voitures, bus et camions ne dépassent pas dans les 100 derniers mètres avant un carrefour ni sur les routes avec rails.
+  - Les feux du jeu ne fonctionnent qu'avec l'électricité d'une sous-station proche du carrefour. L'onglet le signale
+    quand un carrefour a des feux sans courant.
 - **Transports en commun** — marquez une ligne (A, arrêts, B) et saisissez le nombre de passagers par jour. Le mod
   propose le type de transport et le nombre de véhicules, à partir de la liste de véhicules du jeu, des prix, des
   années et des pays.
@@ -365,6 +379,10 @@ lus une fois puis supprimés par le mod :
 | `DistrictPlanner.goto` / `.lookat` | `x z` | Déplace la caméra |
 | `DistrictPlanner.stamptest` | `kind idx [x z angle]` | Place un ensemble prêt (1 quartier, 2 parc, 3 industrie) |
 | `DistrictPlanner.tool` | `<tool name>` | Sélectionne un outil du jeu et journalise ses appels start/update/commit (pour la rétro-ingénierie) |
+| `DistrictPlanner.trban` | `x z from to 0\|1 [who]` | Interdit ou autorise un virage à un carrefour (angles en degrés ; who : `0x10000` tramways, `0x20000` trains) |
+| `DistrictPlanner.trcross` | `x z mode` | Mode de carrefour : 0 sans panneaux, 1 prioritaires, 2 feux |
+| `DistrictPlanner.trsig` | `x z dx dz 0\|1` | Place ou retire un signal pour trains et tramways sur une route avec rails |
+| `DistrictPlanner.trfuel` | `1` / `0` | Remplit les réservoirs de tous les véhicules ferroviaires / les note seulement dans le journal |
 
 `tools\launch.ps1 -Restart` lance le jeu et charge la dernière sauvegarde en environ une minute. `tools\shot.ps1`
 prend une capture d'écran de la fenêtre du jeu. `tools\*test.ps1` sont des tests en jeu en une seule commande.

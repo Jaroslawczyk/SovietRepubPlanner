@@ -140,6 +140,20 @@ paradas y servicios, y lo que no cupo.
   sobre el agua, túneles a través de colinas, carreteras de sentido único y paralelas, curvas ajustadas a las
   reglas del juego. *Intercambiadores* ofrece tréboles, diamantes, trompetas y empalmes ferroviarios (paso
   elevado, ramal, triángulo de inversión).
+- **Infraestructura → Tráfico** — cruces y calles del tráfico propio del juego, con clics en el mapa:
+  - Modo de cruce: sin señales, vías preferentes o semáforos. Los giros permitidos desde cada entrada se dibujan como
+    arcos y flechas sobre el asfalto. Un giro se puede prohibir a todos o solo a coches, autobuses, camiones,
+    maquinaria agrícola, tranvías o trenes. Los vehículos que ya circulan buscan enseguida otro camino.
+  - Límites de velocidad 30–90, prohibiciones por tipo y peso de vehículo, calles de sentido único, quitar señales,
+    mejorar una calle a cualquier tipo de vía (también bulevar), farolas y postes al otro lado.
+  - **Trenes por carretera:** una vía con raíles de tranvía se puede unir al ferrocarril con puertas de tranvía. El
+    tren circula por ella entero, respeta los límites y señales, se detiene en rojo, guarda distancia con los
+    vehículos y otros trenes de delante, y coches y autobuses esperan en vez de chocar con el tren.
+  - **Señales para trenes y tranvías** en vías con raíles: dividen la vía en cantones; un tren o tranvía espera ante
+    la señal mientras el cantón hasta la siguiente señal está ocupado.
+  - Coches, autobuses y camiones no adelantan en los últimos 100 m antes de un cruce ni en vías con raíles.
+  - Los semáforos del juego solo funcionan con electricidad de una subestación cerca del cruce. La pestaña lo avisa
+    cuando un cruce tiene semáforos sin corriente.
 - **Transporte público** — marca una línea (A, paradas, B) e introduce los pasajeros por día. El mod sugiere el
   tipo de transporte y el número de vehículos, usando la lista de vehículos del juego, los precios, los años y
   los países.
@@ -363,6 +377,10 @@ los lee una vez y los borra:
 | `DistrictPlanner.goto` / `.lookat` | `x z` | Mueve la cámara |
 | `DistrictPlanner.stamptest` | `kind idx [x z angle]` | Coloca un conjunto listo (1 distrito, 2 parque, 3 industria) |
 | `DistrictPlanner.tool` | `<tool name>` | Selecciona una herramienta del juego y registra sus llamadas start/update/commit (para ingeniería inversa) |
+| `DistrictPlanner.trban` | `x z from to 0\|1 [who]` | Prohíbe o permite un giro en un cruce (ángulos en grados; who: `0x10000` tranvías, `0x20000` trenes) |
+| `DistrictPlanner.trcross` | `x z mode` | Modo de cruce: 0 sin señales, 1 preferentes, 2 semáforos |
+| `DistrictPlanner.trsig` | `x z dx dz 0\|1` | Pone o quita una señal para trenes y tranvías en una vía con raíles |
+| `DistrictPlanner.trfuel` | `1` / `0` | Llena los depósitos de todos los vehículos ferroviarios / solo los anota en el registro |
 
 `tools\launch.ps1 -Restart` inicia el juego y entra en la última partida guardada en aproximadamente un minuto.
 `tools\shot.ps1` hace una captura de pantalla de la ventana del juego. `tools\*test.ps1` son pruebas dentro del

@@ -138,6 +138,20 @@ to, co się nie zmieściło.
 - **Infrastruktura** — *trasa* drogowa lub kolejowa rysowana punktami: rodzaj drogi, mosty nad wodą, tunele
   przez wzgórza, drogi jednokierunkowe i równoległe, łuki dopasowane do reguł gry. *Węzły* dają koniczynę,
   romb, trąbkę oraz węzły kolejowe (wiadukt, odgałęzienie, trójkąt torowy).
+- **Infrastruktura → Ruch** — skrzyżowania i ulice ruchu samej gry, kliknięciami na mapie:
+  - Tryb skrzyżowania: bez znaków, drogi z pierwszeństwem lub sygnalizacja. Dozwolone skręty z każdego wjazdu widać
+    jako łuki i strzałki na asfalcie. Skręt można zakazać wszystkim albo tylko osobówkom, autobusom, ciężarówkom,
+    maszynom rolniczym, tramwajom lub pociągom. Pojazdy już w drodze od razu szukają nowej trasy.
+  - Ograniczenia prędkości 30–90, zakazy według rodzaju i masy pojazdu, ulice jednokierunkowe, usuwanie znaków,
+    zmiana ulicy na dowolny rodzaj drogi (także bulwar), latarnie i słupy na drugą stronę.
+  - **Pociągi na drogach:** drogę z torami tramwajowymi można połączyć z koleją bramami tramwajowymi. Pociąg jedzie
+    po niej w całości, przestrzega ograniczeń i znaków, staje na czerwonym, trzyma odstęp od pojazdów i innych
+    pociągów przed sobą, a samochody i autobusy czekają zamiast wjeżdżać w pociąg.
+  - **Semafory dla pociągów i tramwajów** na drodze z torami dzielą tor na odcinki: pociąg lub tramwaj czeka przed
+    semaforem, dopóki odcinek do następnego semafora jest zajęty.
+  - Samochody, autobusy i ciężarówki nie wyprzedzają na ostatnich 100 m przed skrzyżowaniem i na drogach z torami.
+  - Sygnalizacja gry działa tylko z prądem z podstacji blisko skrzyżowania. Zakładka o tym pisze, gdy
+    skrzyżowanie ma sygnalizację, ale nie ma prądu.
 - **Transport publiczny** — zaznacz trasę (A, przystanki, B) i wpisz liczbę pasażerów na dobę. Mod proponuje rodzaj
   transportu i liczbę pojazdów, korzystając z listy pojazdów gry, cen, lat i krajów.
 - **Strefa** — zasoby i pieniądze potrzebne do ukończenia wszystkiego w strefie, pracownicy przy wybranym
@@ -357,6 +371,10 @@ usuwane przez mod:
 | `DistrictPlanner.goto` / `.lookat` | `x z` | Przesuwa kamerę |
 | `DistrictPlanner.stamptest` | `kind idx [x z angle]` | Stawia gotowy zestaw (1 dzielnica, 2 park, 3 przemysł) |
 | `DistrictPlanner.tool` | `<tool name>` | Wybiera narzędzie gry i loguje jego wywołania start/update/commit (do inżynierii wstecznej) |
+| `DistrictPlanner.trban` | `x z from to 0\|1 [who]` | Zakazuje lub zezwala na skręt na skrzyżowaniu (kąty w stopniach; who: `0x10000` tramwaje, `0x20000` pociągi) |
+| `DistrictPlanner.trcross` | `x z mode` | Tryb skrzyżowania: 0 bez znaków, 1 z pierwszeństwem, 2 sygnalizacja |
+| `DistrictPlanner.trsig` | `x z dx dz 0\|1` | Stawia lub usuwa semafor dla pociągów i tramwajów na drodze z torami |
+| `DistrictPlanner.trfuel` | `1` / `0` | Napełnia zbiorniki wszystkich pojazdów szynowych / tylko zapisuje w logu |
 
 `tools\launch.ps1 -Restart` uruchamia grę i w około minutę wchodzi do ostatniego zapisu. `tools\shot.ps1` robi zrzut
 ekranu okna gry. `tools\*test.ps1` to testy w grze uruchamiane jednym poleceniem.

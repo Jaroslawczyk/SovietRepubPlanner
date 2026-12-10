@@ -138,6 +138,20 @@ did not fit.
 - **Infrastructure** — a road or rail *route* drawn by points: road kind, bridges over water, tunnels through
   hills, one-way and parallel roads, curves fitted to the game's rules. *Interchanges* gives cloverleaf, diamond,
   trumpet-like and rail junctions (flyover, branch, wye).
+- **Infrastructure → Traffic** — junctions and streets of the game's own traffic, by clicks on the map:
+  - Junction mode: no signs, main roads or traffic lights. Turns allowed from each entry, drawn as arcs and arrows
+    on the asphalt. A turn can be banned for everyone or only for cars, buses, lorries, farm vehicles, trams or
+    trains. Vehicles already on their way find a new way at once.
+  - Speed limits 30–90, bans by vehicle kind and weight, one-way streets, removing signs, upgrading a street to
+    any road kind (also to a boulevard), street lamps and poles to the other side.
+  - **Trains on roads:** a road with tram tracks can be joined to railways with tram gates. Trains then drive on it
+    whole, keep the road's speed limits and signs, stop at red lights, keep their distance to vehicles and to other
+    trains ahead, and cars and buses wait instead of driving into a train.
+  - **Signals for trains and trams** on roads with rails split the track into blocks: a train or tram waits before
+    a signal while the block up to the next signal is taken.
+  - Cars, buses and lorries do not overtake in the last 100 m before a junction and on roads with rails.
+  - The game's traffic lights only work with electricity from a substation near the junction. The tab says so when
+    a junction has lights but no power.
 - **Public transport** — mark a route (A, stops, B) and enter the passengers per day. The mod suggests the kind
   of transport and the number of vehicles, using the game's own vehicle list, prices, years and countries.
 - **Zone** — resources and money needed to finish everything in the zone, workers at a chosen load, and what
@@ -359,6 +373,10 @@ deleted by the mod:
 | `DistrictPlanner.goto` / `.lookat` | `x z` | Moves the camera |
 | `DistrictPlanner.stamptest` | `kind idx [x z angle]` | Places a ready set (1 district, 2 park, 3 industry) |
 | `DistrictPlanner.tool` | `<tool name>` | Selects a game tool and logs its start/update/commit calls (for reverse engineering) |
+| `DistrictPlanner.trban` | `x z from to 0\|1 [who]` | Bans or allows a turn at a junction (angles in degrees; who: `0x10000` trams, `0x20000` trains) |
+| `DistrictPlanner.trcross` | `x z mode` | Junction mode: 0 no signs, 1 main roads, 2 traffic lights |
+| `DistrictPlanner.trsig` | `x z dx dz 0\|1` | Places or removes a signal for trains and trams on a road with rails |
+| `DistrictPlanner.trfuel` | `1` / `0` | Fills the tanks of all rail vehicles / only logs them |
 
 `tools\launch.ps1 -Restart` starts the game and enters the last save in about a minute. `tools\shot.ps1` takes a
 screenshot of the game window. `tools\*test.ps1` are one-command in-game tests.
