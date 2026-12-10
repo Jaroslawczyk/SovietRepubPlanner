@@ -611,6 +611,22 @@ static void SignalHold(BYTE* v, const V3& d) {
         if (speed > cap) speed = cap;
     }
 }
+// test: fill the tanks of rail vehicles (the vehicle window, 0x813a40: fuel = sum over the units of +0x5f0, tank =
+// the type's +0x86d4, both in m3 (shown x1000 as litres); +0x5fc set = stands without fuel, 0x1c54d0)
+static void FuelTest(bool fill) {
+    BYTE** v = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+    if (!v || last - v > 100000) return;
+    int n = 0;
+    for (; v < last; ++v) {
+        __try {
+            BYTE* o = *v; if (!o || !IsRail(o)) continue;
+            BYTE* t = *(BYTE**)(o + 0x1748); const float tank = *(float*)(t + 0x86d4); if (tank <= 0) continue;
+            Log("trfuel %p class %d fuel %.0f of %.0f l, empty %d", o, *(int*)(t + 0x2b8), *(float*)(o + 0x5f0) * 1000, tank * 1000, o[0x5fc]);
+            if (fill) { *(float*)(o + 0x5f0) = tank; o[0x5fc] = 0; ++n; }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    }
+    if (fill) Log("trfuel: %d tanks filled", n);
+}
 static void SigTick() {      // game thread: the blocks and how they stand, every 2 s or on a change
     static DWORD t = 0; if (!g_sigDirty && GetTickCount() - t < 2000) return; t = GetTickCount();
     AcquireSRWLockExclusive(&g_wayLock);
@@ -622,6 +638,27 @@ static void SigTick() {      // game thread: the blocks and how they stand, ever
     g_sigDirty = false;
     ReleaseSRWLockExclusive(&g_wayLock);
 }
+// ---- no overtaking before a junction or on a road with rails ----------------------------------------------------------
+// The game overtakes in the oncoming lane up to the stop line: in a queue at a red light a bus ended beside the one it
+// passed (in game 2026-12-10). Its own "no overtaking" (sign 0x1d, 0x6d0b91) is the vehicle's byte +0xd38; a road vehicle
+// gets it in the last 100 m before a node with 3+ roads and on a road with tram tracks (trains and trams in the lanes),
+// and loses it again past them unless a sign of the game set it.
+static std::unordered_map<BYTE*, bool> g_noPass;     // vehicles whose +0xd38 the mod set
+static void NoOvertake(BYTE* v) {
+    __try {
+        BYTE* t = *(BYTE**)(v + 0x1748); if (!t || *(int*)(t + 0x2b8) != 1) return;      // cars, buses, lorries
+        BYTE* p = *(BYTE**)(v + 0x798); if (!p || *(int*)(p + 0x12c) != 0) return;
+        BYTE* to = *(BYTE**)(p + (v[0x7a0] ? 0x20 : 0x28));
+        bool zone = *(int*)(p + 0x120) == 4;
+        if (!zone && to) {
+            BYTE** nb = *(BYTE***)(to + 0x10); BYTE** ne = *(BYTE***)(to + 0x18);
+            const V3 n = *(V3*)(to + 4), h = *(V3*)(v + 0xdc8);
+            zone = nb && ne - nb >= 3 && ne - nb < 16 && hypotf(n.x - h.x, n.z - h.z) < 100;
+        }
+        if (zone) { if (!v[0xd38]) { v[0xd38] = 1; g_noPass[v] = true; } }
+        else if (g_noPass.erase(v)) v[0xd38] = 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
 static void Placed(BYTE* v) {
     BYTE* head = *(BYTE**)(v + 0x398);
     if (!head) {      // a head comes before its cars in a frame
@@ -629,6 +666,7 @@ static void Placed(BYTE* v) {
         const bool train = first && end - first >= 2;
         if (train) { Record(v); KeepLimit(v); }
         if (IsRail(v)) { const V3 d = TravelDir(v); SignalHold(v, d); if (train) KeepGap(v, d); }      // trains and trams on a road
+        else NoOvertake(v);
         return;
     }
     SeatCar(v);
@@ -783,6 +821,8 @@ static void Tick() {     // test: DistrictPlanner.trdump "x z r"; .trsign "x z t
     LoadBans(); InstallFilter(); SigTick();
     Run();
     if (DeleteFileW((GameDir() + L"DistrictPlanner.trcount").c_str())) { InstallFilter(); Log("trcount: steps asked %ld, refused %ld, bans %d", g_steps, g_banHits, (int)g_banN); }
+    {   std::wstring fn = GameDir() + L"DistrictPlanner.trfuel";       // test: "1" fill the tanks of rail vehicles, "0" only log them
+        FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { int fill = 0; fscanf(f, "%d", &fill); fclose(f); if (DeleteFileW(fn.c_str())) FuelTest(fill != 0); } }
     {   std::wstring fn = GameDir() + L"DistrictPlanner.trsig";        // test: "x z dx dz 0|1" - a block signal on / off
         FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { V3 p{}, d{}; int on = 0; const bool got = fscanf(f, "%f %f %f %f %d", &p.x, &p.z, &d.x, &d.z, &on) == 5; fclose(f);
             if (DeleteFileW(fn.c_str()) && got) { SignalSet(p, d, on != 0); Log("trsig %.0f %.0f %d", p.x, p.z, on); } } }
