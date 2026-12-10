@@ -119,7 +119,7 @@ namespace eng {
     void ListNetPieces(int mgrOffset, std::vector<NetPiece>& pieces, std::vector<NetNode>& nodes);
     // traffic (traffic_game.inl): the game's own signs, junction modes and one-way roads, and the mod's turn bans
     struct TrRoad { V3 to; int deg; int oneway; int sign; int value; int type = 1; std::vector<V3> line; };     // line: the road from the node outwards (up to ~50 m), type: piece +0x120     // a road at a node: neighbour node, compass angle, 1 leaves only / 2 enters only; the sign met driving along it from the node
-    struct TrNode { V3 p; int cross; std::vector<TrRoad> roads; };          // junctions (3+ roads) and nodes with a sign; cross: -1 none, 0 no signs, 1 main roads, 2 lights
+    struct TrNode { V3 p; int cross; std::vector<TrRoad> roads; bool lit = false; };   // lit: the lights have power (junction +0xd2; the game switches them off without it)          // junctions (3+ roads) and nodes with a sign; cross: -1 none, 0 no signs, 1 main roads, 2 lights
     struct TrCmd { int kind; V3 p, q; int a = 0, b = 0; bool both = false; };   // 0 sign, 1 sign off, 2 junction mode, 3 one-way, 4 road kind a / b, 5 lamps to the other side, 6 vehicles through the junction at p find a new way
     struct TurnBan { float x, z; int from, to; int who = 0; };   // who: 0 every road vehicle, else the game's vehicle bits (1 cars, 0x10 buses, 0x100 farm, 0x1000 trucks) or the mod's 0x10000 trams, 0x20000 trains                           // at the junction x z: not from the road at angle `from` onto the road at angle `to`
     bool TrafficOk();

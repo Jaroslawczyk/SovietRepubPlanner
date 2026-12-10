@@ -960,5 +960,6 @@
  "Здесь нет трамвайных путей.": "Hier gibt es keine Straßenbahngleise.",
  "Семафор для поездов и трамваев": "Signal für Züge und Straßenbahnen",
  "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Straße mit Gleisen auf der Seite anklicken, die zum Signal führt. Zug oder Straßenbahn wartet davor, solange der Abschnitt bis zum nächsten Signal in dieselbe Richtung belegt ist. Erneutes Klicken entfernt das Signal.",
- "Семафоров: %d": "Signale: %d"
+ "Семафоров: %d": "Signale: %d",
+ "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Ampel ohne Strom: Sie ist aus, alle fahren wie ohne Schilder. Sie braucht ein Umspannwerk nahe der Kreuzung."
 }

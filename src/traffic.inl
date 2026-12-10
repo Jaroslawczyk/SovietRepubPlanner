@@ -537,6 +537,8 @@ static void TfBody() {
                 if (TfIconButton(names[m], files[m], n->cross == m, 40)) { eng::TrafficQueue({ 2, n->p, n->p, m }); g_tfRead = 0; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", names[m]);
             }
+            if (n->cross == 2 && !n->lit)
+                ImGui::TextColored(ImVec4(0.85f, 0.2f, 0.1f, 1), "%s", T("Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком."));
         }
         ImGui::SetNextItemWidth(FitW(200));
         if (ImGui::BeginCombo(T("кому запрещать"), T(kTfWho[g_tfWho].name))) {

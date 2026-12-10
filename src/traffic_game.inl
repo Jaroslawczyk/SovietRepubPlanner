@@ -838,6 +838,7 @@ void TrafficList(const V3& c, float r, std::vector<TrNode>& out) {
         std::vector<BYTE*> nb, pc; if (!trf::Vec(n + 0x10, nb, 64) || !trf::Vec(n + 0x28, pc, 64) || nb.size() != pc.size()) continue;
         BYTE* sign = nullptr; BYTE* cross = nullptr; ReadMem(n + 0xb8, &sign, 8); ReadMem(n + 0xc0, &cross, 8);
         t.cross = -1; if (cross) ReadMem(cross, &t.cross, 4);
+        if (cross && t.cross == 2) { float tm = 0; ReadMem(cross + 0xdc, &tm, 4); t.lit = tm < 120; }   // 0x23e730/0x240c30: without a fed substation in reach the phase never changes and the timer +0xdc only grows (+0xd2 drops for a moment in weak wind)
         if (nb.size() < 3 && !sign) continue;       // only junctions and signs are of interest
         BYTE st[2]{}; int sv[2]{}; if (sign) { ReadMem(sign + 0x1ab, st, 2); ReadMem(sign + 0x1b0, sv, 8); }
         for (size_t i = 0; i < nb.size(); ++i) {
