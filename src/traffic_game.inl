@@ -575,17 +575,20 @@ static V3 TravelDir(BYTE* v) {      // from the last places: the nose of a train
 }
 // ---- a train keeps its distance ---------------------------------------------------------------------------------------
 // The game does not brake a railway vehicle for what is ahead on a road (a tram stood, the train drove into it, in game
-// 2026-12-10). A train head on a road piece looks along its lane (2 m either side, 80 m on) and holds a speed it can
-// stop from 3 m short of the nearest vehicle there: v^2 = v_ahead^2 + 2 * 1.5 m/s2 * gap.
+// 2026-12-10). A train head looks along its lane (2 m either side, 80 m on) and holds a speed it can stop from 3 m short
+// of the nearest vehicle there: v^2 = v_ahead^2 + 2 * 1.5 m/s2 * gap. On the rails too, for the cars of other trains:
+// the game's rail blocks do not see a train whose head is on a road (one stood at a red light with its tail still on the
+// rails before the gate, the next train drove into it, in game 2026-12-10).
 static void KeepGap(BYTE* v, const V3& d) {
     __try {
-        BYTE* p = *(BYTE**)(v + 0x798); if (!p || *(int*)(p + 0x12c) != 0 || (d.x == 0 && d.z == 0)) return;
+        BYTE* p = *(BYTE**)(v + 0x798); if (!p || (d.x == 0 && d.z == 0)) return;
+        const bool road = *(int*)(p + 0x12c) == 0;
         const V3 h = *(V3*)(v + 0xdc8); const float half = CarLength(v) / 2;
         BYTE** o = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
         if (!o || last - o > 100000) return;
         float cap = 1e9f;
         for (; o < last; ++o) {
-            BYTE* w = *o; if (!w || w == v || *(BYTE**)(w + 0x398) == v) continue;
+            BYTE* w = *o; if (!w || w == v || *(BYTE**)(w + 0x398) == v || (!road && !IsRail(w))) continue;
             const V3 at = *(V3*)(w + 0xdc8);
             const float along = (at.x - h.x) * d.x + (at.z - h.z) * d.z, side = (at.x - h.x) * d.z - (at.z - h.z) * d.x;
             if (along <= 0 || along > 80 + half || fabsf(side) > 2.0f || fabsf(at.y - h.y) > 3) continue;
