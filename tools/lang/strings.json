@@ -3496,6 +3496,42 @@
   "en": "Settings"
  },
  {
+  "ru": "Достижения",
+  "en": "Achievements"
+ },
+ {
+  "ru": "Состояние достижений для этой версии игры неизвестно.",
+  "en": "The achievement state is unknown for this game version."
+ },
+ {
+  "ru": "Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет.",
+  "en": "Achievements are off in this game (sandbox or unlimited mode) - the mod does not change that."
+ },
+ {
+  "ru": "Отметка снята. Сохраните игру.",
+  "en": "Mark cleared. Save the game."
+ },
+ {
+  "ru": "Достижения доступны.",
+  "en": "Achievements are available."
+ },
+ {
+  "ru": "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).",
+  "en": "Some achievements are unavailable: game cheats were used (the mod does not clear that)."
+ },
+ {
+  "ru": "Некоторые достижения недоступны: в этой игре меняли параметры.",
+  "en": "Some achievements are unavailable: the game parameters of this game were changed."
+ },
+ {
+  "ru": "Вернуть доступ к достижениям",
+  "en": "Restore achievements"
+ },
+ {
+  "ru": "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.",
+  "en": "Clears the game's 'parameters changed' mark in the loaded game. Save the game, or the mark comes back when the old save is loaded."
+ },
+ {
   "ru": "Инфраструктура: дороги по точкам",
   "en": "Infrastructure: roads through points"
  },

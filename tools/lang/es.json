@@ -978,5 +978,14 @@
  "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "La vía principal por un puente sobre el anillo, la segunda se une al anillo por un lado; cuatro rampas de la principal al anillo.",
  "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "La vía principal por un puente sobre un gran anillo, la segunda atraviesa el anillo; cuatro rampas de la principal al anillo.",
  "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Como un diamante, pero las rampas terminan en dos pequeñas glorietas en la segunda vía en lugar de cruces.",
- "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d tramos, %d rampas, %d puentes, ocupa %.0f × %.0f m"
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d tramos, %d rampas, %d puentes, ocupa %.0f × %.0f m",
+ "Достижения": "Logros",
+ "Состояние достижений для этой версии игры неизвестно.": "El estado de los logros es desconocido para esta versión del juego.",
+ "Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет.": "Los logros no están disponibles en esta partida (modo libre o sin límites); el mod no lo cambia.",
+ "Отметка снята. Сохраните игру.": "Marca quitada. Guarda la partida.",
+ "Достижения доступны.": "Los logros están disponibles.",
+ "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Algunos logros no están disponibles: se usaron trucos (el mod no lo quita).",
+ "Некоторые достижения недоступны: в этой игре меняли параметры.": "Algunos logros no están disponibles: se cambiaron los parámetros de esta partida.",
+ "Вернуть доступ к достижениям": "Restaurar logros",
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Quita la marca del juego «parámetros cambiados» en la partida cargada. Guarda la partida, o la marca volverá al cargar la partida antigua."
 }

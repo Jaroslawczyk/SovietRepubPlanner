@@ -978,5 +978,14 @@
  "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "La route principale sur un pont au-dessus de l'anneau, la seconde s'y raccorde d'un côté ; quatre bretelles de la principale vers l'anneau.",
  "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "La route principale sur un pont au-dessus d'un grand anneau, la seconde traverse l'anneau ; quatre bretelles de la principale vers l'anneau.",
  "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Comme un losange, mais les bretelles aboutissent à deux petits giratoires sur la seconde route au lieu de carrefours.",
- "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s : %d tronçons, %d bretelles, %d ponts, occupe %.0f × %.0f m"
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s : %d tronçons, %d bretelles, %d ponts, occupe %.0f × %.0f m",
+ "Достижения": "Succès",
+ "Состояние достижений для этой версии игры неизвестно.": "L'état des succès est inconnu pour cette version du jeu.",
+ "Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет.": "Les succès sont désactivés dans cette partie (bac à sable ou mode illimité) - le mod n'y change rien.",
+ "Отметка снята. Сохраните игру.": "Marque effacée. Sauvegardez la partie.",
+ "Достижения доступны.": "Les succès sont disponibles.",
+ "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Certains succès sont indisponibles : des codes de triche ont été utilisés (le mod ne l'efface pas).",
+ "Некоторые достижения недоступны: в этой игре меняли параметры.": "Certains succès sont indisponibles : les paramètres de cette partie ont été modifiés.",
+ "Вернуть доступ к достижениям": "Rétablir les succès",
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Efface la marque « paramètres modifiés » de la partie chargée. Sauvegardez, sinon la marque revient en rechargeant l'ancienne sauvegarde."
 }

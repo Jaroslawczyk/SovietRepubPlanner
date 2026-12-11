@@ -90,7 +90,8 @@ namespace eng {
     int FinishDemolition(uintptr_t bl);             // a building the game has taken for demolition: progress to 0, gone next frame (1 done, 0 not (yet) demolishing, -1 gone)
     int GameSpeed();                                // G+0x5cc as it is (0 paused)
     void SetGameSpeed(int v);                       // writes it (v > 0) - the delete run speeds the game up
-    int AchievementFlags();                         // bits: 1 achievements on, 2 cheats used, 4 game settings changed; -1 unknown build
+    int AchievementFlags();
+    bool ClearSettingsChanged();                    // G+0xd49a = 0 (achievements no longer blocked by a parameters change)                         // bits: 1 achievements on, 2 cheats used, 4 game settings changed; -1 unknown build
     void TogglePause();                             // the game's own TOGGLE_PAUSE button, pressed once
     void MoveCameraTo(float x, float z);           // put the view centre on this world point (read from the game at move time)                            // debug: where the game keeps the camera look-at / position   // debug: every view position is shifted by (dx, dz)                 // debug: 0 = snap footpath ends like the area paste, 1 = like the building tool
     void DebugSetTool(const char* name);            // debug: make this game tool the current one

@@ -978,5 +978,14 @@
  "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "Główna droga mostem nad rondem, druga dochodzi do ronda z jednej strony; cztery zjazdy z głównej na rondo.",
  "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "Główna droga mostem nad dużym rondem, druga przechodzi przez rondo; cztery zjazdy z głównej na rondo.",
  "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Jak romb, ale zjazdy kończą się na dwóch małych rondach na drugiej drodze zamiast skrzyżowań.",
- "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d odcinków, %d zjazdów, %d mostów, zajmuje %.0f × %.0f m"
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d odcinków, %d zjazdów, %d mostów, zajmuje %.0f × %.0f m",
+ "Достижения": "Osiągnięcia",
+ "Состояние достижений для этой версии игры неизвестно.": "Stan osiągnięć dla tej wersji gry jest nieznany.",
+ "Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет.": "Osiągnięcia są w tej grze niedostępne (piaskownica lub tryb bez ograniczeń) - mod tego nie zmienia.",
+ "Отметка снята. Сохраните игру.": "Znacznik usunięty. Zapisz grę.",
+ "Достижения доступны.": "Osiągnięcia są dostępne.",
+ "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Niektóre osiągnięcia są niedostępne: użyto kodów gry (mod tego nie usuwa).",
+ "Некоторые достижения недоступны: в этой игре меняли параметры.": "Niektóre osiągnięcia są niedostępne: w tej grze zmieniano parametry.",
+ "Вернуть доступ к достижениям": "Przywróć osiągnięcia",
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Usuwa znacznik gry „zmieniono parametry” w wczytanej grze. Zapisz grę, inaczej po wczytaniu starego zapisu znacznik wróci."
 }

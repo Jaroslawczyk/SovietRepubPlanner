@@ -978,5 +978,14 @@
  "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "Glavni put mostom preko kruga, drugi se priključuje krugu s jedne strane; četiri rampe sa glavnog na krug.",
  "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "Glavni put mostom preko velikog kruga, drugi prolazi kroz krug; četiri rampe sa glavnog na krug.",
  "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Kao romb, ali se rampe završavaju na dva mala kružna toka na drugom putu umesto raskrsnica.",
- "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d deonica, %d rampi, %d mostova, zauzima %.0f × %.0f m"
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d deonica, %d rampi, %d mostova, zauzima %.0f × %.0f m",
+ "Достижения": "Dostignuća",
+ "Состояние достижений для этой версии игры неизвестно.": "Stanje dostignuća za ovu verziju igre nije poznato.",
+ "Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет.": "Dostignuća su u ovoj igri nedostupna (peskovnik ili režim bez ograničenja) - mod to ne menja.",
+ "Отметка снята. Сохраните игру.": "Oznaka uklonjena. Sačuvajte igru.",
+ "Достижения доступны.": "Dostignuća su dostupna.",
+ "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Neka dostignuća su nedostupna: korišćeni su kodovi igre (mod to ne uklanja).",
+ "Некоторые достижения недоступны: в этой игре меняли параметры.": "Neka dostignuća su nedostupna: u ovoj igri su menjani parametri.",
+ "Вернуть доступ к достижениям": "Vrati dostignuća",
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Uklanja oznaku igre „parametri promenjeni“ u učitanoj igri. Sačuvajte igru, inače se oznaka vraća pri učitavanju starog snimka."
 }

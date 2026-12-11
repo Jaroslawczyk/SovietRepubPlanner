@@ -3366,6 +3366,22 @@ void SettingsPanel() {
     ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Настройки"));
     ImGui::Separator();
     TabSettings();
+    {   // achievements (user 2026-12-11): the game's own status and a way back after a change of game parameters
+        static bool cleared = false;
+        ImGui::Separator(); ImGui::TextColored(ImVec4(0.57f, 0.18f, 0.15f, 1), "%s", T("Достижения"));
+        const int a = eng::AchievementFlags();
+        if (a < 0) ImGui::TextWrapped("%s", T("Состояние достижений для этой версии игры неизвестно."));
+        else if (!(a & 1)) ImGui::TextWrapped("%s", T("Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет."));
+        else {
+            if (!(a & 6)) ImGui::TextWrapped("%s", T(cleared ? "Отметка снята. Сохраните игру." : "Достижения доступны."));
+            if (a & 2) ImGui::TextWrapped("%s", T("Некоторые достижения недоступны: использованы коды игры (мод это не снимает)."));
+            if (a & 4) {
+                ImGui::TextWrapped("%s", T("Некоторые достижения недоступны: в этой игре меняли параметры."));
+                if (ImGui::Button(T("Вернуть доступ к достижениям"))) cleared = eng::ClearSettingsChanged();
+                ImGui::SetItemTooltip("%s", T("Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся."));
+            }
+        }
+    }
     ImGui::End();
 }
 
@@ -3467,6 +3483,7 @@ void Draw() {
     {   // the game's achievement flags, logged when they change (user 2026-12-11: "achievements must work with the mod")
         static DWORD lastAch = 0; static int prevAch = -2;
         if (GetTickCount() - lastAch > 2000) { lastAch = GetTickCount(); const int a = eng::AchievementFlags();
+            if (DeleteFileW((GameDir() + L"DistrictPlanner.achreset").c_str())) eng::ClearSettingsChanged();   // test: the settings button without the mouse
             if (a != prevAch) { Log("achievements: %s, cheats %s, settings changed %s (was %d)", a < 0 ? "unknown build" : (a & 1) ? "on" : "off", (a & 2) ? "yes" : "no", (a & 4) ? "yes" : "no", prevAch); prevAch = a; } }
     }
     {   // test helper: a file DistrictPlanner.hide closes the panel and its overlay (screenshots of the bare game)

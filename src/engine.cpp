@@ -3480,6 +3480,11 @@ int AchievementFlags() {
     gx::InstallApplySettingsLog();
     const BYTE* g = gx::Game(); return (g[0xd458] ? 1 : 0) | (g[0xd499] ? 2 : 0) | (g[0xd49a] ? 4 : 0);
 }
+// clears the game's "parameters changed" mark (user 2026-12-11: achievements with the mod); the next save keeps it off
+bool ClearSettingsChanged() {
+    if (AchievementFlags() < 0) return false;
+    gx::Game()[0xd49a] = 0; Log("achievements: the 'game parameters changed' mark cleared by the player"); return true;
+}
 void TogglePause() { strcpy_s(g_fakeBtn, "TOGGLE_PAUSE"); g_fakeLeft = 1; Log("pause toggled by the mod (was %s)", GamePaused() ? "paused" : "running"); }
 void MoveCameraTo(float x, float z) {
     if (!gx::Supported()) return;

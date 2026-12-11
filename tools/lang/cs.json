@@ -978,5 +978,14 @@
  "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "Hlavní silnice po mostě nad kruhem, druhá se ke kruhu připojuje z jedné strany; čtyři sjezdy z hlavní na kruh.",
  "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "Hlavní silnice po mostě nad velkým kruhem, druhá prochází kruhem; čtyři sjezdy z hlavní na kruh.",
  "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Jako diamant, ale sjezdy končí místo křižovatek na dvou malých okružních křižovatkách na druhé silnici.",
- "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d úseků, %d sjezdů, %d mostů, zabírá %.0f × %.0f m"
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d úseků, %d sjezdů, %d mostů, zabírá %.0f × %.0f m",
+ "Достижения": "Úspěchy",
+ "Состояние достижений для этой версии игры неизвестно.": "Stav úspěchů pro tuto verzi hry není znám.",
+ "Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет.": "Úspěchy jsou v této hře nedostupné (sandbox nebo režim bez omezení) - mod to nemění.",
+ "Отметка снята. Сохраните игру.": "Značka odstraněna. Uložte hru.",
+ "Достижения доступны.": "Úspěchy jsou dostupné.",
+ "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Některé úspěchy jsou nedostupné: byly použity cheaty (mod to neruší).",
+ "Некоторые достижения недоступны: в этой игре меняли параметры.": "Některé úspěchy jsou nedostupné: v této hře se měnily parametry.",
+ "Вернуть доступ к достижениям": "Obnovit úspěchy",
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Odstraní značku hry „parametry změněny“ v načtené hře. Uložte hru, jinak se po načtení starého uložení značka vrátí."
 }

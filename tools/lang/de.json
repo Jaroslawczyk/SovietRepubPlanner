@@ -978,5 +978,14 @@
  "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "Die Hauptstraße auf einer Brücke über dem Ring, die zweite mündet von einer Seite in den Ring; vier Rampen von der Hauptstraße zum Ring.",
  "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "Die Hauptstraße auf einer Brücke über einem großen Ring, die zweite führt durch den Ring; vier Rampen von der Hauptstraße zum Ring.",
  "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Wie eine Raute, aber die Rampen enden statt an Kreuzungen an zwei kleinen Kreiseln auf der zweiten Straße.",
- "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d Teile, %d Rampen, %d Brücken, belegt %.0f × %.0f m"
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d Teile, %d Rampen, %d Brücken, belegt %.0f × %.0f m",
+ "Достижения": "Erfolge",
+ "Состояние достижений для этой версии игры неизвестно.": "Der Erfolgsstatus ist für diese Spielversion unbekannt.",
+ "Достижения в этой игре недоступны (песочница или режим без ограничений) — мод это не меняет.": "Erfolge sind in diesem Spiel aus (Sandbox oder unbegrenzter Modus) - der Mod ändert das nicht.",
+ "Отметка снята. Сохраните игру.": "Markierung entfernt. Spiel speichern.",
+ "Достижения доступны.": "Erfolge sind verfügbar.",
+ "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Einige Erfolge sind nicht verfügbar: Cheats wurden benutzt (der Mod hebt das nicht auf).",
+ "Некоторые достижения недоступны: в этой игре меняли параметры.": "Einige Erfolge sind nicht verfügbar: die Spielparameter wurden geändert.",
+ "Вернуть доступ к достижениям": "Erfolge wiederherstellen",
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Entfernt die Spielmarkierung 'Parameter geändert' im geladenen Spiel. Spiel speichern, sonst kehrt sie mit dem alten Spielstand zurück."
 }
