@@ -845,9 +845,9 @@ float g_drawRoadW = 12.0f;
 // drawn width of a road by its kind (piece+0x120 / the line type of a road tool): g_drawRoadW is an asphalt road with
 // kerbs; gravel / mud narrower, with pavements or tram wider, one lane narrow (user, 2026-11-30: "as wide as the road")
 float RoadDrawW(int type) {
-    // (user 2026-12-11, screenshots: the orange zone is wider than the road itself - the kerbs and the bare ground beside
+    // (user 2026-12-11, screenshots: the zone is wider than the road itself, the game's own yellow piece edge lies inside it - 0.73 of 12.1 m = 8.8 m; the kerbs and the bare ground beside
     // them were inside it: 0.85 of the former width)
-    const float w = g_drawRoadW * 0.85f;
+    const float w = g_drawRoadW * 0.73f;
     switch (type) { case -1: case 0: return w * 0.75f; case 2: case 4: return w * 1.33f; case 8: return w * 0.6f; default: return w; }
 }
 void DrawBand(ImDrawList* dl, const std::vector<V3>& l, float w, ImU32 col, int* budget = nullptr) {

@@ -711,6 +711,7 @@ static void InfMakeRoute() {
     // A bend split over a short piece (two corners < 25 m apart turning the same way) left no room for an arc and stayed
     // two sharp kinks (in game 2026-11-29: 53 and 72 deg): the two corners become one at the crossing of the legs
     // before and after, when that point is near and on free ground - the arc below then rounds it.
+    auto mergeCorners = [&]() {
     if (g_infSmooth && !railNet && pts.size() >= 4) {
         int merged = 0;
         for (size_t i = 1; i + 2 < pts.size();) {
@@ -720,11 +721,19 @@ static void InfMakeRoute() {
             float d1x = B.x - A.x, d1z = B.z - A.z, d2x = D.x - C.x, d2z = D.z - C.z;
             float cr1 = d1x * (C.z - B.z) - d1z * (C.x - B.x), cr2 = (C.x - B.x) * d2z - (C.z - B.z) * d2x;
             float den = d1x * d2z - d1z * d2x;
-            if (lbc < 80 && !fixedHere && cr1 * cr2 > 0 && fabsf(den) > 1e-4f) {
+            // (2026-12-11, the plan's sharp corner: a 108 deg turn and 112 m later one of 27 deg left half of 112 m for the
+            // arc - R 41 m, a kinked parallel line. Corners up to 160 m apart turning the same way become one wide corner
+            // at the crossing of the outer legs when that is within 200 m of both and the new legs are free, dry and
+            // not steeper than the mode: R about 100 m)
+            auto legOk = [&](const V3& U, const V3& W) { const float L = hypotf(W.x - U.x, W.z - U.z); const int n = std::max(2, (int)(L / 10)); float prev = eng::TerrainHeight(U.x, U.z);
+                for (int k = 1; k <= n; ++k) { const float x = U.x + (W.x - U.x) * k / n, z = U.z + (W.z - U.z) * k / n, h2 = eng::TerrainHeight(x, z);
+                    if (h2 < kInfWater || eng::Occupied(x, z) == 1 || fabsf(h2 - prev) / (L / n) > M.maxGrade * 1.5f) return false; prev = h2; }
+                return true; };
+            if (lbc < 160 && !fixedHere && cr1 * cr2 > 0 && fabsf(den) > 1e-4f) {
                 float t = ((C.x - A.x) * d2z - (C.z - A.z) * d2x) / den;          // A + t (B - A) = crossing
                 V3 X{ A.x + d1x * t, 0, A.z + d1z * t };
                 float xb = hypotf(X.x - B.x, X.z - B.z), xc = hypotf(X.x - C.x, X.z - C.z);
-                if (t > 1 && xb < 80 && xc < 80 && eng::Occupied(X.x, X.z) != 1 && eng::TerrainHeight(X.x, X.z) >= kInfWater) {
+                if (t > 1 && xb < 200 && xc < 200 && eng::Occupied(X.x, X.z) != 1 && eng::TerrainHeight(X.x, X.z) >= kInfWater && legOk(A, X) && legOk(X, D)) {
                     X.y = eng::TerrainHeight(X.x, X.z);
                     pts[i] = X; pts.erase(pts.begin() + i + 1); tunTo.erase(tunTo.begin() + i + 1); skipTo.erase(skipTo.begin() + i + 1);
                     ++merged; continue;
@@ -734,6 +743,8 @@ static void InfMakeRoute() {
         }
         if (merged) Log("infrastructure: %d bends over a short piece merged into one corner", merged);
     }
+    };
+    mergeCorners();
     // the route search leaves a zigzag of small turns every 50-90 m; with legs that short no arc fits and every turn
     // stayed a kink (user, 2026-11-30: "the highway goes in straight pieces, not turning by degrees - some of it is not
     // even built and joined"). Douglas-Peucker first: a point is dropped when the line without it stays within 6 m and
@@ -786,6 +797,7 @@ static void InfMakeRoute() {
         if (dropped) Log("infrastructure: route simplified (15 m), %zu -> %zu points", pts.size(), np.size());
         pts.swap(np); tunTo.swap(nt); skipTo.swap(ns);
     }
+    mergeCorners();   // (the simplification leaves the corners that count: close ones turning the same way become one wide corner)
     // straight-through joints (under 1.7 deg) are dropped so the legs are long straights: the route search leaves a
     // point every 50-90 m and a hairpin found no room for its arc (in game 2026-11-30: a 162 deg turn needed a 210 m
     // tangent, legs were 89 / 57 m - it stayed a spike). Never at a portal / station / join / water, pieces <= 500 m.
@@ -976,6 +988,8 @@ static void InfMakeRoute() {
             const bool can = plain(i) && plain(i + 1) && P.y >= kInfWater && !(i == 1 && joinStart) && !(i + 2 == pts.size() && joinEnd);
             float l1 = hypotf(Q.x - P.x, Q.z - P.z), l2 = hypotf(N.x - Q.x, N.z - Q.z);
             float th = 0; if (l1 > 1 && l2 > 1) th = fabsf(remainderf(atan2f(N.z - Q.z, N.x - Q.x) - atan2f(Q.z - P.z, Q.x - P.x), 6.2831853f));
+            if (th >= 0.26f && GetFileAttributesW((GameDir() + L"DistrictPlanner.cornerlog").c_str()) != INVALID_FILE_ATTRIBUTES) Log("corner candidate %.0f %.0f turn %.0f deg, legs %.0f / %.0f m", Q.x, Q.z, th * 57.3f, l1, l2);
+            if (!can && th >= 0.26f) Log("infrastructure: corner at %.0f %.0f (turn %.0f deg) not rounded: %s", Q.x, Q.z, th * 57.3f, (i == 1 && joinStart) || (i + 2 == pts.size() && joinEnd) ? "next to a join with the own network" : "water / tunnel / station next to it");
             if (!can || th < 0.26f || th > 2.9f) { np.push_back(Q); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); continue; }
             // room on each leg: half of it; the bridge side of a lead keeps 10 m straight; a leg ending in water / a
             // bridge bank keeps its full straight there
@@ -1009,6 +1023,7 @@ static void InfMakeRoute() {
                         if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) cut = false; }
                 }
                 if (cut) { ++cutCorners; continue; }
+                Log("infrastructure: corner at %.0f %.0f (turn %.0f deg): room for R %.0f m only (needs %.0f), legs %.0f / %.0f m - stays sharp", Q.x, Q.z, th * 57.3f, R, Rfloor, l1, l2);
                 np.push_back(Q); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); continue;
             }
             const float ux = (Q.x - P.x) / l1, uz = (Q.z - P.z) / l1, vx = (N.x - Q.x) / l2, vz = (N.z - Q.z) / l2;
@@ -1020,7 +1035,7 @@ static void InfMakeRoute() {
             for (int k = 1; k <= na; ++k) { float an = a0 + sg * th * k / na; arc.push_back({ ox + cosf(an) * R, 0, oz + sinf(an) * R }); }
             arc.back() = E;
             for (auto& w : arc) { w.y = eng::TerrainHeight(w.x, w.z); if (w.y < kInfWater || eng::Occupied(w.x, w.z) == 1) ok = false; }
-            if (!ok) { np.push_back(Q); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); continue; }
+            if (!ok) { Log("infrastructure: corner at %.0f %.0f (turn %.0f deg, R %.0f m): no arc - water or a building on it", Q.x, Q.z, th * 57.3f, R); np.push_back(Q); nt.push_back(tunTo[i]); ns.push_back(skipTo[i]); continue; }
             if (hypotf(S.x - P.x, S.z - P.z) < 1) arc.erase(arc.begin());
             for (auto& w : arc) { np.push_back(w); nt.push_back(0); ns.push_back(0); fixPts.push_back(w); }
             if (leadQ) leadIn.push_back(E);   // (the arc's end on the bridge line is the new lead point)
