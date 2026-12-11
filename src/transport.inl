@@ -597,6 +597,7 @@ static void InfMakeRoute() {
     g_infRoute.clear(); g_infRoute2.clear(); g_infMid.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0; g_infTunnels = 0; g_infCuts = 0;
     if (g_infPts.size() < 2) return;
     const InfModeDef& M = kInfModes[g_infMode];
+    const float gradeLim = (g_infNet == 1) ? std::min(M.maxGrade * 0.35f, 0.035f) : M.maxGrade;   // the grade the straightening may use: a railway's is gentler
     std::vector<PathSeg> roads;
     {   std::vector<std::vector<V3>> L; eng::ListNetLines(0xf7a0, L);
         for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) roads.push_back({ l[k].x, l[k].z, l[k + 1].x, l[k + 1].z }); }
@@ -712,7 +713,7 @@ static void InfMakeRoute() {
     // two sharp kinks (in game 2026-11-29: 53 and 72 deg): the two corners become one at the crossing of the legs
     // before and after, when that point is near and on free ground - the arc below then rounds it.
     auto mergeCorners = [&]() {
-    if (g_infSmooth && !railNet && pts.size() >= 4) {
+    if (g_infSmooth && pts.size() >= 4) {
         int merged = 0;
         for (size_t i = 1; i + 2 < pts.size();) {
             const V3 &A = pts[i - 1], &B = pts[i], &C = pts[i + 1], &D = pts[i + 2];
@@ -727,7 +728,7 @@ static void InfMakeRoute() {
             // not steeper than the mode: R about 100 m)
             auto legOk = [&](const V3& U, const V3& W) { const float L = hypotf(W.x - U.x, W.z - U.z); const int n = std::max(2, (int)(L / 10)); float prev = eng::TerrainHeight(U.x, U.z);
                 for (int k = 1; k <= n; ++k) { const float x = U.x + (W.x - U.x) * k / n, z = U.z + (W.z - U.z) * k / n, h2 = eng::TerrainHeight(x, z);
-                    if (h2 < kInfWater || eng::Occupied(x, z) == 1 || fabsf(h2 - prev) / (L / n) > M.maxGrade * 1.5f) return false; prev = h2; }
+                    if (h2 < kInfWater || eng::Occupied(x, z) == 1 || fabsf(h2 - prev) / (L / n) > gradeLim * 1.5f) return false; prev = h2; }
                 return true; };
             if (lbc < 160 && !fixedHere && cr1 * cr2 > 0 && fabsf(den) > 1e-4f) {
                 float t = ((C.x - A.x) * d2z - (C.z - A.z) * d2x) / den;          // A + t (B - A) = crossing
@@ -749,7 +750,7 @@ static void InfMakeRoute() {
     // stayed a kink (user, 2026-11-30: "the highway goes in straight pieces, not turning by degrees - some of it is not
     // even built and joined"). Douglas-Peucker first: a point is dropped when the line without it stays within 6 m and
     // runs on free, dry ground (portals, stations, joins and water points stay).
-    if (g_infSmooth && !railNet && pts.size() >= 3) {
+    if (g_infSmooth && pts.size() >= 3) {
         std::vector<char> keepP(pts.size(), 0); keepP.front() = keepP.back() = 1;
         for (size_t i = 1; i + 1 < pts.size(); ++i)
             if (tunTo[i] || tunTo[i + 1] || skipTo[i] || skipTo[i + 1] || (i == 1 && joinStart) || (i + 2 == pts.size() && joinEnd) || pts[i].y < kInfWater) keepP[i] = 1;
@@ -768,11 +769,11 @@ static void InfMakeRoute() {
             if (GetFileAttributesW((GameDir() + L"DistrictPlanner.oldgrade").c_str()) != INVALID_FILE_ATTRIBUTES) {   // test: the former check
                 float prev = eng::TerrainHeight(A.x, A.z);
                 for (int k = 1; k <= n; ++k) { float h2 = eng::TerrainHeight(A.x + (B.x - A.x) * k / n, A.z + (B.z - A.z) * k / n);
-                    if (fabsf(h2 - prev) / (L / n) > M.maxGrade * 1.2f) return false; prev = h2; }
+                    if (fabsf(h2 - prev) / (L / n) > gradeLim * 1.2f) return false; prev = h2; }
                 return true; }
             std::vector<float> h(n + 1); for (int k = 0; k <= n; ++k) h[k] = eng::TerrainHeight(A.x + (B.x - A.x) * k / n, A.z + (B.z - A.z) * k / n);
             const float step = L / n; const int w = std::max(1, std::min(n, (int)ceilf(60.0f / step)));
-            for (int k = 0; k + w <= n; ++k) if (fabsf(h[k + w] - h[k]) / (w * step) > M.maxGrade * 1.15f) return false;
+            for (int k = 0; k + w <= n; ++k) if (fabsf(h[k + w] - h[k]) / (w * step) > gradeLim * 1.15f) return false;
             const float tol = M.slopeW >= 60 ? 2.5f : 4.0f;
             for (int k = 0; k <= n; ++k) if (fabsf(h[k] - (h[0] + (h[n] - h[0]) * k / n)) > tol) return false;
             return true;
@@ -801,7 +802,7 @@ static void InfMakeRoute() {
     // straight-through joints (under 1.7 deg) are dropped so the legs are long straights: the route search leaves a
     // point every 50-90 m and a hairpin found no room for its arc (in game 2026-11-30: a 162 deg turn needed a 210 m
     // tangent, legs were 89 / 57 m - it stayed a spike). Never at a portal / station / join / water, pieces <= 500 m.
-    if (g_infSmooth && !railNet && pts.size() >= 3) {
+    if (g_infSmooth && pts.size() >= 3) {
         int dropped = 0;
         for (size_t i = 1; i + 1 < pts.size();) {
             const V3 &A = pts[i - 1], &B = pts[i], &C = pts[i + 1];
@@ -978,7 +979,7 @@ static void InfMakeRoute() {
     // as the legs allow (half of each, a bridge lead keeping 30 m straight at the bank), up to 250 m radius;
     // the arc's points are held by the smoothing.
     std::vector<V3> fixPts; g_infTightBanks.clear();
-    if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 3) {
+    if (g_infSmooth && !g_infFillets && pts.size() >= 3) {
         auto isLeadP = [&](const V3& p) { for (auto& l : leadIn) if (hypotf(l.x - p.x, l.z - p.z) < 0.5f) return true; return false; };
         auto plain = [&](size_t i) { return pts[i].y >= kInfWater && !tunTo[i] && !skipTo[i]; };
         int arcs = 0, cutCorners = 0;
@@ -1012,7 +1013,7 @@ static void InfMakeRoute() {
             // (a main arc under 15 + D was made straight later - a kink - and the inner line crossed the main one: the
             // broken double roads of 2026-12-11). A corner without room for it is cut instead of left sharp: the road
             // runs from the point before to the point after when that is free, dry and passes within 40 m of the corner.
-            const float Rfloor = std::max(30.0f, g_infParallel ? 17.0f + g_infParallelDist : 0.0f);
+            const float Rfloor = railNet ? 60.0f + (g_infParallel ? g_infParallelDist : 0.0f) : std::max(30.0f, g_infParallel ? 17.0f + g_infParallelDist : 0.0f);   // (rail: its own least radius, 60 m, and the inner track keeps it too)
             if (R < Rfloor || T < 8) {
                 const float cx2 = N.x - P.x, cz2 = N.z - P.z, cl2 = hypotf(cx2, cz2);
                 bool cut = false;
@@ -1045,7 +1046,7 @@ static void InfMakeRoute() {
         if (arcs || cutCorners) { Log("infrastructure: %d corners made one arc each, %d with no room cut (%zu -> %zu points)", arcs, cutCorners, pts.size(), np.size()); pts.swap(np); tunTo.swap(nt); skipTo.swap(ns); }
     }
     auto isLead = [&](const V3& p) { for (auto& l : leadIn) if (hypotf(l.x - p.x, l.z - p.z) < 0.5f) return true; return false; };
-    if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 3) {
+    if (g_infSmooth && !g_infFillets && pts.size() >= 3) {
         std::vector<V3> q; std::vector<char> fx, qt, qs;
         for (size_t i = 0; i + 1 < pts.size(); ++i) {
             const V3 &A = pts[i], &B = pts[i + 1];
