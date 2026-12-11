@@ -395,6 +395,9 @@ static std::vector<V3> g_infTightBanks;   // bridge banks a corner arc comes wit
 // a boulevard: the second carriageway may be of its own kind (tram on one side only) and a railway for trains may run
 // between the two (the game has no road with rails in it; two roads and a track side by side it takes, 16 m apart on)
 static std::vector<InfPiece> g_infMid; static int g_infKind2 = -1; static bool g_infMidRail = false;
+// the least distance between the axes of the two lines (in game 2026-12-11, one tight S-bend each: 18 m - road and rail between
+// the lanes 0 refused of 193; 16 m - 9 of 166; 13 m with the rail between - 17 of 76 rail pieces): the two lines of a bend need the room
+static const float kInfParallelMin = 18.0f;
 static std::vector<InfPiece> g_infRoute, g_infRoute2; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0, g_infTunnels = 0, g_infCuts = 0;
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
 // the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge piece from bank to bank.
@@ -2410,7 +2413,7 @@ void InfPanel() {
     if (g_infParallel) ImGui::SetItemTooltip("%s", T("Параллельная линия строится от дальнего конца: для односторонних дорог и путей движение по ней идёт навстречу основной."));
     if (g_infParallel) {
         ImGui::Indent(); ImGui::SetNextItemWidth(std::min(140.0f, ImGui::GetContentRegionAvail().x * 0.45f));
-        if (ImGui::InputFloat(NL(T("расстояние между осями, м")), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 10.0f, 200.0f); g_infRoute.clear(); SettingsSave(); }
+        if (ImGui::InputFloat(NL(T("расстояние между осями, м")), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, kInfParallelMin, 200.0f); g_infRoute.clear(); SettingsSave(); }
         ImGui::SetItemTooltip("%s", T("Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков."));
         if (g_infNet == 0) {
             ImGui::SetNextItemWidth(FitW(220));

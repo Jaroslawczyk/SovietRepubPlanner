@@ -407,7 +407,7 @@ void SettingsLoad() {
         std::string key = k;
         if (key == "sportMode") g_sportMode = std::clamp((int)v, 0, 2);
         else if (key == "infParallel") g_infParallel = v != 0;
-        else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 10.0f, 200.0f);
+        else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 18.0f, 200.0f);
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (InfSettingsRead(key, v)) {}

@@ -1445,6 +1445,26 @@ static void IcTest() {
     if (build) IcBuild();
 }
 
+// test: DistrictPlanner.railarc "x z" - rail arcs turning 90 deg of radius 40 / 60 / 80 / 120 m, cut into pieces of 12 / 20 /
+// 30 / 45 m (one row each, 150 m apart), the game's verdict per piece goes to the log ("instant build: ... BUILT / refused")
+static void RailArcTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.railarc";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    float x0 = 0, z0 = 0; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f", &x0, &z0); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    std::vector<eng::InstantJob> jobs; const float Rs[4] = { 40, 60, 80, 120 }, Ls[4] = { 12, 20, 30, 45 };
+    for (int ri = 0; ri < 4; ++ri) for (int li = 0; li < 4; ++li) {
+        const float R = Rs[ri], Lp = Ls[li], ox = x0 + li * 260.0f, oz = z0 + ri * 260.0f;
+        const int n = std::max(1, (int)lroundf(R * kPi / 2 / Lp));
+        auto pt = [&](float x, float z) { V3 p{ x, 0, z }; p.y = eng::TerrainHeight(x, z); return p; };
+        V3 prev = pt(ox, oz); V3 first = pt(ox + 60, oz);
+        auto add = [&](V3 a, V3 b, bool curve) { eng::InstantJob j; j.kind = 1; j.mgr = 0xf908; const InfKind& k = kInfRails[g_infRailKind]; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = a; j.b = b; j.curve = curve; jobs.push_back(j); };
+        add(prev, first, false); prev = first;
+        for (int q = 1; q <= n; ++q) { const float an = -kPi / 2 + (kPi / 2) * q / n; V3 p = pt(ox + 60 + R * cosf(an), oz + R + R * sinf(an)); add(prev, p, true); prev = p; }
+        Log("railarc row R %.0f piece %.0f m: %d arc pieces at %.0f %.0f", R, Lp, n, ox, oz);
+    }
+    eng::QueueInstant(jobs);
+}
 // test: DistrictPlanner.waterscan "x z half step" - the log gets a text map of the land (. / #: water) round x z
 static void WaterScanTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.waterscan";
@@ -1732,4 +1752,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); IcFreeTest(); IcTest(); IcPicking(); }
