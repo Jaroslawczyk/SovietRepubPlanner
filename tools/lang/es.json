@@ -961,5 +961,22 @@
  "Семафор для поездов и трамваев": "Semáforo para trenes y tranvías",
  "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Haga clic en una calle con vías por el lado que va hacia el semáforo. El tren o tranvía espera ante él mientras el tramo hasta el siguiente semáforo en el mismo sentido esté ocupado. Otro clic lo quita.",
  "Семафоров: %d": "Semáforos: %d",
- "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Semáforo sin electricidad: está apagado y todos circulan como sin señales. Necesita una subestación cerca del cruce."
+ "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Semáforo sin electricidad: está apagado y todos circulan como sin señales. Necesita una subestación cerca del cruce.",
+ "перекрёсток": "cruce",
+ "кольцо на 3 дороги": "glorieta, 3 vías",
+ "кольцо на 5 дорог": "glorieta, 5 vías",
+ "кольцо на 6 дорог": "glorieta, 6 vías",
+ "путепровод без съездов": "paso elevado sin rampas",
+ "кольцо-Т с путепроводом": "enlace glorieta en T",
+ "двухуровневое кольцо": "glorieta a dos niveles",
+ "гантель (ромб с двумя кольцами)": "pesa (diamante con dos glorietas)",
+ "Две дороги пересекаются в одном уровне, в одном узле — самая компактная.": "Dos vías se cruzan a nivel en un solo nodo: lo más compacto.",
+ "Круговое движение в одном уровне: главная дорога проходит через кольцо, вторая примыкает к нему с одной стороны.": "Glorieta a nivel: la vía principal atraviesa el anillo, la segunda se une por un lado.",
+ "Круговое движение в одном уровне на пять дорог (через 72°).": "Glorieta a nivel para cinco vías (cada 72°).",
+ "Круговое движение в одном уровне на шесть дорог (через 60°).": "Glorieta a nivel para seis vías (cada 60°).",
+ "Вторая дорога проходит над главной по мосту, без съездов между ними.": "La segunda vía pasa sobre la principal por un puente, sin rampas entre ellas.",
+ "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "La vía principal por un puente sobre el anillo, la segunda se une al anillo por un lado; cuatro rampas de la principal al anillo.",
+ "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "La vía principal por un puente sobre un gran anillo, la segunda atraviesa el anillo; cuatro rampas de la principal al anillo.",
+ "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Como un diamante, pero las rampas terminan en dos pequeñas glorietas en la segunda vía en lugar de cruces.",
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d tramos, %d rampas, %d puentes, ocupa %.0f × %.0f m"
 }

@@ -961,5 +961,22 @@
  "Семафор для поездов и трамваев": "Signal pour trains et tramways",
  "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Cliquez sur une route à rails du côté qui va vers le signal. Le train ou le tram attend devant tant que le tronçon jusqu'au signal suivant dans le même sens est occupé. Un nouveau clic retire le signal.",
  "Семафоров: %d": "Signaux : %d",
- "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Feu sans électricité : il est éteint et tout le monde roule comme sans panneaux. Il faut un poste électrique près du carrefour."
+ "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Feu sans électricité : il est éteint et tout le monde roule comme sans panneaux. Il faut un poste électrique près du carrefour.",
+ "перекрёсток": "carrefour",
+ "кольцо на 3 дороги": "giratoire, 3 routes",
+ "кольцо на 5 дорог": "giratoire, 5 routes",
+ "кольцо на 6 дорог": "giratoire, 6 routes",
+ "путепровод без съездов": "passage supérieur sans bretelles",
+ "кольцо-Т с путепроводом": "échangeur giratoire en T",
+ "двухуровневое кольцо": "giratoire à deux niveaux",
+ "гантель (ромб с двумя кольцами)": "haltère (losange à deux giratoires)",
+ "Две дороги пересекаются в одном уровне, в одном узле — самая компактная.": "Deux routes se croisent à niveau en un seul nœud - le plus compact.",
+ "Круговое движение в одном уровне: главная дорога проходит через кольцо, вторая примыкает к нему с одной стороны.": "Giratoire à niveau : la route principale traverse l'anneau, la seconde s'y raccorde d'un côté.",
+ "Круговое движение в одном уровне на пять дорог (через 72°).": "Giratoire à niveau pour cinq routes (tous les 72°).",
+ "Круговое движение в одном уровне на шесть дорог (через 60°).": "Giratoire à niveau pour six routes (tous les 60°).",
+ "Вторая дорога проходит над главной по мосту, без съездов между ними.": "La seconde route passe sur un pont au-dessus de la principale, sans bretelles entre elles.",
+ "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "La route principale sur un pont au-dessus de l'anneau, la seconde s'y raccorde d'un côté ; quatre bretelles de la principale vers l'anneau.",
+ "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "La route principale sur un pont au-dessus d'un grand anneau, la seconde traverse l'anneau ; quatre bretelles de la principale vers l'anneau.",
+ "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Comme un losange, mais les bretelles aboutissent à deux petits giratoires sur la seconde route au lieu de carrefours.",
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s : %d tronçons, %d bretelles, %d ponts, occupe %.0f × %.0f m"
 }

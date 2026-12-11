@@ -1824,6 +1824,7 @@ static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, s
 // pieces keep their designed heights.
 static const float kBedFlat = 12.0f;
 static std::vector<eng::InstantJob> g_tunnels, g_tunRest; static bool g_tunWait = false;   // tunnels built first, the rest after
+struct BedSample { float x, z, dx, dz, y; }; static std::vector<BedSample> g_bedSamples;   // the grade at piece middles (test DistrictPlanner.bedcheck)
 static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     float ox = 0, oz = 0, step = 0;
     if (!eng::TerrainGrid(ox, oz, step)) { Log("bed: no terrain grid"); return; }
@@ -1875,6 +1876,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     std::map<std::pair<int, int>, Cell> cells;
     std::map<std::pair<int, int>, float> deck;      // under bridges: ground not above the deck
     V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f }; int beds = 0;
+    g_bedSamples.clear();
     for (size_t i = 0; i < jobs.size(); ++i) {
         auto& j = jobs[i]; if (j.kind != 1) continue;
         const float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z);
@@ -1884,6 +1886,8 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         if (L < 1) continue;
         const float ya = N[ends[i].first].y, yb = N[ends[i].second].y; const int n = (int)shape.size() - 1;
         const bool bridge = j.lineType == 10;
+        if (!bridge && n >= 2) { const V3& M = shape[n / 2]; const V3& M1 = shape[n / 2 + 1]; const float l = std::max(0.01f, hypotf(M1.x - M.x, M1.z - M.z));
+            g_bedSamples.push_back({ M.x, M.z, (M1.x - M.x) / l, (M1.z - M.z) / l, ya + (yb - ya) * (n / 2) / (float)n }); }
         for (int k = 0; k <= n; ++k) {
             const float t = (float)k / std::max(1, n), y = ya + (yb - ya) * t; const V3& P = shape[k];
             const float reach = bridge ? 13.0f : kBedFlat + std::max(10.0f, 2 * fabsf(y - eng::TerrainHeight(P.x, P.z)) + 8);
@@ -2406,6 +2410,16 @@ void SettingsPanel();
 // test: DistrictPlanner.uitest = "tr <km> <passengers a day>" | "inf" | "set" | "off" - opens a panel (screenshots)
 static void UiTestTick() {
     static DWORD last = 0; if (GetTickCount() - last < 1000) return; last = GetTickCount();
+    {   std::wstring fb = GameDir() + L"DistrictPlanner.bedcheck";     // test: how flat the ground under the last built bed is
+        if (GetFileAttributesW(fb.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(fb.c_str())) {
+            float across = 0, grade = 0, sum = 0; int n = 0, off = 0;
+            for (auto& b : g_bedSamples) {
+                const float gm = eng::TerrainHeight(b.x, b.z), gl = eng::TerrainHeight(b.x - b.dz * 6, b.z + b.dx * 6), gr = eng::TerrainHeight(b.x + b.dz * 6, b.z - b.dx * 6);
+                across = std::max(across, fabsf(gl - gr)); grade = std::max(grade, fabsf(gm - b.y)); sum += fabsf(gm - b.y); ++n; off += fabsf(gm - b.y) > 0.5f;
+            }
+            Log("bedcheck: %d piece middles, ground across +-6 m differs up to %.2f m, off the grade up to %.2f m (mean %.2f, %d over 0.5 m)", n, across, grade, n ? sum / n : 0.0f, off);
+        }
+    }
     {   std::wstring fg = GameDir() + L"DistrictPlanner.goto";         // test: "x z" - the view flies there
         if (FILE* f = _wfopen(fg.c_str(), L"r")) { float x, z; int n = fscanf(f, "%f %f", &x, &z); fclose(f); DeleteFileW(fg.c_str()); if (n == 2) ViewGoTo(x, z); }
     }

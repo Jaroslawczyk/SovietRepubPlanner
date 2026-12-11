@@ -11,10 +11,18 @@
 // road's middle is refused). Curved ramps are chains of arc pieces (curve = true continues the tangent of the piece
 // before it), each leg between two waypoints a biarc - the same as the rail routes.
 
-enum { IC_CLOVER, IC_PARCLO, IC_DIAMOND, IC_T, IC_ROUND, IC_TRUMPET, IC_PARCLO_B, IC_HALFDIAMOND, IC_CLOVERDIAG, IC_STAR5, IC_STAR6, IC_N };
+// (the kinds and what the game cannot take: docs/interchanges.md, research 2026-12-10)
+enum { IC_CLOVER, IC_PARCLO, IC_DIAMOND, IC_T, IC_ROUND, IC_TRUMPET, IC_PARCLO_B, IC_HALFDIAMOND, IC_CLOVERDIAG, IC_STAR5, IC_STAR6,
+    IC_CROSS, IC_ROUND3, IC_ROUND5, IC_ROUND6, IC_OVERPASS, IC_STAR3, IC_STAR4, IC_DUMBBELL, IC_N };
+// the order of the icon grid: simple to complex
+static const int kIcOrder[IC_N] = { IC_CROSS, IC_T, IC_ROUND3, IC_ROUND, IC_ROUND5, IC_ROUND6, IC_OVERPASS, IC_HALFDIAMOND, IC_DIAMOND,
+    IC_DUMBBELL, IC_TRUMPET, IC_STAR3, IC_STAR4, IC_STAR5, IC_STAR6, IC_PARCLO, IC_PARCLO_B, IC_CLOVERDIAG, IC_CLOVER };
+static bool IcRingKind(int t) { return t == IC_ROUND || t == IC_ROUND3 || t == IC_ROUND5 || t == IC_ROUND6 || t == IC_STAR3 || t == IC_STAR4 || t == IC_STAR5 || t == IC_STAR6; }
 static const char* kIcName[IC_N] = { "клеверный лист («бабочка»)", "полуклеверный лист", "ромб", "Т-образная", "кольцо", "труба",
     "полуклеверный лист (петли с другой стороны)", "полуромб", "диагональный клевер (петли + ромб)",
-    "кольцо с путепроводом, 5 сторон", "кольцо с путепроводом, 6 сторон" };
+    "кольцо с путепроводом, 5 сторон", "кольцо с путепроводом, 6 сторон",
+    "перекрёсток", "кольцо на 3 дороги", "кольцо на 5 дорог", "кольцо на 6 дорог", "путепровод без съездов",
+    "кольцо-Т с путепроводом", "двухуровневое кольцо", "гантель (ромб с двумя кольцами)" };
 static const char* kIcTip[IC_N] = {
     "Главная дорога внизу, вторая — над ней по мосту; четыре петли и четыре внешних съезда: все повороты без пересечений.",
     "Как «бабочка», но петли и съезды только с одной стороны второй дороги — вдвое меньше места.",
@@ -26,7 +34,15 @@ static const char* kIcTip[IC_N] = {
     "Вторая дорога по мосту над главной, два съезда только с одной стороны — как половина ромба.",
     "Петли в двух противоположных четвертях, в двух других — прямые съезды ромбом; меньше места, чем у «бабочки».",
     "Пять дорог: главная идёт по мосту над кольцом, три другие примыкают к кольцу; четыре съезда с главной на кольцо.",
-    "Шесть дорог (через 60°): главная по мосту над кольцом, четыре другие примыкают к кольцу; четыре съезда с главной на кольцо." };
+    "Шесть дорог (через 60°): главная по мосту над кольцом, четыре другие примыкают к кольцу; четыре съезда с главной на кольцо.",
+    "Две дороги пересекаются в одном уровне, в одном узле — самая компактная.",
+    "Круговое движение в одном уровне: главная дорога проходит через кольцо, вторая примыкает к нему с одной стороны.",
+    "Круговое движение в одном уровне на пять дорог (через 72°).",
+    "Круговое движение в одном уровне на шесть дорог (через 60°).",
+    "Вторая дорога проходит над главной по мосту, без съездов между ними.",
+    "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.",
+    "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.",
+    "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге." };
 static bool g_icPick = false, g_icPlaced = false, g_icExisting = true, g_icDual = false;
 static bool g_icMainDual = false;
 static int g_icKind = -1;                      // road kind of the interchange (-1: as the route's)
@@ -41,7 +57,7 @@ struct IcV { float x, z; };
 // already built"): its axis traced from the centre either way (arc length 0 at the centre), and the distance between
 // its two lines when it is a pair (0: not detected - the slider's distance)
 static std::vector<IcV> g_icAxis; static std::vector<float> g_icAxisS; static float g_icMainD = 0; static bool g_icMainOneLane = false;   // the built main road is one-lane (type 8)
-struct IcPiece { V3 a, b; float ha = 0, hb = 0; bool bridge = false, curve = false; int road = 0; IcV flow{ 0, 0 }; int mainEnd = 0; };   // mainEnd: 1 a, 2 b on a built main road   // flow: traffic direction of a one-way piece (0: both ways)   // road: 0 main, 1 second, 2 ramp, 3 ring
+struct IcPiece { V3 a, b; float ha = 0, hb = 0; bool bridge = false, curve = false; int road = 0; IcV flow{ 0, 0 }; int mainEnd = 0; bool arm = false; };   // arm: a plain road leaving the design (not in its footprint)   // mainEnd: 1 a, 2 b on a built main road   // flow: traffic direction of a one-way piece (0: both ways)   // road: 0 main, 1 second, 2 ramp, 3 ring
 // Rail junctions (user, 2026-12-01: "the same for rail - the ones rail has"): a flyover (one line over the other on a
 // rail bridge, no track between them), a branch (one switch off the main line) and a triangle (wye: two switches,
 // both directions of the main line into the branch)
@@ -267,18 +283,18 @@ static void IcGenerate() {
     IcV C{ g_icC.x, g_icC.z }, m{ cosf(a0), sinf(a0) }, s{ cosf(a0 + th), sinf(a0 + th) };
     // The main road may be a pair too (user 2026-12-02: "two dual roads"): lines at -DM/2 / +DM/2 of its axis; the
     // second road's bridges then span both (Bh grows by the half distance measured along the second road)
-    const bool mdual = g_icMainDual && g_icType != IC_ROUND && g_icType != IC_T && g_icType != IC_TRUMPET && g_icType != IC_STAR5 && g_icType != IC_STAR6;
+    const bool mdual = g_icMainDual && !IcRingKind(g_icType) && g_icType != IC_T && g_icType != IC_TRUMPET && g_icType != IC_CROSS;
     const float DM = mdual ? (g_icExisting && g_icMainD > 0 ? g_icMainD : g_icDualD) : 0;
     IcV nM{ -m.z, m.x };                                             // left of the main road
     const float sn = icDot(s, nM);                                   // sin of the crossing angle
-    const float H = g_icHeight, Bh = (g_icBh > 0 ? g_icBh : 45) + DM / (2 * std::max(0.3f, fabsf(sn))), Lr = H / kIcSizeGrade[g_icSize];            // bridge half length (at +-20 m the embankment slope reached the road below - refused), ramp length (7 %)
+    const float H = g_icHeight, Bh = (g_icBh > 0 ? g_icBh : 30) + DM / (2 * std::max(0.3f, fabsf(sn))), Lr = H / kIcSizeGrade[g_icSize];            // bridge half length (at +-20 m the embankment slope reached the road below - refused; +-30 built since the bed levels the ground, 2026-12-10; was 45), ramp length (7 %)
     const float r = g_icRadius, g = 16, st = g_icStretch;   // g: loop to road axis gap (road 12 m + ramp 8 m)
     auto hS = [&](float q) { float d = fabsf(q); return d <= Bh ? H : d < Bh + Lr ? H * (1 - (d - Bh) / Lr) : 0.0f; };
     auto zero = [](float) { return 0.0f; };
     // The second road may be a pair of parallel roads (user, 2026-11-30: "a parallel button - then 2 roads count, not
     // 1"): lines at -D/2 (side -1) and +D/2 (side +1) of its axis, each over the main road on its own bridge; a ramp
     // on one side of the second road joins the line on that side. Cs(side) = where the main road meets that line.
-    const bool dual = g_icDual && g_icType != IC_ROUND && g_icType != IC_STAR5 && g_icType != IC_STAR6;
+    const bool dual = g_icDual && !IcRingKind(g_icType) && g_icType != IC_DUMBBELL;
     const float D = dual ? g_icDualD : 0;
     IcV nS{ -s.z, s.x };                                             // left of the second road
     const float mn = icDot(m, nS);
@@ -337,7 +353,7 @@ static void IcGenerate() {
             // a short stub off the road at an obtuse angle (45 deg to it), one arc of one radius, the same stub into the
             // other road - symmetric, the arc's centre on the bisector; its radius follows from the stubs (R = the point
             // where the stub's normal meets the bisector), the stubs start where the radius is the loop's or wider.
-            const float bmin = std::max(24.0f, Bh + 25 + 15 * st), stub = 35, th = 55 * kPi / 180;   // (20 m stubs: the arc ran 14 m from the second road's embankment - refused)
+            const float bmin = std::max(24.0f, Bh + 40 + 15 * st), stub = 35, th = 55 * kPi / 180;   // (20 m stubs: the arc ran 14 m from the second road's embankment - refused)   // (Bh + 25 with the 30 m bridge: two loop stubs 32 m past the abutment refused, 2026-12-10)
             const IcV d0 = rot(e1, sT * th), d1 = rot({ -e2.x, -e2.z }, -sT * th);
             const IcV n0{ -d0.z * sT, d0.x * sT };                       // toward the arc's centre
             float q = bmin, Rl = R;
@@ -439,7 +455,9 @@ static void IcGenerate() {
             if (sd) setFlow(n0, sd < 0 ? s : IcV{ -s.x, -s.z });
         }
     } else if (g_icType == IC_DIAMOND || g_icType == IC_HALFDIAMOND) {
-        float Dm = 100 * st + D, Ds = Bh + Lr + 30 * st;   // compact (user 2026-12-02: "too huge, stretched over the whole field")   // the ramp keeps clear of the second road's embankment
+        // compressed (user 2026-12-10, photos of real diamonds: the ramps climb to the crossing road): each ramp ends on the
+        // second road's embankment, not past its foot - as the cloverleaf loops do (built on embankments since 2026-12-01)
+        float Dm = 100 * st + D, Ds = Bh + 25 + 20 * st;   // compact (user 2026-12-02: "too huge, stretched over the whole field")   // the ramp keeps clear of the second road's embankment
         float DmMax = Dm;
         for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) {
             if (g_icType == IC_HALFDIAMOND && j < 0) continue;
@@ -449,10 +467,10 @@ static void IcGenerate() {
             cutMAt(A, sm); cutSAt(sd, B);
             // directions along the roads (toward the centre on the main one, outward on the second): the 50 deg turn
             // then sets which side the ramp leaves and meets them (a chord direction crossed the second road)
-            { size_t r0 = ramps.size(); IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, 0, ramps, false, true, std::max(30.0f, 50 * st)); rampFlow(r0, { -m.x * i, -m.z * i }, { s.x * j, s.z * j }); } ++nRamps;
+            { size_t r0 = ramps.size(); IcRamp({ { A, { -m.x * i, -m.z * i } }, { B, { s.x * j, s.z * j } } }, 0, hS(Ds), ramps, false, true, std::max(30.0f, 50 * st)); rampFlow(r0, { -m.x * i, -m.z * i }, { s.x * j, s.z * j }); } ++nRamps;
         }
         mainExt = DmMax + 30;
-        for (int sd : sides) { size_t n0 = g_icPieces.size(); IcLine(Cs(sd), s, -(Ds + 30), Ds + 30, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr }); if (sd) setFlow(n0, sd < 0 ? s : IcV{ -s.x, -s.z }); }
+        for (int sd : sides) { size_t n0 = g_icPieces.size(); IcLine(Cs(sd), s, -(std::max(Ds, Bh + Lr) + 30), std::max(Ds, Bh + Lr) + 30, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr }); if (sd) setFlow(n0, sd < 0 ? s : IcV{ -s.x, -s.z }); }
     } else if (g_icType == IC_T) {
         // (the small size, 36 m arms, left the ramp's 35 m start stub and its end stub crossing each other: it ran round
         // in a loop - refused, 2026-12-04; the arms are 40 + 35 st m at least and the end stub 25 m)
@@ -499,13 +517,13 @@ static void IcGenerate() {
         const float farQ = qR + 160;
         IcLine(CF, s, qF, farQ, cutS[sdF], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
         if (dual) IcLine(CR, s, qR, farQ, cutS[sdR], zero, 0, 1, g_icPieces);
-    } else if (g_icType == IC_STAR5 || g_icType == IC_STAR6) {
+    } else if (g_icType == IC_STAR5 || g_icType == IC_STAR6 || g_icType == IC_STAR3 || g_icType == IC_STAR4) {
         // 5 / 6 sides (user 2026-12-02: "not only 4 entries - 5 and 6 sides too"): a ring at grade, the main road over it
         // on a bridge, the other roads joining the ring; four ramps from the main road (beyond its embankments) to the
         // ring beside it
-        const float R = std::max(40.0f, 50 * st + 10), BhR = R + 45, rampA = 40;   // (25 deg: the ramps ran beside the main road's embankment - both embankment pieces refused)
+        const float R = std::max(40.0f, 50 * st + 10), BhR = R + 30, rampA = 40;   // (25 deg: the ramps ran beside the main road's embankment - both embankment pieces refused)
         auto hR = [&](float q) { float d = fabsf(q); return d <= BhR ? H : d < BhR + Lr ? H * (1 - (d - BhR) / Lr) : 0.0f; };
-        const std::vector<float> legs = g_icType == IC_STAR5 ? std::vector<float>{ 90, -120, -60 } : std::vector<float>{ 60, 120, -120, -60 };
+        const std::vector<float> legs = g_icType == IC_STAR5 ? std::vector<float>{ 90, -120, -60 } : g_icType == IC_STAR3 ? std::vector<float>{ std::max(60.0f, g_icAngle) } : g_icType == IC_STAR4 ? std::vector<float>{ std::max(60.0f, g_icAngle), std::max(60.0f, g_icAngle) - 180 } : std::vector<float>{ 60, 120, -120, -60 };
         std::vector<float> nodes;                                         // ring joints, degrees from the main road
         for (float a : legs) nodes.push_back(fmodf(a + 360, 360));
         for (float a : { rampA, -rampA, 180 - rampA, 180 + rampA }) nodes.push_back(fmodf(a + 360, 360));
@@ -528,27 +546,77 @@ static void IcGenerate() {
             }
         }
         IcLine(C, m, -(qP + 60), qP + 60, cut, hR, BhR, 1, g_icPieces, { -(BhR + Lr), BhR + Lr });
-    } else {                                    // roundabout: a 16-sided ring, four arms ending on its corners
-        const int N = 16; float R = std::max(32.0f, r * st);
-        std::vector<IcV> ring;
-        for (int k = 0; k < N; ++k) { float al = a0 + 2 * kPi * k / N; ring.push_back(icAdd(C, { cosf(al), sinf(al) }, R)); }
-        for (int k = 0; k < N; ++k) { IcPiece p; p.a = icW(ring[k]); p.b = icW(ring[(k + 1) % N]); p.road = 3; g_icPieces.push_back(p); }
-        for (float ang : { 0.0f, th, kPi, kPi + th }) {
-            int best = 0; float bd = 1e9f;
-            for (int k = 0; k < N; ++k) { float al = 2 * kPi * k / N; float d = fabsf(remainderf(al - ang, 2 * kPi)); if (d < bd) { bd = d; best = k; } }
-            float al = a0 + 2 * kPi * best / N; IcV dir{ cosf(al), sinf(al) };
-            IcPiece p; p.a = icW(icAdd(C, dir, R + 80)); p.b = icW(ring[best]); p.road = (ang == 0 || ang == kPi) ? 0 : 1;   // arm: from outside to the ring's corner
-            g_icPieces.push_back(p);
+    } else if (g_icType == IC_CROSS) {
+        // a plain crossing at grade (docs/interchanges.md): the main road cut at the node, each arm of the second road one
+        // piece built FROM the node outward (a piece starting in a road's middle makes a T there; ending there - refused)
+        const float L = std::min(140.0f, 70 + 50 * st);
+        for (int sd : sides) {
+            const IcV P = Cs(sd); cutMAt(P);
+            for (int j = -1; j <= 1; j += 2) { IcPiece pc; pc.a = icW(P); pc.b = icW(icAdd(P, s, j * L)); pc.road = 2; pc.arm = true; ramps.push_back(pc); }
         }
+        mainExt = L + D;
+    } else if (g_icType == IC_OVERPASS) {
+        for (int sd : sides) { size_t n0 = g_icPieces.size(); IcLine(Cs(sd), s, -(Bh + Lr + 30), Bh + Lr + 30, cutS[sd], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr }); if (sd) setFlow(n0, sd < 0 ? s : IcV{ -s.x, -s.z }); }
+        mainExt = Bh + 60 + DM;
+    } else if (g_icType == IC_DUMBBELL) {
+        // a diamond whose two crossings on the second road are small rings at grade just past its embankments; each ring
+        // takes the second road through and the two ramps from the main road on its side
+        const float Rr = std::max(32.0f, 35 * st), Dr = Bh + Lr + Rr + 8,   // (R 25: its 13 m pieces refused; the plain ring's R 32 builds)
+             Dm = std::max(60.0f, 90 * st) + DM / 2;
+        auto ringAt = [&](IcV B, const std::vector<IcV>& dirs) {   // nodes where the given directions leave the centre, chords >= 10 m
+            std::vector<float> nd; for (IcV d : dirs) nd.push_back(atan2f(d.z, d.x));
+            std::sort(nd.begin(), nd.end());
+            const float step = std::max(22.5f * kPi / 180, 2 * asinf(std::min(1.0f, 6.0f / Rr)));
+            std::vector<float> ang;
+            for (size_t k = 0; k < nd.size(); ++k) { const float a = nd[k], b = k + 1 < nd.size() ? nd[k + 1] : nd[0] + 2 * kPi; ang.push_back(a);
+                const int n = std::max(1, (int)floorf((b - a) / step + 0.01f)); for (int q = 1; q < n; ++q) ang.push_back(a + (b - a) * q / n); }
+            for (size_t k = 0; k < ang.size(); ++k) { const float a1 = ang[k], a2 = ang[(k + 1) % ang.size()];
+                IcPiece p; p.a = icW(icAdd(B, { cosf(a1), sinf(a1) }, Rr)); p.b = icW(icAdd(B, { cosf(a2), sinf(a2) }, Rr)); p.road = 3; g_icPieces.push_back(p); }
+        };
+        for (int j = -1; j <= 1; j += 2) {
+            const IcV B = icAdd(C, s, j * Dr), toC{ -s.x * j, -s.z * j };
+            std::vector<IcV> dirs{ toC, { -toC.x, -toC.z } };
+            for (int i = -1; i <= 1; i += 2) {
+                const IcV u = icNorm(icAdd(IcV{ m.x * i, m.z * i }, toC, 0.6f));   // the ramp's node: toward the main road's side
+                dirs.push_back(u);
+                const IcV Q = icAdd(B, u, Rr), tq = icDot({ -u.z, u.x }, toC) < 0 ? IcV{ -u.z, u.x } : IcV{ u.z, -u.x };   // ring tangent away from the bridge
+                const int sm = sideM({ s.x * j, s.z * j });
+                const IcV A = onM(icAdd(C, m, i * Dm), sm); cutMAt(A, sm);
+                size_t r0 = ramps.size(); IcRamp({ { A, { -m.x * i, -m.z * i } }, { Q, tq } }, 0, 0, ramps, false, true, std::max(30.0f, 40 * st), 25); rampFlow(r0, { -m.x * i, -m.z * i }, { s.x * j, s.z * j }); ++nRamps;
+            }
+            ringAt(B, dirs);
+            { IcPiece p; p.a = icW(icAdd(C, s, j * (Dr + Rr))); p.b = icW(icAdd(C, s, j * (Dr + Rr + 80))); p.road = 2; p.arm = true; ramps.push_back(p); }   // the second road on beyond the ring, FROM its node (ending on a ring node: refused)
+        }
+        IcLine(C, s, -(Dr - Rr), Dr - Rr, cutS[0], hS, Bh, 1, g_icPieces, { -(Bh + Lr), Bh + Lr });
+        mainExt = Dm + 50;
+    } else {                                    // roundabouts at grade: a ring with nodes where the arms meet it
+        float R = std::max(32.0f, r * st);
+        std::vector<float> arms;     // degrees from the main road; 0 / 180 are the main road
+        if (g_icType == IC_ROUND3) arms = { 0, 180, std::max(45.0f, g_icAngle) };
+        else if (g_icType == IC_ROUND5) arms = { 0, 72, 144, 216, 288 };
+        else if (g_icType == IC_ROUND6) arms = { 0, 60, 120, 180, 240, 300 };
+        else arms = { 0, g_icAngle, 180, 180 + g_icAngle };
+        std::vector<float> nd = arms; std::sort(nd.begin(), nd.end());
+        // (the old 16-sided ring: 22.5 deg pieces, 12.5 m at R 32 - built 20/20. In game 2026-12-10: pieces of 8-11 m were
+        // refused; with 30 deg pieces all six arms of the 6-road ring were refused, with 20-24 deg they build. So pieces
+        // of 24 deg at most, and the ring wide enough for 12.5 m pieces.)
+        std::vector<float> ang; float dMin = 360;
+        for (size_t k = 0; k < nd.size(); ++k) { const float a = nd[k], b = k + 1 < nd.size() ? nd[k + 1] : nd[0] + 360; ang.push_back(a);
+            const int n = std::max(1, (int)ceilf((b - a) / 24.0f - 0.01f)); dMin = std::min(dMin, (b - a) / n); for (int q = 1; q < n; ++q) ang.push_back(a + (b - a) * q / n); }
+        R = std::max(R, 6.25f / sinf(dMin * kPi / 360));
+        auto ringP = [&](float aDeg) { const float al = a0 + aDeg * kPi / 180; return icAdd(C, { cosf(al), sinf(al) }, R); };
+        for (size_t k = 0; k < ang.size(); ++k) { IcPiece p; p.a = icW(ringP(ang[k])); p.b = icW(ringP(ang[(k + 1) % ang.size()])); p.road = 3; g_icPieces.push_back(p); }
+        for (float a : arms) { const float al = a0 + a * kPi / 180;   // arm: a T off the ring's node
+            IcPiece p; p.a = icW(ringP(a)); p.b = icW(icAdd(C, { cosf(al), sinf(al) }, R + 80)); p.road = 2; p.arm = true; g_icPieces.push_back(p); }   // (from the ring's node outward: arms ending on it were refused - 5 of 6 at 6 roads, 2026-12-10)
         nRamps = 0;
     }
-    if (g_icType != IC_ROUND && g_icType != IC_STAR5 && g_icType != IC_STAR6 && !g_icExisting) for (int sm : mdual ? std::vector<int>{ -1, 1 } : std::vector<int>{ 0 })
+    if (!IcRingKind(g_icType) && !g_icExisting) for (int sm : mdual ? std::vector<int>{ -1, 1 } : std::vector<int>{ 0 })
         { size_t n0 = g_icPieces.size(); IcLine(onM(C, sm), m, -mainExt, mainExt, cutMs[sm], zero, 0, 0, g_icPieces); if (sm) setFlow(n0, sm < 0 ? m : IcV{ -m.x, -m.z }); }
     g_icPieces.insert(g_icPieces.end(), ramps.begin(), ramps.end());
     // A built main road is seldom straight (user 2026-12-04: the plan stood straight beside a built curved pair): the
     // design is laid out along the straight m through C, then each ramp end on a main line is moved onto the built line
     // at the same arc length (its normal offset kept) - see below. Not when the user turned or moved the design off it.
-    if (g_icExisting && g_icAxis.size() >= 2 && g_icType != IC_ROUND && g_icType != IC_STAR5 && g_icType != IC_STAR6) {
+    if (g_icExisting && g_icAxis.size() >= 2 && !IcRingKind(g_icType)) {
         size_t i0 = 0; for (size_t k = 0; k < g_icAxisS.size(); ++k) if (fabsf(g_icAxisS[k]) < fabsf(g_icAxisS[i0])) i0 = k;
         const IcV A0 = g_icAxis[i0];
         const IcV t0 = icNorm(i0 + 1 < g_icAxis.size() ? icAdd(g_icAxis[i0 + 1], g_icAxis[i0], -1) : icAdd(g_icAxis[i0], g_icAxis[i0 - 1], -1));
@@ -623,10 +691,16 @@ static void IcGenerate() {
         }
     }
     int nBridge = 0; for (auto& p : g_icPieces) nBridge += p.bridge;
-    char b[200]; snprintf(b, sizeof(b), T("%s: %d кусков, съездов %d, мостов %d"), T(kIcName[g_icType]), (int)g_icPieces.size(), nRamps, nBridge);
+    // the footprint (user 2026-12-10: "more compact"): ramps, rings, embankments and bridges along / across the main road
+    float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+    for (auto& p : g_icPieces) if (!p.arm && (p.road >= 2 || p.bridge || p.ha > 0.5f || p.hb > 0.5f)) for (const V3* w : { &p.a, &p.b }) {
+        const IcV d{ w->x - C.x, w->z - C.z }; const float u = icDot(d, m), v = icDot(d, nM);
+        u0 = std::min(u0, u); u1 = std::max(u1, u); v0 = std::min(v0, v); v1 = std::max(v1, v); }
+    if (u0 > u1) u0 = u1 = v0 = v1 = 0;
+    char b[240]; snprintf(b, sizeof(b), T("%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м"), T(kIcName[g_icType]), (int)g_icPieces.size(), nRamps, nBridge, u1 - u0, v1 - v0);
     g_icNote = b;
-    Log("interchange %d at %.0f %.0f dir %.0f angle %.0f stretch %.2f radius %.0f dual %.0f: %d pieces, %d ramps, %d bridge pieces",
-        g_icType, C.x, C.z, g_icDir, g_icAngle, g_icStretch, g_icRadius, D, (int)g_icPieces.size(), nRamps, nBridge);
+    Log("interchange %d at %.0f %.0f dir %.0f angle %.0f stretch %.2f radius %.0f dual %.0f: %d pieces, %d ramps, %d bridge pieces, footprint %.0f x %.0f m",
+        g_icType, C.x, C.z, g_icDir, g_icAngle, g_icStretch, g_icRadius, D, (int)g_icPieces.size(), nRamps, nBridge, u1 - u0, v1 - v0);
 }
 
 static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<eng::InstantJob>& jobs);
@@ -1076,6 +1150,88 @@ static void PlanJobsIc(std::vector<eng::InstantJob>& out) {
         out.push_back(q); }
 }
 
+// Icons of the kinds (user 2026-12-10: "tell them apart without reading"): a top view drawn in code in the style of the
+// Dutch Wikimedia schematics (Knooppunt_*.png, docs/interchanges.md): blue roads with a light edge, the upper road drawn
+// over the lower one with red bridge marks. Main road across, second road up-down, y down; unit square [-1, 1].
+static void IcIcon(ImDrawList* dl, ImVec2 o, float sz, int type, bool rail) {
+    const float h = sz / 2, cx = o.x + h, cy = o.y + h, k = h * 0.92f;
+    auto P = [&](float x, float y) { return ImVec2(cx + x * k, cy + y * k); };
+    const float w = std::max(2.0f, sz / 20);
+    const ImU32 edge = IM_COL32(190, 200, 240, 255), fill = rail ? IM_COL32(120, 95, 75, 255) : IM_COL32(60, 85, 190, 255), mark = IM_COL32(225, 70, 50, 255);
+    auto line = [&](std::vector<ImVec2> pts, float th) {
+        dl->AddPolyline(pts.data(), (int)pts.size(), edge, 0, th + 2);
+        dl->AddPolyline(pts.data(), (int)pts.size(), fill, 0, th); };
+    auto seg = [&](float x1, float y1, float x2, float y2, float th = 0) { line({ P(x1, y1), P(x2, y2) }, th > 0 ? th : w); };
+    auto arc = [&](float ox, float oy, float r, float a0, float a1, float th = 0) {   // degrees, y down
+        std::vector<ImVec2> pts; const int n = std::max(6, (int)(fabsf(a1 - a0) / 10));
+        for (int q = 0; q <= n; ++q) { const float a = (a0 + (a1 - a0) * q / n) * kPi / 180; pts.push_back(P(ox + cosf(a) * r, oy + sinf(a) * r)); }
+        line(pts, th > 0 ? th : w * 0.8f); };
+    auto bridge = [&](float x, float y, bool vertical, float half = 0.16f) {   // red edges of a bridge carrying a road over
+        const float e = (w / 2 + 2) / k;
+        if (vertical) { dl->AddLine(P(x - e, y - half), P(x - e, y + half), mark, 2); dl->AddLine(P(x + e, y - half), P(x + e, y + half), mark, 2); }
+        else { dl->AddLine(P(x - half, y - e), P(x + half, y - e), mark, 2); dl->AddLine(P(x - half, y + e), P(x + half, y + e), mark, 2); } };
+    auto over = [&]() { seg(0, -1, 0, 1, w * 1.2f); bridge(0, 0, true); };       // the second road over the main one
+    auto loop = [&](int i, int j) { arc(i * 0.24f, j * 0.24f, 0.17f, 0, 360); };
+    auto outer = [&](int i, int j) {   // outer ramp of a cloverleaf quadrant: a concave arc from far out on one road to the other
+        const float a0 = i > 0 ? 180.0f : 0.0f, a1 = j > 0 ? 270.0f : 90.0f; float b = a1; if (fabsf(b - a0) > 180) b -= 360;
+        arc(i * 1.0f, j * 1.0f, 0.8f, a0, b); };
+    auto dramp = [&](int i, int j, float yEnd = 0.55f) { line({ P(i * 0.95f, j * 0.05f), P(i * 0.5f, j * 0.16f), P(i * 0.14f, j * yEnd) }, w * 0.8f); };
+    auto ringArms = [&](float r, std::vector<float> arms) { for (float a : arms) { const float t = a * kPi / 180; seg(cosf(t) * r, -sinf(t) * r, cosf(t), -sinf(t)); } arc(0, 0, r, 0, 360, w); };
+    dl->AddRectFilled(o, ImVec2(o.x + sz, o.y + sz), IM_COL32(235, 238, 230, 255), 4);
+    if (rail) {
+        if (type == IR_CROSS) { seg(-1, 0, 1, 0); over(); }
+        else if (type == IR_BRANCH) { seg(-1, 0.3f, 1, 0.3f); arc(-0.5f, -1.6f, 1.9f, 90, 50); }
+        else { seg(-1, 0.4f, 1, 0.4f); seg(0, -1, 0, -0.35f); arc(-0.75f, -0.35f, 0.75f, 0, 90); arc(0.75f, -0.35f, 0.75f, 180, 90); }
+        return;
+    }
+    switch (type) {
+    case IC_CROSS: seg(-1, 0, 1, 0); seg(0, -1, 0, 1); break;
+    case IC_T: seg(-1, 0, 1, 0); seg(0, 0, 0, 1); arc(-0.45f, 0.45f, 0.45f, 270, 360); arc(0.45f, 0.45f, 0.45f, 270, 180); break;
+    case IC_ROUND3: ringArms(0.38f, { 0, 180, -90 }); break;
+    case IC_ROUND: ringArms(0.38f, { 0, 90, 180, 270 }); break;
+    case IC_ROUND5: ringArms(0.38f, { 0, 72, 144, 216, 288 }); break;
+    case IC_ROUND6: ringArms(0.38f, { 0, 60, 120, 180, 240, 300 }); break;
+    case IC_OVERPASS: seg(-1, 0, 1, 0); over(); break;
+    case IC_HALFDIAMOND: seg(-1, 0, 1, 0); dramp(-1, -1); dramp(1, -1); over(); break;
+    case IC_DIAMOND: seg(-1, 0, 1, 0); for (int i : { -1, 1 }) for (int j : { -1, 1 }) dramp(i, j); over(); break;
+    case IC_DUMBBELL: seg(-1, 0, 1, 0); for (int i : { -1, 1 }) for (int j : { -1, 1 }) dramp(i, j, 0.5f); over();
+        for (int j : { -1, 1 }) arc(0, j * 0.6f, 0.17f, 0, 360, w); break;
+    case IC_TRUMPET: seg(-1, 0, 1, 0); arc(-0.45f, 0.45f, 0.45f, 270, 360); arc(0.45f, 0.45f, 0.45f, 270, 180);
+        seg(0, 1, 0, -0.5f, w * 1.2f); arc(-0.22f, -0.5f, 0.22f, 0, -270); bridge(0, 0, true); arc(0.55f, -0.55f, 0.55f, 180, 90); break;
+    case IC_STAR3: case IC_STAR4: case IC_STAR5: case IC_STAR6: {
+        std::vector<float> legs = type == IC_STAR3 ? std::vector<float>{ -90 } : type == IC_STAR4 ? std::vector<float>{ 90, -90 } : type == IC_STAR5 ? std::vector<float>{ 90, -120, -60 } : std::vector<float>{ 60, 120, -120, -60 };
+        ringArms(0.45f, legs);
+        for (int i : { -1, 1 }) for (int j : { -1, 1 }) line({ P(i * 0.95f, j * 0.04f), P(i * 0.6f, j * 0.12f), P(cosf(25 * kPi / 180) * 0.45f * i, sinf(25 * kPi / 180) * 0.45f * j) }, w * 0.8f);
+        seg(-1, 0, 1, 0, w * 1.2f); bridge(-0.45f, 0, false, 0.12f); bridge(0.45f, 0, false, 0.12f); break; }
+    case IC_PARCLO: case IC_PARCLO_B: case IC_CLOVER: case IC_CLOVERDIAG:
+        seg(-1, 0, 1, 0);
+        for (int i : { -1, 1 }) for (int j : { -1, 1 }) {
+            if ((type == IC_PARCLO && j > 0) || (type == IC_PARCLO_B && j < 0)) continue;   // (icon top = the PARCLO side)
+            if (type == IC_CLOVERDIAG && i * j < 0) { dramp(i, j); continue; }
+            loop(i, j); outer(i, j); }
+        over(); break;
+    }
+}
+// the kinds as a grid of icons; the name and description of the hovered one in a tooltip
+static bool IcIconGrid(int& sel, bool rail) {
+    bool changed = false; const float sz = 52; const int n = rail ? IR_N : IC_N;
+    const float avail = ImGui::GetContentRegionAvail().x, stepX = sz + ImGui::GetStyle().ItemSpacing.x + 6;
+    const int perRow = std::max(1, (int)(avail / stepX));
+    for (int q = 0; q < n; ++q) {
+        const int t = rail ? q : kIcOrder[q];
+        ImGui::PushID(t + (rail ? 100 : 0));
+        if (q % perRow) ImGui::SameLine();
+        if (ImGui::Button("##ic", ImVec2(sz + 6, sz + 6))) { sel = t; changed = true; }
+        const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        IcIcon(dl, ImVec2(mn.x + 3, mn.y + 3), sz, t, rail);
+        if (t == sel) dl->AddRect(mn, mx, IM_COL32(255, 200, 40, 255), 4.0f, 0, 3.0f);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", T(rail ? kIrName[t] : kIcName[t]), T(rail ? kIrTip[t] : kIcTip[t]));
+        ImGui::PopID();
+    }
+    return changed;
+}
+
 void IcWindow() {
     if (!g_icOpen) return;
     ImGui::SetNextWindowSize(ImVec2(470, 520), ImGuiCond_FirstUseEver);
@@ -1089,18 +1245,13 @@ void IcBody() {
     bool re = false;
     if (ImGui::RadioButton(T("дороги"), !g_icRail)) { g_icRail = false; re = true; }
     ImGui::SameLine(); if (ImGui::RadioButton(T("железная дорога"), g_icRail)) { g_icRail = true; re = true; }
-    ImGui::SetNextItemWidth(FitW(240));
     if (!g_icRail) {
-        if (ImGui::BeginCombo(NL(T("вид развязки")), T(kIcName[g_icType]))) {
-            for (int k = 0; k < IC_N; ++k) if (ImGui::Selectable(T(kIcName[k]), k == g_icType)) { g_icType = k; re = true; }
-            ImGui::EndCombo();
-        }
+        re |= IcIconGrid(g_icType, false);
+        ImGui::TextUnformatted(T(kIcName[g_icType]));
         ImGui::TextWrapped("%s", T(kIcTip[g_icType]));
     } else {
-        if (ImGui::BeginCombo(NL(T("вид развязки")), T(kIrName[g_icRType]))) {
-            for (int k = 0; k < IR_N; ++k) if (ImGui::Selectable(T(kIrName[k]), k == g_icRType)) { g_icRType = k; re = true; }
-            ImGui::EndCombo();
-        }
+        re |= IcIconGrid(g_icRType, true);
+        ImGui::TextUnformatted(T(kIrName[g_icRType]));
         ImGui::TextWrapped("%s", T(kIrTip[g_icRType]));
     }
     ImGui::TextUnformatted(T("размер:"));
@@ -1171,10 +1322,12 @@ static void OverpassTest() {
 
 // Test: DistrictPlanner.ictest "type angle stretch radius existing build" - an interchange at the view centre
 // (existing 1: a main road is built first along x, then the interchange set on it as on a built road)
+static bool g_icFreeSet = false; static float g_icFreeX = 0, g_icFreeZ = 0;   // the spot for the next ictest (the view flies there slowly)
 static void IcTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.ictest";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
     V3 c; if (!ViewCentre(c)) return;
+    if (g_icFreeSet) { g_icFreeSet = false; c = { g_icFreeX, 0, g_icFreeZ }; c.y = eng::TerrainHeight(c.x, c.z); }
     int type = 0, existing = 0, build = 1; float ang = 90, stc = 1, rad = 40, dual = 0, bh = 0, dir = 0; int size = -1; float mdual = 0; int ow = -1;
     { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%d %f %f %f %d %d %f %f %d %f %f %d", &type, &ang, &stc, &rad, &existing, &build, &dual, &bh, &size, &dir, &mdual, &ow); fclose(f); } }
     g_icBh = bh; g_icRail = type >= 100;   // rail: 100 + its type
@@ -1190,6 +1343,35 @@ static void IcTest() {
     IcGenerate();
     Log("ictest: type %d", g_icType);
     if (build) IcBuild();
+}
+
+// test: DistrictPlanner.icfree "size" - the view flies to the emptiest flat dry square of that size within 4 km (no
+// buildings, no lines), so interchange tests one after another do not land on each other
+static void IcFreeTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.icfree";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    float sz = 600; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f", &sz); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    V3 c{}; if (!ViewCentre(c)) return;
+    std::vector<PathSeg> lines;
+    for (int mo : { 0xf7a0, 0xf968, 0xf908, 0xfa18, 0xfa20, 0xfa98, 0xfaf0 }) { std::vector<std::vector<V3>> M; eng::ListNetLines(mo, M);
+        for (auto& l : M) for (size_t q = 0; q + 1 < l.size(); ++q) lines.push_back({ l[q].x, l[q].z, l[q + 1].x, l[q + 1].z }); }
+    float best = 1e9f, x = c.x, z = c.z;
+    for (float rr = 0; rr <= 4000; rr += 250) for (int k = 0; k < (rr == 0 ? 1 : 16); ++k) {
+        const float px = c.x + rr * cosf(k * kPi / 8), pz = c.z + rr * sinf(k * kPi / 8);
+        int bad = 0; const float h0 = eng::TerrainHeight(px, pz); float hmin = h0, hmax = h0;
+        for (float du = -sz / 2; du <= sz / 2; du += 40) for (float dv = -sz / 2; dv <= sz / 2; dv += 40) {
+            const float qx = px + du, qz = pz + dv, h = eng::TerrainHeight(qx, qz);
+            hmin = std::min(hmin, h); hmax = std::max(hmax, h);
+            if (h < 1.0f) bad += 5;
+            if (eng::Occupied(qx, qz)) bad += 3;
+            for (auto& q : lines) if (SegDist(q, qx, qz) < 30) { bad += 3; break; }
+        }
+        const float score = bad * 10 + (hmax - hmin) + rr * 0.001f;
+        if (score < best) { best = score; x = px; z = pz; }
+    }
+    Log("icfree: spot %.0f %.0f for %.0f m (score %.1f)", x, z, sz, best);
+    ViewGoTo(x, z); g_icFreeSet = true; g_icFreeX = x; g_icFreeZ = z;
 }
 
 // test: DistrictPlanner.camup "dy" - the view raised by dy (an overall screenshot)
@@ -1441,4 +1623,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcFreeTest(); IcTest(); IcPicking(); }

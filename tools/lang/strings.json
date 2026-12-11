@@ -228,6 +228,38 @@
   "en": "ring with a flyover, 6 sides"
  },
  {
+  "ru": "перекрёсток",
+  "en": "crossroads"
+ },
+ {
+  "ru": "кольцо на 3 дороги",
+  "en": "roundabout, 3 roads"
+ },
+ {
+  "ru": "кольцо на 5 дорог",
+  "en": "roundabout, 5 roads"
+ },
+ {
+  "ru": "кольцо на 6 дорог",
+  "en": "roundabout, 6 roads"
+ },
+ {
+  "ru": "путепровод без съездов",
+  "en": "overpass without ramps"
+ },
+ {
+  "ru": "кольцо-Т с путепроводом",
+  "en": "T roundabout interchange"
+ },
+ {
+  "ru": "двухуровневое кольцо",
+  "en": "two-level roundabout"
+ },
+ {
+  "ru": "гантель (ромб с двумя кольцами)",
+  "en": "dumbbell (diamond with two roundabouts)"
+ },
+ {
   "ru": "Главная дорога внизу, вторая — над ней по мосту; четыре петли и четыре внешних съезда: все повороты без пересечений.",
   "en": "The main road below, the second over it on a bridge; four loops and four outer ramps: every turn without crossings."
  },
@@ -270,6 +302,38 @@
  {
   "ru": "Шесть дорог (через 60°): главная по мосту над кольцом, четыре другие примыкают к кольцу; четыре съезда с главной на кольцо.",
   "en": "Six roads (60 deg apart): the main one on a bridge over a ring, four others join the ring; four ramps from the main road to the ring."
+ },
+ {
+  "ru": "Две дороги пересекаются в одном уровне, в одном узле — самая компактная.",
+  "en": "Two roads cross at grade in one node - the most compact."
+ },
+ {
+  "ru": "Круговое движение в одном уровне: главная дорога проходит через кольцо, вторая примыкает к нему с одной стороны.",
+  "en": "A roundabout at grade: the main road runs through the ring, the second joins it from one side."
+ },
+ {
+  "ru": "Круговое движение в одном уровне на пять дорог (через 72°).",
+  "en": "A roundabout at grade for five roads (72 deg apart)."
+ },
+ {
+  "ru": "Круговое движение в одном уровне на шесть дорог (через 60°).",
+  "en": "A roundabout at grade for six roads (60 deg apart)."
+ },
+ {
+  "ru": "Вторая дорога проходит над главной по мосту, без съездов между ними.",
+  "en": "The second road passes over the main one on a bridge, no ramps between them."
+ },
+ {
+  "ru": "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.",
+  "en": "The main road on a bridge over the ring, the second road joins the ring from one side; four ramps from the main road to the ring."
+ },
+ {
+  "ru": "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.",
+  "en": "The main road on a bridge over a large ring, the second road runs through the ring; four ramps from the main road to the ring."
+ },
+ {
+  "ru": "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.",
+  "en": "Like a diamond, but the ramps end at two small roundabouts on the second road instead of crossroads."
  },
  {
   "ru": "ж/д путепровод (пересечение в двух уровнях)",
@@ -316,8 +380,8 @@
   "en": "%s: %d pieces, %d arcs, %d bridges"
  },
  {
-  "ru": "%s: %d кусков, съездов %d, мостов %d",
-  "en": "%s: %d pieces, %d ramps, %d bridges"
+  "ru": "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м",
+  "en": "%s: %d pieces, %d ramps, %d bridges, takes %.0f x %.0f m"
  },
  {
   "ru": "Клик — центр развязки (на дороге — по ней)   ПКМ — отмена",
@@ -334,10 +398,6 @@
  {
   "ru": "железная дорога",
   "en": "railway"
- },
- {
-  "ru": "вид развязки",
-  "en": "interchange kind"
  },
  {
   "ru": "размер:",

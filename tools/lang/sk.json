@@ -961,5 +961,22 @@
  "Семафор для поездов и трамваев": "Návestidlo pre vlaky a električky",
  "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Kliknite na cestu s koľajami na strane, ktorá vedie k návestidlu. Vlak či električka pred ním čaká, kým je úsek k ďalšiemu návestidlu rovnakým smerom obsadený. Ďalší klik návestidlo odstráni.",
  "Семафоров: %d": "Návestidiel: %d",
- "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Semafor bez elektriny: je vypnutý a všetci jazdia ako bez značiek. Potrebuje rozvodňu pri križovatke."
+ "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Semafor bez elektriny: je vypnutý a všetci jazdia ako bez značiek. Potrebuje rozvodňu pri križovatke.",
+ "перекрёсток": "križovatka",
+ "кольцо на 3 дороги": "kruhový objazd, 3 cesty",
+ "кольцо на 5 дорог": "kruhový objazd, 5 ciest",
+ "кольцо на 6 дорог": "kruhový objazd, 6 ciest",
+ "путепровод без съездов": "nadjazd bez zjazdov",
+ "кольцо-Т с путепроводом": "okružná T križovatka s nadjazdom",
+ "двухуровневое кольцо": "dvojúrovňový kruhový objazd",
+ "гантель (ромб с двумя кольцами)": "činka (diamant s dvoma okružnými križovatkami)",
+ "Две дороги пересекаются в одном уровне, в одном узле — самая компактная.": "Dve cesty sa križujú v jednej úrovni v jednom uzle - najkompaktnejšie.",
+ "Круговое движение в одном уровне: главная дорога проходит через кольцо, вторая примыкает к нему с одной стороны.": "Kruhový objazd v jednej úrovni: hlavná cesta prechádza kruhom, druhá sa pripája z jednej strany.",
+ "Круговое движение в одном уровне на пять дорог (через 72°).": "Kruhový objazd v jednej úrovni pre päť ciest (po 72°).",
+ "Круговое движение в одном уровне на шесть дорог (через 60°).": "Kruhový objazd v jednej úrovni pre šesť ciest (po 60°).",
+ "Вторая дорога проходит над главной по мосту, без съездов между ними.": "Druhá cesta vedie po moste nad hlavnou, bez zjazdov medzi nimi.",
+ "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "Hlavná cesta po moste nad kruhom, druhá sa ku kruhu pripája z jednej strany; štyri zjazdy z hlavnej na kruh.",
+ "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "Hlavná cesta po moste nad veľkým kruhom, druhá prechádza kruhom; štyri zjazdy z hlavnej na kruh.",
+ "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Ako diamant, ale zjazdy končia namiesto križovatiek na dvoch malých okružných križovatkách na druhej ceste.",
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d úsekov, %d zjazdov, %d mostov, zaberá %.0f × %.0f m"
 }

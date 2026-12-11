@@ -961,5 +961,22 @@
  "Семафор для поездов и трамваев": "Signal für Züge und Straßenbahnen",
  "Нажмите на дорогу с рельсами с той стороны, по которой едут к семафору. Поезд или трамвай ждёт перед ним, пока участок до следующего семафора в ту же сторону занят. Повторное нажатие убирает семафор.": "Straße mit Gleisen auf der Seite anklicken, die zum Signal führt. Zug oder Straßenbahn wartet davor, solange der Abschnitt bis zum nächsten Signal in dieselbe Richtung belegt ist. Erneutes Klicken entfernt das Signal.",
  "Семафоров: %d": "Signale: %d",
- "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Ampel ohne Strom: Sie ist aus, alle fahren wie ohne Schilder. Sie braucht ein Umspannwerk nahe der Kreuzung."
+ "Светофор без электричества: он выключен, все едут как без знаков. Нужна подстанция рядом с перекрёстком.": "Ampel ohne Strom: Sie ist aus, alle fahren wie ohne Schilder. Sie braucht ein Umspannwerk nahe der Kreuzung.",
+ "перекрёсток": "Kreuzung",
+ "кольцо на 3 дороги": "Kreisverkehr, 3 Straßen",
+ "кольцо на 5 дорог": "Kreisverkehr, 5 Straßen",
+ "кольцо на 6 дорог": "Kreisverkehr, 6 Straßen",
+ "путепровод без съездов": "Überführung ohne Rampen",
+ "кольцо-Т с путепроводом": "T-Kreisverkehr mit Überführung",
+ "двухуровневое кольцо": "zweistöckiger Kreisverkehr",
+ "гантель (ромб с двумя кольцами)": "Hantel (Raute mit zwei Kreiseln)",
+ "Две дороги пересекаются в одном уровне, в одном узле — самая компактная.": "Zwei Straßen kreuzen sich auf einer Ebene in einem Knoten - am kompaktesten.",
+ "Круговое движение в одном уровне: главная дорога проходит через кольцо, вторая примыкает к нему с одной стороны.": "Kreisverkehr auf einer Ebene: die Hauptstraße führt durch den Ring, die zweite mündet von einer Seite ein.",
+ "Круговое движение в одном уровне на пять дорог (через 72°).": "Kreisverkehr auf einer Ebene für fünf Straßen (je 72°).",
+ "Круговое движение в одном уровне на шесть дорог (через 60°).": "Kreisverkehr auf einer Ebene für sechs Straßen (je 60°).",
+ "Вторая дорога проходит над главной по мосту, без съездов между ними.": "Die zweite Straße führt auf einer Brücke über die Hauptstraße, ohne Rampen dazwischen.",
+ "Главная дорога по мосту над кольцом, вторая примыкает к кольцу с одной стороны; четыре съезда с главной на кольцо.": "Die Hauptstraße auf einer Brücke über dem Ring, die zweite mündet von einer Seite in den Ring; vier Rampen von der Hauptstraße zum Ring.",
+ "Главная дорога по мосту над большим кольцом, вторая дорога проходит через кольцо; четыре съезда с главной на кольцо.": "Die Hauptstraße auf einer Brücke über einem großen Ring, die zweite führt durch den Ring; vier Rampen von der Hauptstraße zum Ring.",
+ "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.": "Wie eine Raute, aber die Rampen enden statt an Kreuzungen an zwei kleinen Kreiseln auf der zweiten Straße.",
+ "%s: %d кусков, съездов %d, мостов %d, занимает %.0f × %.0f м": "%s: %d Teile, %d Rampen, %d Brücken, belegt %.0f × %.0f m"
 }
