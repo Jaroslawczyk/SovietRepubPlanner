@@ -3464,6 +3464,11 @@ void Draw() {
     if (!g_inited) return;
     if (!eng::Ready()) { g_pick = false; g_dragStop = g_hoverStop = -1; }
     SelfTest();
+    {   // the game's achievement flags, logged when they change (user 2026-12-11: "achievements must work with the mod")
+        static DWORD lastAch = 0; static int prevAch = -2;
+        if (GetTickCount() - lastAch > 2000) { lastAch = GetTickCount(); const int a = eng::AchievementFlags();
+            if (a != prevAch) { Log("achievements: %s, cheats %s, settings changed %s (was %d)", a < 0 ? "unknown build" : (a & 1) ? "on" : "off", (a & 2) ? "yes" : "no", (a & 4) ? "yes" : "no", prevAch); prevAch = a; } }
+    }
     {   // test helper: a file DistrictPlanner.hide closes the panel and its overlay (screenshots of the bare game)
         static DWORD lastHide = 0;
         if (GetTickCount() - lastHide > 1000) { lastHide = GetTickCount();

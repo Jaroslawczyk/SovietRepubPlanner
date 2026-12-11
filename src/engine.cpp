@@ -1,4 +1,5 @@
 ﻿// Access to the game engine (C3DDLL64.dll) through IAT hooks in SOVIET64.exe.
+#include <intrin.h>
 #include <deque>
 #include "common.h"
 #include <psapi.h>
@@ -1454,6 +1455,29 @@ static void InstallRemoveLogging() {
     done = true;
     t_RemoveBld = (RemoveFn_t)Detour(0x17b600, 15, d_RemoveBld);
     Log("remove logging detour: %p", t_RemoveBld);
+}
+// the game's "apply game parameters" (exe 0x355dd0 in build 26898154, G in rcx): sets G+0xd49a "settings changed"
+// (achievements) when an edited value G+0xc8bc.. differs from the current one G+0x5d8..; logged with its caller
+typedef void (*ApplySettings_t)(BYTE*);
+static ApplySettings_t t_ApplySettings = nullptr;
+static void d_ApplySettings(BYTE* G) {
+    static const int pairs[][2] = { { 0x5d8, 0xc8bc }, { 0x5dc, 0xc8e4 }, { 0x5e0, 0xc8e8 }, { 0x5e4, 0xc8ec }, { 0x5e8, 0xc8c0 }, { 0x5ec, 0xc8c4 },
+        { 0x5f0, 0xc8c8 }, { 0x5f4, 0xc8cc }, { 0x5f8, 0xc8d0 }, { 0x5fc, 0xc8d4 }, { 0x604, 0xc8dc }, { 0x608, 0xc8e0 } };
+    char d[400] = ""; size_t n = 0;
+    for (auto& q : pairs) { const int c = *(int*)(G + q[0]), e = *(int*)(G + q[1]); if (c != e && n < sizeof(d) - 40) n += snprintf(d + n, sizeof(d) - n, " +%x %d->%d", q[0], c, e); }
+    if (G[0x1450a] != G[0xc8f2] && n < sizeof(d) - 40) n += snprintf(d + n, sizeof(d) - n, " +1450a %d->%d", G[0x1450a], G[0xc8f2]);
+    if (G[0x1450b] != G[0xc8f1] && n < sizeof(d) - 40) n += snprintf(d + n, sizeof(d) - n, " +1450b %d->%d", G[0x1450b], G[0xc8f1]);
+    Log("game parameters applied (caller exe+0x%llx), flag before %d, changed:%s", (unsigned long long)((BYTE*)_ReturnAddress() - Base()), G[0xd49a], n ? d : " none");
+    t_ApplySettings(G);
+}
+void InstallApplySettingsLog() {
+    static bool done = false;
+    if (done || !Supported() || Game() - Base() != 0xa1ef20) return;
+    done = true;
+    const BYTE want[] = { 0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9 };   // push rbx; sub rsp, 20h; mov rbx, rcx
+    if (memcmp(Base() + 0x355dd0, want, sizeof(want))) { Log("apply-parameters detour: prologue differs, not installed"); return; }
+    t_ApplySettings = (ApplySettings_t)Detour(0x355dd0, 16, (void*)d_ApplySettings);
+    Log("apply-parameters detour: %p", (void*)t_ApplySettings);
 }
 static void InstallPathLogging() {
     static bool done = false;
@@ -3448,6 +3472,14 @@ int FinishDemolition(uintptr_t bl) {
 int GameSpeed() { return gx::Supported() ? *(int*)(gx::Game() + 0x5cc) : 0; }
 void SetGameSpeed(int v) { if (gx::Supported() && v > 0) { *(int*)(gx::Game() + 0x5cc) = v; Log("game speed set to %d by the mod", v); } }      // the game's own speed int (0 paused, 1 normal, 2, 3 faster): houses with people go faster
 bool GamePaused() { return gx::Supported() && *(int*)(gx::Game() + 0x5cc) == 0; }
+// Achievement flags of the game (build 26898154; exe 0x357481 picks the status text 61000..61004 from them):
+// G+0xd458 eligible at all, G+0xd499 cheats used, G+0xd49a settings changed (set by exe 0x355dd0, the apply of the game
+// parameters window, when an edited value differs from the current one). -1: unknown build.
+int AchievementFlags() {
+    if (!gx::Supported() || gx::Game() - gx::Base() != 0xa1ef20) return -1;
+    gx::InstallApplySettingsLog();
+    const BYTE* g = gx::Game(); return (g[0xd458] ? 1 : 0) | (g[0xd499] ? 2 : 0) | (g[0xd49a] ? 4 : 0);
+}
 void TogglePause() { strcpy_s(g_fakeBtn, "TOGGLE_PAUSE"); g_fakeLeft = 1; Log("pause toggled by the mod (was %s)", GamePaused() ? "paused" : "running"); }
 void MoveCameraTo(float x, float z) {
     if (!gx::Supported()) return;
