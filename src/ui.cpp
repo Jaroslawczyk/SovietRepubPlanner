@@ -2731,6 +2731,80 @@ void InstantTick() {
     diag::DumpNow("instant build finished");
     Log("instant build summary: buildings %d/%d, roads %d/%d, footpaths %d/%d, utility lines %d/%d, buildings joined to a road %d/%d", r.bOk, r.bAll, r.rOk, r.rAll, r.pOk, r.pAll, r.nOk, r.nAll, r.dOk, r.dAll);
 }
+// A flat pad under the district (user 2026-12-11: "level the district like a flat platform first, then build, smoothing
+// the ground at its edges - or build over the relief, a checkbox"): the plane that best fits the ground inside the
+// outline (slope at most 2 %), every heightmap texel inside set onto it, outside it eases back to the ground over about
+// twice the height difference; texels under buildings and within 8 m of standing roads / paths / rails stay.
+int g_padMode = 0;                  // 0 build over the relief, 1 a levelled pad first
+static int g_padState = 0; static DWORD g_padT = 0; static bool g_padSawBusy = false;
+static std::vector<V3> g_padPts;   // the levelled texels and their targets (the check after levelling)
+static int PadLevel() {
+    const Area& a = g_area; float ox = 0, oz = 0, step = 0;
+    if (!a.ok || a.pts.size() < 3 || !eng::TerrainGrid(ox, oz, step)) return 0;
+    auto inside = [&](float x, float z) { bool in = false;
+        for (size_t i = 0, j = a.pts.size() - 1; i < a.pts.size(); j = i++) {
+            const V3 &p = a.pts[i], &q = a.pts[j];
+            if ((p.z > z) != (q.z > z) && x < (q.x - p.x) * (z - p.z) / (q.z - p.z) + p.x) in = !in; }
+        return in; };
+    auto edgeDist = [&](float x, float z) { float d = 1e9f;
+        for (size_t i = 0, j = a.pts.size() - 1; i < a.pts.size(); j = i++) {
+            const V3 &p = a.pts[j], &q = a.pts[i]; const float ex = q.x - p.x, ez = q.z - p.z, l2 = std::max(1e-4f, ex * ex + ez * ez);
+            const float t = std::clamp(((x - p.x) * ex + (z - p.z) * ez) / l2, 0.0f, 1.0f);
+            d = std::min(d, hypotf(x - p.x - ex * t, z - p.z - ez * t)); }
+        return d; };
+    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    for (auto& p : a.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); }
+    const float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    // least squares plane h = k0 + k1 (x - cx) + k2 (z - cz) over the texels inside
+    double S[3][4] = {};
+    for (int ix = (int)ceilf((x0 - ox) / step); ix <= (int)floorf((x1 - ox) / step); ++ix)
+        for (int iz = (int)ceilf((z0 - oz) / step); iz <= (int)floorf((z1 - oz) / step); ++iz) {
+            const float x = ox + ix * step, z = oz + iz * step; if (!inside(x, z)) continue;
+            const double r[3] = { 1, x - cx, z - cz }, h = eng::TerrainHeight(x, z);
+            for (int i = 0; i < 3; ++i) { for (int j = 0; j < 3; ++j) S[i][j] += r[i] * r[j]; S[i][3] += r[i] * h; } }
+    if (S[0][0] < 3) return 0;
+    for (int c = 0; c < 3; ++c) { int pv = c; for (int r = c + 1; r < 3; ++r) if (fabs(S[r][c]) > fabs(S[pv][c])) pv = r;
+        for (int k = 0; k < 4; ++k) std::swap(S[c][k], S[pv][k]);
+        if (fabs(S[c][c]) < 1e-9) return 0;
+        for (int r = 0; r < 3; ++r) if (r != c) { const double f = S[r][c] / S[c][c]; for (int k = 0; k < 4; ++k) S[r][k] -= f * S[c][k]; } }
+    float k0 = (float)(S[0][3] / S[0][0]), k1 = (float)(S[1][3] / S[1][1]), k2 = (float)(S[2][3] / S[2][2]);
+    const float g = hypotf(k1, k2); if (g > 0.02f) { k1 *= 0.02f / g; k2 *= 0.02f / g; }
+    std::vector<V3> other;
+    for (int mo : { 0xf7a0, 0xf968, 0xf908 }) { std::vector<std::vector<V3>> L; eng::ListNetLines(mo, L);
+        for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) { const int n = std::max(1, (int)(hypotf(l[k + 1].x - l[k].x, l[k + 1].z - l[k].z) / 4));
+            for (int q = 0; q <= n; ++q) other.push_back({ l[k].x + (l[k + 1].x - l[k].x) * q / n, 0, l[k].z + (l[k + 1].z - l[k].z) * q / n }); } }
+    auto nearLine = [&](float x, float z) { for (auto& p : other) if (fabsf(p.x - x) < 8 && fabsf(p.z - z) < 8) return true; return false; };
+    std::vector<V3> pts; float fill = 0, cut = 0; const float M = 60;
+    for (int ix = (int)ceilf((x0 - M - ox) / step); ix <= (int)floorf((x1 + M - ox) / step); ++ix)
+        for (int iz = (int)ceilf((z0 - M - oz) / step); iz <= (int)floorf((z1 + M - oz) / step); ++iz) {
+            const float x = ox + ix * step, z = oz + iz * step, g0 = eng::TerrainHeight(x, z), t = k0 + k1 * (x - cx) + k2 * (z - cz);
+            if (eng::Occupied(x, z) || nearLine(x, z)) continue;
+            float y = t;
+            if (!inside(x, z)) {
+                if (g0 < 1) continue;                                           // the water beside stays
+                const float w = std::clamp(2 * fabsf(t - g0) + 10, 15.0f, M), d = edgeDist(x, z);
+                if (d >= w) continue;
+                float f = 1 - d / w; f = f * f * (3 - 2 * f); y = g0 + (t - g0) * f;
+            }
+            if (fabsf(y - g0) < 0.05f) continue;
+            fill = std::max(fill, y - g0); cut = std::max(cut, g0 - y);
+            pts.push_back({ x, y, z });
+        }
+    Log("district pad: plane %.1f m, slope %.1f %%, %d texels (fill up to %.1f m, cut up to %.1f m)", k0, hypotf(k1, k2) * 100, (int)pts.size(), fill, cut);
+    if (!pts.empty()) eng::QueueLevel(pts, true);
+    g_padPts = pts;
+    return (int)pts.size();
+}
+// runs every frame (panel open or not): pad levelled -> plan made again -> build
+static void PadTick() {
+    if (g_padState == 1 && !eng::LevelPending()) {
+        float worst = 0, sum = 0; int off = 0;
+        for (auto& p : g_padPts) { const float e = fabsf(eng::TerrainHeight(p.x, p.z) - p.y); worst = std::max(worst, e); sum += e; off += e > 0.3f; }
+        Log("district pad check: %d texels, off the target up to %.2f m (mean %.2f, %d over 0.3 m)", (int)g_padPts.size(), worst, g_padPts.empty() ? 0.0f : sum / g_padPts.size(), off);
+        g_dirty = g_areaChanged = true; g_padState = 2; g_padSawBusy = false; g_padT = GetTickCount(); }
+    else if (g_padState == 2) { if (g_planBusy) g_padSawBusy = true;
+        if ((g_padSawBusy && !g_planBusy && !g_dirty) || (!g_planBusy && !g_dirty && GetTickCount() - g_padT > 3000)) { g_padState = 0; Log("district pad: levelled, plan made again - building"); InstantStart(); } }
+}
 void InstantUi() {
     InstantTick();
     CrossTick();
@@ -2757,8 +2831,20 @@ void InstantUi() {
         else ImGui::TextColored(ImVec4(0.65f, 0.35f, 0.05f, 1), T("Считаю план… заканчиваю (прошло %.0f с)"), el);
         ImGui::ProgressBar(std::min(1.0f, el / 60.0f), ImVec2(-1, 0), "");
     }
+    {
+        ImGui::TextUnformatted(T("рельеф:")); ImGui::SameLine();
+        ImGui::RadioButton(T("строить поверх"), &g_padMode, 0); ImGui::SameLine();
+        ImGui::RadioButton(T("ровная площадка под район"), &g_padMode, 1);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее."));
+    }
+    if (g_padState) {   // the pad is being levelled, then the plan is made again on it, then the build starts (PadTick)
+        ImGui::BeginDisabled();
+        char lb[120]; snprintf(lb, sizeof(lb), g_padState == 1 ? T("Выравниваю площадку… осталось точек: %d") : T("Пересчитываю план на ровной площадке…"), eng::LevelPending());
+        ImGui::Button(lb, ImVec2(-FLT_MIN, 0)); ImGui::EndDisabled();
+        return;
+    }
     ImGui::BeginDisabled(g_planBusy || (g_plan.buildings.empty() && g_plan.paths.empty()));
-    if (ImGui::Button(t, ImVec2(-FLT_MIN, 0))) InstantStart();
+    if (ImGui::Button(t, ImVec2(-FLT_MIN, 0))) { if (g_padMode == 1 && PadLevel() > 0) g_padState = 1; else InstantStart(); }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip(T("Весь план ставится в игру одним действием, тем же способом, каким игра вставляет скопированную зону:\nничего выбирать в меню стройки и кликать не нужно, камера может стоять как угодно.\nПорядок: улицы, здания, подъезды, дорожки. Игра сама проверяет каждое место и берёт плату\nв текущем режиме стройки. Где земля слишком неровная, мод выравнивает площадку и повторяет."));
@@ -3240,13 +3326,15 @@ void SelfTest() {
     std::wstring inFlag = GameDir() + L"DistrictPlanner.instant";      // debug: place the first N plan buildings by direct game calls
     if (!g_planBusy && !g_dirty && GetFileAttributesW(inFlag.c_str()) != INVALID_FILE_ATTRIBUTES) {   // waits for the plan
         {   char w[16] = {}; if (FILE* f = _wfopen(inFlag.c_str(), L"r")) { fgets(w, sizeof w, f); fclose(f); }
-            if (!strncmp(w, "sketch", 6)) g_sketch = true; }   // test: "sketch" in the file builds the sketch only
+            if (!strncmp(w, "sketch", 6)) g_sketch = true;     // test: "sketch" in the file builds the sketch only
+            if (!strncmp(w, "pad", 3)) g_padMode = 1; }        // test: "pad" - a levelled pad first
         DeleteFileW(inFlag.c_str());
         eng::DebugDumpTools();
         Log("instant test: supported %d, plan %d buildings %d roads %d drives %d paths", (int)eng::InstantSupported(), (int)g_plan.buildings.size(),
             (int)g_plan.roads.size(), (int)g_plan.drives.size(), (int)g_plan.paths.size());
-        if (eng::InstantSupported() && g_area.ok) InstantStart();
+        if (eng::InstantSupported() && g_area.ok) { if (g_padMode == 1 && PadLevel() > 0) g_padState = 1; else InstantStart(); }
     }
+    PadTick();
     std::wstring abFlag = GameDir() + L"DistrictPlanner.autobuild";    // debug: place the selected game building on the first plan spots
     if (GetFileAttributesW(abFlag.c_str()) != INVALID_FILE_ATTRIBUTES) {
         DeleteFileW(abFlag.c_str());
@@ -3261,7 +3349,7 @@ void SelfTest() {
     }
     std::wstring flag = GameDir() + L"DistrictPlanner.selftest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    int stMode = 1; { FILE* f = _wfopen(flag.c_str(), L"r"); if (f) { fscanf(f, "%d", &stMode); fclose(f); } }   // 2 = keep the services, 3 = also bigger (450 m, 2000 people)
+    int stMode = 1, stHill = 0; { FILE* f = _wfopen(flag.c_str(), L"r"); if (f) { fscanf(f, "%d %d", &stMode, &stHill); fclose(f); } }   // "1 1": a hilly square (8..30 m of relief, the pad test)   // 2 = keep the services, 3 = also bigger (450 m, 2000 people)
     const float side = stMode == 7 ? 2000.0f : (stMode == 6 || stMode == 8) ? 700.0f : stMode == 3 ? 450.0f : 300.0f;   // 6 = big (700 m, 6000 people): kindergarten / school walking norms   // 7 = 2 km for 20 000 (a huge selection plans only the part needed)
     DeleteFileW(flag.c_str());
     g_selfTest = 2;
@@ -3292,7 +3380,7 @@ void SelfTest() {
                 }
                 for (auto& q : linePts) if (ok && q.x > x0 - 25 && q.x < x0 + side + 25 && q.z > z0 - 25 && q.z < z0 + side + 25) ok = false;
                 if (fabsf(x0) > 7500 || fabsf(z0) > 7500 || fabsf(x0 + side) > 7500 || fabsf(z0 + side) > 7500) ok = false;   // z -8970 was past the map border (code 5)
-                if (!ok || hi - lo > 12 || lo < 1) continue;
+                if (!ok || lo < 1 || (stHill ? hi - lo < 8 || hi - lo > 30 : hi - lo > 12)) continue;
                 pts = { { x0, 0, z0 }, { x0 + side, 0, z0 }, { x0 + side, 0, z0 + side }, { x0, 0, z0 + side } };
                 for (auto& q : pts) q.y = eng::TerrainHeight(q.x, q.z);
                 Log("selftest: free square at %.0f %.0f (ring %d, height %.0f..%.0f)", x0, z0, ring, lo, hi);

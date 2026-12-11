@@ -987,5 +987,19 @@
  "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Neka dostignuća su nedostupna: korišćeni su kodovi igre (mod to ne uklanja).",
  "Некоторые достижения недоступны: в этой игре меняли параметры.": "Neka dostignuća su nedostupna: u ovoj igri su menjani parametri.",
  "Вернуть доступ к достижениям": "Vrati dostignuća",
- "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Uklanja oznaku igre „parametri promenjeni“ u učitanoj igri. Sačuvajte igru, inače se oznaka vraća pri učitavanju starog snimka."
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Uklanja oznaku igre „parametri promenjeni“ u učitanoj igri. Sačuvajte igru, inače se oznaka vraća pri učitavanju starog snimka.",
+ "В одном уровне": "U jednom nivou",
+ "Путепровод и ромбы": "Nadvožnjak i rombovi",
+ "Кольцо и путепровод": "Kružni tok i nadvožnjak",
+ "Примыкание без пересечений": "Priključak bez ukrštanja",
+ "Клеверы": "Deteline",
+ "Сложные (три уровня)": "Složene (tri nivoa)",
+ "кольцо в три уровня": "tronivojski kružni tok",
+ "Главная дорога внизу, кольцо над ней на 10 м, вторая дорога над кольцом на 20 м; восемь съездов на кольцо — все повороты без светофоров и пересечений.": "Glavni put dole, krug 10 m iznad njega, drugi put 20 m iznad kruga; osam rampi do kruga - svako skretanje bez semafora i ukrštanja.",
+ "рельеф:": "teren:",
+ "строить поверх": "graditi preko",
+ "ровная площадка под район": "ravan plato za kvart",
+ "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Pre gradnje se teren unutar obrisa poravnava u ravan plato (nagib najviše 2 %, prilagođen terenu da se manje kopa), ivice se blago spajaju sa terenom; zatim se plan ponovo računa i gradi. Poravnanje je besplatno i nepovratno - prvo sačuvajte igru.",
+ "Выравниваю площадку… осталось точек: %d": "Poravnavam plato... preostalo tačaka: %d",
+ "Пересчитываю план на ровной площадке…": "Ponovo računam plan na ravnom platou..."
 }

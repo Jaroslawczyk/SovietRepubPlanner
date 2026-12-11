@@ -987,5 +987,19 @@
  "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Einige Erfolge sind nicht verfügbar: Cheats wurden benutzt (der Mod hebt das nicht auf).",
  "Некоторые достижения недоступны: в этой игре меняли параметры.": "Einige Erfolge sind nicht verfügbar: die Spielparameter wurden geändert.",
  "Вернуть доступ к достижениям": "Erfolge wiederherstellen",
- "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Entfernt die Spielmarkierung 'Parameter geändert' im geladenen Spiel. Spiel speichern, sonst kehrt sie mit dem alten Spielstand zurück."
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Entfernt die Spielmarkierung 'Parameter geändert' im geladenen Spiel. Spiel speichern, sonst kehrt sie mit dem alten Spielstand zurück.",
+ "В одном уровне": "Auf einer Ebene",
+ "Путепровод и ромбы": "Überführung und Rauten",
+ "Кольцо и путепровод": "Kreisel und Überführung",
+ "Примыкание без пересечений": "Einmündung ohne Kreuzungen",
+ "Клеверы": "Kleeblätter",
+ "Сложные (три уровня)": "Komplex (drei Ebenen)",
+ "кольцо в три уровня": "dreistöckiger Kreisel",
+ "Главная дорога внизу, кольцо над ней на 10 м, вторая дорога над кольцом на 20 м; восемь съездов на кольцо — все повороты без светофоров и пересечений.": "Hauptstraße unten, der Ring 10 m darüber, die zweite Straße 20 m hoch über dem Ring; acht Rampen zum Ring - jede Abbiegung ohne Ampeln und Kreuzungen.",
+ "рельеф:": "Gelände:",
+ "строить поверх": "darüber bauen",
+ "ровная площадка под район": "ebene Fläche für das Viertel",
+ "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Vor dem Bau wird der Boden im Umriss zu einer ebenen Fläche planiert (Gefälle höchstens 2 %, ans Gelände angepasst, um weniger zu graben), die Ränder gehen sanft ins Gelände über; dann wird der Plan neu berechnet und gebaut. Kostenlos und nicht rückgängig zu machen - vorher speichern.",
+ "Выравниваю площадку… осталось точек: %d": "Planiere die Fläche... verbleibende Punkte: %d",
+ "Пересчитываю план на ровной площадке…": "Berechne den Plan auf der ebenen Fläche neu..."
 }

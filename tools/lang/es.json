@@ -987,5 +987,19 @@
  "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Algunos logros no están disponibles: se usaron trucos (el mod no lo quita).",
  "Некоторые достижения недоступны: в этой игре меняли параметры.": "Algunos logros no están disponibles: se cambiaron los parámetros de esta partida.",
  "Вернуть доступ к достижениям": "Restaurar logros",
- "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Quita la marca del juego «parámetros cambiados» en la partida cargada. Guarda la partida, o la marca volverá al cargar la partida antigua."
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Quita la marca del juego «parámetros cambiados» en la partida cargada. Guarda la partida, o la marca volverá al cargar la partida antigua.",
+ "В одном уровне": "A nivel",
+ "Путепровод и ромбы": "Paso elevado y diamantes",
+ "Кольцо и путепровод": "Glorieta y paso elevado",
+ "Примыкание без пересечений": "Enlace sin cruces",
+ "Клеверы": "Tréboles",
+ "Сложные (три уровня)": "Complejos (tres niveles)",
+ "кольцо в три уровня": "glorieta a tres niveles",
+ "Главная дорога внизу, кольцо над ней на 10 м, вторая дорога над кольцом на 20 м; восемь съездов на кольцо — все повороты без светофоров и пересечений.": "La vía principal abajo, el anillo 10 m encima, la segunda vía a 20 m sobre el anillo; ocho rampas al anillo: cada giro sin semáforos ni cruces.",
+ "рельеф:": "terreno:",
+ "строить поверх": "construir encima",
+ "ровная площадка под район": "explanada plana para el barrio",
+ "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Antes de construir, el terreno dentro del contorno se nivela en una explanada (pendiente máxima 2 %, ajustada al terreno para excavar menos), los bordes bajan suavemente al relieve; luego el plan se recalcula y se construye. Es gratis e irreversible: guarda antes.",
+ "Выравниваю площадку… осталось точек: %d": "Nivelando la explanada... puntos restantes: %d",
+ "Пересчитываю план на ровной площадке…": "Recalculando el plan en la explanada..."
 }

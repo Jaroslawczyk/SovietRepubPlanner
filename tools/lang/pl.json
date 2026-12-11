@@ -987,5 +987,19 @@
  "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Niektóre osiągnięcia są niedostępne: użyto kodów gry (mod tego nie usuwa).",
  "Некоторые достижения недоступны: в этой игре меняли параметры.": "Niektóre osiągnięcia są niedostępne: w tej grze zmieniano parametry.",
  "Вернуть доступ к достижениям": "Przywróć osiągnięcia",
- "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Usuwa znacznik gry „zmieniono parametry” w wczytanej grze. Zapisz grę, inaczej po wczytaniu starego zapisu znacznik wróci."
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Usuwa znacznik gry „zmieniono parametry” w wczytanej grze. Zapisz grę, inaczej po wczytaniu starego zapisu znacznik wróci.",
+ "В одном уровне": "W jednym poziomie",
+ "Путепровод и ромбы": "Wiadukt i romby",
+ "Кольцо и путепровод": "Rondo i wiadukt",
+ "Примыкание без пересечений": "Włączenie bez kolizji",
+ "Клеверы": "Koniczyny",
+ "Сложные (три уровня)": "Złożone (trzy poziomy)",
+ "кольцо в три уровня": "rondo trzypoziomowe",
+ "Главная дорога внизу, кольцо над ней на 10 м, вторая дорога над кольцом на 20 м; восемь съездов на кольцо — все повороты без светофоров и пересечений.": "Główna droga na dole, rondo 10 m nad nią, druga droga 20 m nad rondem; osiem zjazdów na rondo - każdy skręt bez świateł i skrzyżowań.",
+ "рельеф:": "teren:",
+ "строить поверх": "budować na nim",
+ "ровная площадка под район": "równy plac pod dzielnicę",
+ "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Przed budową teren w obrysie jest wyrównywany w równy plac (spadek najwyżej 2 %, dopasowany do terenu, by mniej kopać), krawędzie łagodnie przechodzą w teren; potem plan jest liczony od nowa i budowany. Wyrównanie jest darmowe i nieodwracalne - zapisz grę wcześniej.",
+ "Выравниваю площадку… осталось точек: %d": "Wyrównuję plac... zostało punktów: %d",
+ "Пересчитываю план на ровной площадке…": "Przeliczam plan na równym placu..."
 }

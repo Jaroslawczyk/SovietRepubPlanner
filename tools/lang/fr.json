@@ -987,5 +987,19 @@
  "Некоторые достижения недоступны: использованы коды игры (мод это не снимает).": "Certains succès sont indisponibles : des codes de triche ont été utilisés (le mod ne l'efface pas).",
  "Некоторые достижения недоступны: в этой игре меняли параметры.": "Certains succès sont indisponibles : les paramètres de cette partie ont été modifiés.",
  "Вернуть доступ к достижениям": "Rétablir les succès",
- "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Efface la marque « paramètres modifiés » de la partie chargée. Sauvegardez, sinon la marque revient en rechargeant l'ancienne sauvegarde."
+ "Снимает отметку игры «параметры изменены» в загруженной игре. Сохраните игру, иначе после загрузки старого сейва отметка вернётся.": "Efface la marque « paramètres modifiés » de la partie chargée. Sauvegardez, sinon la marque revient en rechargeant l'ancienne sauvegarde.",
+ "В одном уровне": "À niveau",
+ "Путепровод и ромбы": "Passage supérieur et losanges",
+ "Кольцо и путепровод": "Giratoire et passage supérieur",
+ "Примыкание без пересечений": "Raccordement sans croisement",
+ "Клеверы": "Trèfles",
+ "Сложные (три уровня)": "Complexes (trois niveaux)",
+ "кольцо в три уровня": "giratoire à trois niveaux",
+ "Главная дорога внизу, кольцо над ней на 10 м, вторая дорога над кольцом на 20 м; восемь съездов на кольцо — все повороты без светофоров и пересечений.": "La route principale en bas, l'anneau 10 m au-dessus, la seconde route à 20 m au-dessus de l'anneau ; huit bretelles vers l'anneau - chaque virage sans feux ni croisement.",
+ "рельеф:": "terrain :",
+ "строить поверх": "construire dessus",
+ "ровная площадка под район": "plateforme plane pour le quartier",
+ "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Avant la construction, le terrain dans le contour est aplani en plateforme (pente 2 % au plus, adaptée au terrain pour moins creuser), les bords rejoignent doucement le relief ; puis le plan est recalculé et construit. Gratuit et irréversible - sauvegardez avant.",
+ "Выравниваю площадку… осталось точек: %d": "Aplanissement... points restants : %d",
+ "Пересчитываю план на ровной площадке…": "Recalcul du plan sur la plateforme..."
 }

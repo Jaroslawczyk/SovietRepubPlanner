@@ -184,6 +184,30 @@
   "en": "Industry: production chains and industrial zone"
  },
  {
+  "ru": "В одном уровне",
+  "en": "At grade"
+ },
+ {
+  "ru": "Путепровод и ромбы",
+  "en": "Overpass and diamonds"
+ },
+ {
+  "ru": "Кольцо и путепровод",
+  "en": "Roundabout and overpass"
+ },
+ {
+  "ru": "Примыкание без пересечений",
+  "en": "Junction without crossings"
+ },
+ {
+  "ru": "Клеверы",
+  "en": "Cloverleafs"
+ },
+ {
+  "ru": "Сложные (три уровня)",
+  "en": "Complex (three levels)"
+ },
+ {
   "ru": "клеверный лист («бабочка»)",
   "en": "cloverleaf (\\\"butterfly\\\")"
  },
@@ -260,6 +284,10 @@
   "en": "dumbbell (diamond with two roundabouts)"
  },
  {
+  "ru": "кольцо в три уровня",
+  "en": "three-level roundabout"
+ },
+ {
   "ru": "Главная дорога внизу, вторая — над ней по мосту; четыре петли и четыре внешних съезда: все повороты без пересечений.",
   "en": "The main road below, the second over it on a bridge; four loops and four outer ramps: every turn without crossings."
  },
@@ -334,6 +362,10 @@
  {
   "ru": "Как ромб, но на концах съездов вместо перекрёстков два малых кольца на второй дороге.",
   "en": "Like a diamond, but the ramps end at two small roundabouts on the second road instead of crossroads."
+ },
+ {
+  "ru": "Главная дорога внизу, кольцо над ней на 10 м, вторая дорога над кольцом на 20 м; восемь съездов на кольцо — все повороты без светофоров и пересечений.",
+  "en": "The main road below, the ring 10 m above it, the second road 20 m up over the ring; eight ramps to the ring - every turn without lights or crossings."
  },
  {
   "ru": "ж/д путепровод (пересечение в двух уровнях)",
@@ -3010,6 +3042,30 @@
  {
   "ru": "Считаю план… заканчиваю (прошло %.0f с)",
   "en": "Computing the plan... finishing (%.0f s so far)"
+ },
+ {
+  "ru": "рельеф:",
+  "en": "terrain:"
+ },
+ {
+  "ru": "строить поверх",
+  "en": "build over it"
+ },
+ {
+  "ru": "ровная площадка под район",
+  "en": "level pad for the district"
+ },
+ {
+  "ru": "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.",
+  "en": "Before building, the ground inside the outline is levelled into a flat pad (slope at most 2 %, fitted to the terrain to dig less), its edges ease back to the terrain; then the plan is made again and built. Levelling is free and cannot be undone - save first."
+ },
+ {
+  "ru": "Выравниваю площадку… осталось точек: %d",
+  "en": "Levelling the pad... points left: %d"
+ },
+ {
+  "ru": "Пересчитываю план на ровной площадке…",
+  "en": "Making the plan again on the level pad..."
  },
  {
   "ru": "Весь план ставится в игру одним действием, тем же способом, каким игра вставляет скопированную зону:\\nничего выбирать в меню стройки и кликать не нужно, камера может стоять как угодно.\\nПорядок: улицы, здания, подъезды, дорожки. Игра сама проверяет каждое место и берёт плату\\nв текущем режиме стройки. Где земля слишком неровная, мод выравнивает площадку и повторяет.",
