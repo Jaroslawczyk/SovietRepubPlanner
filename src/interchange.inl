@@ -1445,6 +1445,15 @@ static void IcTest() {
     if (build) IcBuild();
 }
 
+// test: DistrictPlanner.waterscan "x z half step" - the log gets a text map of the land (. / #: water) round x z
+static void WaterScanTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.waterscan";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    float x = 0, z = 0, half = 2000, step = 50; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %f %f", &x, &z, &half, &step); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    Log("waterscan %.0f %.0f half %.0f step %.0f (row = z up to down, column = x left to right)", x, z, half, step);
+    for (float zz = z - half; zz <= z + half; zz += step) { std::string r; for (float xx = x - half; xx <= x + half; xx += step) r += eng::TerrainHeight(xx, zz) < 0.3f ? '#' : '.'; Log("ws %6.0f %s", zz, r.c_str()); }
+}
 // test: DistrictPlanner.icfree "size" - the view flies to the emptiest flat dry square of that size within 4 km (no
 // buildings, no lines), so interchange tests one after another do not land on each other
 static void IcFreeTest() {
@@ -1723,4 +1732,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); IcFreeTest(); IcTest(); IcPicking(); }
