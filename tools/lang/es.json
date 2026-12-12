@@ -1015,5 +1015,22 @@
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "El camino más corto: se cortan las colinas y se rellenan las hondonadas; la pendiente y la profundidad, con los deslizadores de abajo.",
  "уклон до, %": "pendiente hasta, %",
  "выемки и насыпи до, м": "desmontes y terraplenes hasta, m",
- "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "No se encontró ruta: ladera demasiado empinada, agua, edificios o carreteras. Separe más los puntos o añada uno intermedio."
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "No se encontró ruta: ladera demasiado empinada, agua, edificios o carreteras. Separe más los puntos o añada uno intermedio.",
+ "ж/д мост: ферма": "puente ferroviario: celosía",
+ "ж/д мост: красная ферма": "puente ferroviario: celosía roja",
+ "ж/д мост: на раскосах": "puente ferroviario: sobre puntales",
+ "ж/д мост: виадук": "puente ferroviario: viaducto",
+ "ж/д мост: ферма, с контактной сетью": "puente ferroviario: celosía, con catenaria",
+ "ж/д мост: красная ферма, с контактной сетью": "puente ferroviario: celosía roja, con catenaria",
+ "ж/д мост: на раскосах, с контактной сетью": "puente ferroviario: sobre puntales, con catenaria",
+ "ж/д мост: виадук, с контактной сетью": "puente ferroviario: viaducto, con catenaria",
+ "мост метро: красная ферма": "puente de metro: celosía roja",
+ "мост метро: на раскосах": "puente de metro: sobre puntales",
+ "мост метро: виадук": "puente de metro: viaducto",
+ "тоннель метро": "túnel de metro",
+ "Без перекрёстка пути нет: трасса пересекает сама себя.": "No hay camino sin cruce: el trazado se corta a sí mismo.",
+ "Железная дорога": "Ferrocarril",
+ "расставить семафоры": "colocar semáforos",
+ "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Vía doble: señales de bloqueo de un sentido en cada cantón, señal en cadena antes de una estación o un desvío. Vía única: señales en cadena de dos sentidos solo en estaciones y desvíos; una señal en plena vía haría que dos trenes se encontraran de frente.",
+ "блок-участок, м": "longitud de cantón, m"
 }

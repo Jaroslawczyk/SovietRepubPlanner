@@ -785,7 +785,7 @@ static void IcBuild() {
 static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<eng::InstantJob>& jobs) {
     const bool rail = g_icRail;
     const InfKind& rk = rail ? kInfRails[g_infRailKind] : kInfRoads[g_icKind >= 0 ? g_icKind : g_infKind];
-    const InfKind& bk = rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind];
+    const InfKind& bk = rail ? InfRailBridge() : kInfBridgeKinds[g_infBridgeKind];
     // through roads first (main, second, ring), then the ramps that start on them
     // the second road toward its bridge, the bridge last: an embankment piece started at the end of a built bridge was
     // refused (both sides, in game 2026-11-30); built toward the bridge and the bridge after it, it stands

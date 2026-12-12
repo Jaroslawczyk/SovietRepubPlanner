@@ -1015,5 +1015,22 @@
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Najkratšia cesta: kopce sa prerezávajú, priehlbiny zasýpajú; ako strmo a ako hlboko – posuvníkmi nižšie.",
  "уклон до, %": "sklon do, %",
  "выемки и насыпи до, м": "zárezy a násypy do, m",
- "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa sa nenašla: svah je príliš strmý, alebo prekáža voda, budovy či cesty. Dajte body ďalej od seba alebo pridajte medziľahlý."
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa sa nenašla: svah je príliš strmý, alebo prekáža voda, budovy či cesty. Dajte body ďalej od seba alebo pridajte medziľahlý.",
+ "ж/д мост: ферма": "železničný most: priehradový",
+ "ж/д мост: красная ферма": "železničný most: červený priehradový",
+ "ж/д мост: на раскосах": "železničný most: na vzperách",
+ "ж/д мост: виадук": "železničný most: viadukt",
+ "ж/д мост: ферма, с контактной сетью": "železničný most: priehradový, s trolejom",
+ "ж/д мост: красная ферма, с контактной сетью": "železničný most: červený priehradový, s trolejom",
+ "ж/д мост: на раскосах, с контактной сетью": "železničný most: na vzperách, s trolejom",
+ "ж/д мост: виадук, с контактной сетью": "železničný most: viadukt, s trolejom",
+ "мост метро: красная ферма": "most metra: červený priehradový",
+ "мост метро: на раскосах": "most metra: na vzperách",
+ "мост метро: виадук": "most metra: viadukt",
+ "тоннель метро": "tunel metra",
+ "Без перекрёстка пути нет: трасса пересекает сама себя.": "Bez križovania cesta nie je: trasa pretína samu seba.",
+ "Железная дорога": "Železnica",
+ "расставить семафоры": "rozmiestniť návestidlá",
+ "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Dvojkoľajka: jednosmerné návestidlá po oddieloch, reťazové pred stanicou a výhybkou. Jednokoľajka: obojsmerné reťazové len pri staniciach a výhybkách – návestidlo na trati by dovolilo vlakom stretnúť sa čelom.",
+ "блок-участок, м": "dĺžka oddielu, m"
 }

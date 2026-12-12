@@ -1015,5 +1015,22 @@
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Najkrótsza droga: wzgórza są przecinane, zagłębienia zasypywane; jak stromo i jak głęboko – suwakami poniżej.",
  "уклон до, %": "nachylenie do, %",
  "выемки и насыпи до, м": "wykopy i nasypy do, m",
- "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Nie znaleziono trasy: zbocze zbyt strome albo woda, budynki lub drogi. Rozsuń punkty albo dodaj pośredni."
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Nie znaleziono trasy: zbocze zbyt strome albo woda, budynki lub drogi. Rozsuń punkty albo dodaj pośredni.",
+ "ж/д мост: ферма": "most kolejowy: kratownicowy",
+ "ж/д мост: красная ферма": "most kolejowy: czerwona kratownica",
+ "ж/д мост: на раскосах": "most kolejowy: na zastrzałach",
+ "ж/д мост: виадук": "most kolejowy: wiadukt",
+ "ж/д мост: ферма, с контактной сетью": "most kolejowy: kratownicowy, z siecią trakcyjną",
+ "ж/д мост: красная ферма, с контактной сетью": "most kolejowy: czerwona kratownica, z siecią trakcyjną",
+ "ж/д мост: на раскосах, с контактной сетью": "most kolejowy: na zastrzałach, z siecią trakcyjną",
+ "ж/д мост: виадук, с контактной сетью": "most kolejowy: wiadukt, z siecią trakcyjną",
+ "мост метро: красная ферма": "most metra: czerwona kratownica",
+ "мост метро: на раскосах": "most metra: na zastrzałach",
+ "мост метро: виадук": "most metra: wiadukt",
+ "тоннель метро": "tunel metra",
+ "Без перекрёстка пути нет: трасса пересекает сама себя.": "Nie ma drogi bez skrzyżowania: trasa przecina samą siebie.",
+ "Железная дорога": "Kolej",
+ "расставить семафоры": "ustaw semafory",
+ "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Dwa tory: jednokierunkowe semafory co odstęp blokowy, sygnał łańcuchowy przed stacją i rozjazdem. Jeden tor: dwukierunkowe łańcuchowe tylko przy stacjach i rozjazdach – semafor na szlaku zablokowałby pociągi jadące naprzeciw.",
+ "блок-участок, м": "odstęp blokowy, m"
 }

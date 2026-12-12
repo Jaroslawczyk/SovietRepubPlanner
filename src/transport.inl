@@ -319,17 +319,33 @@ static const InfKind kInfRails[] = {
     { "rail_eletric", "ж/д электрифицированная", 2, 0 }, { "rail_eletric_wood", "ж/д электрифицированная, дерев. шпалы", 0, 1 },
     { "rail_metro", "метро", 4, 0 },
 };
-static const InfKind kInfRailBridges[] = { { "rail_bridge", "ж/д мост", 10, 0 }, { "rail_bridge_new1", "ж/д мост новый", 10, 1 } };
+// rail bridges by look (0 truss, 1 red truss, 2 struts, 3 viaduct): plain, with overhead wire (_t), metro (no plain
+// truss for metro); type / sub read from the game's tool records (+0x2c0 / +0x2c4, tooldump 2026-12-12)
+static const InfKind kInfRailBridges[] = {
+    { "rail_bridge", "ж/д мост: ферма", 10, 0 }, { "rail_bridge_new1", "ж/д мост: красная ферма", 10, 1 },
+    { "rail_bridge_new2", "ж/д мост: на раскосах", 10, 2 }, { "rail_bridge_curved", "ж/д мост: виадук", 10, 3 },
+    { "rail_bridge_t", "ж/д мост: ферма, с контактной сетью", 10, 20 }, { "rail_bridge_new1_t", "ж/д мост: красная ферма, с контактной сетью", 10, 21 },
+    { "rail_bridge_new2_t", "ж/д мост: на раскосах, с контактной сетью", 10, 22 }, { "rail_bridge_curved_t", "ж/д мост: виадук, с контактной сетью", 10, 23 },
+    { "rail_bridge_metro_new1", "мост метро: красная ферма", 10, 51 }, { "rail_bridge_metro_new2", "мост метро: на раскосах", 10, 52 },
+    { "rail_bridge_metro_curved", "мост метро: виадук", 10, 53 },
+};
 static const InfKind kInfRoadTunnels[] = { { "road_tunel", "тоннель", 20, 0 }, { "road_tunel_e", "тоннель с освещением", 20, 1 } };
-static const InfKind kInfRailTunnels[] = { { "rail_tunel", "ж/д тоннель", 20, 0 } };
+static const InfKind kInfRailTunnels[] = { { "rail_tunel", "ж/д тоннель", 20, 0 }, { "rail_tunel_metro", "тоннель метро", 20, 21 } };
 const float kInfPortal = -4.0f;                 // tunnel ends: metres under the ground
 static int g_infNet = 0, g_infRailKind = 1, g_infRailBridge = 0, g_infTunnelKind = 0;
 static bool g_infTunnelOn = true;
+static bool InfMetro() { return strstr(kInfRails[g_infRailKind].tool, "metro") != nullptr; }
+static bool InfElectric() { return strstr(kInfRails[g_infRailKind].tool, "eletric") != nullptr; }
+// the bridges that suit the chosen track (metro / overhead wire / plain); the chosen look kept across them
+static void InfRailBridgeRange(int& first, int& count) { first = InfMetro() ? 8 : InfElectric() ? 4 : 0; count = InfMetro() ? 3 : 4; }
+static const InfKind& InfRailBridge() { int f, n; InfRailBridgeRange(f, n); const int look = std::clamp(g_infRailBridge, 0, 3); return kInfRailBridges[f + (n == 3 ? std::max(0, look - 1) : look)]; }
+static const InfKind& InfRailTunnel() { return kInfRailTunnels[InfMetro() ? 1 : 0]; }
 // Rail stations (user, 2026-11-28): a station stands at every intermediate point of a rail route, along the chord of
 // its neighbours; its track runs through the building (RAIL_ALLOWPASS pairs: small passenger station x -20.3 .. 19.5 at
 // z = +-3), the route is led to its two track ends by straight pieces 40 m long. Junctions: a route end within 40 m of a
 // road (60 m of a joint of rail pieces) is moved onto it; the joining piece is built first, from the existing line.
 static bool g_infStations = true, g_infJoin = true; static int g_infStationType = -1;
+static bool g_infSignals = false; static float g_infBlock = 400;   // rail signals along the built track, block length
 struct InfStation { int type; V3 origin; float ang; V3 e1, e2; bool two = false; V3 f1, f2, a1, a2; };   // f: the second track's ends; a: where the straight approaches start
 static std::vector<InfStation> g_infStationList;
 static int g_infJoined = 0;
@@ -365,6 +381,13 @@ static const std::vector<int>& InfStationTypes() {
     }
     { std::string names; for (int t : v) names += " " + all[t].id; Log("infrastructure: %d rail station types:%s (catalog %d)", (int)v.size(), names.c_str(), (int)all.size()); }
     return v;
+}
+// a metro track takes metro stations, other tracks the railway ones (ids metro_*)
+static bool InfStationSuits(int t) { return (catalog::All()[t].id.rfind("metro", 0) == 0) == InfMetro(); }
+static void InfPickStation() {
+    if (g_infStationType >= 0 && InfStationSuits(g_infStationType)) return;
+    g_infStationType = -1;
+    for (int t : InfStationTypes()) if (InfStationSuits(t) && (g_infStationType < 0 || catalog::All()[t].id == "rail_station_passanger_small")) g_infStationType = t;
 }
 // side: with a second line, the station is turned so that its second track lies on that line's side
 static bool InfPlaceStation(int type, V3 P, float theta, InfStation& st, bool side = false) {
@@ -651,8 +674,7 @@ static void InfMakeRoute() {
     add(U[0], 0, NAN, NAN);
     if (joinStart && railNet) add(joinStartA, 1, joinStartDir, NAN);
     const float D = InfPD();
-    const auto& stTypes = InfStationTypes();
-    if (g_infStationType < 0 && !stTypes.empty()) { g_infStationType = stTypes[0]; for (int t : stTypes) if (catalog::All()[t].id == "rail_station_passanger_small") g_infStationType = t; }
+    InfPickStation();
     for (size_t i = 1; i < U.size(); ++i) {
         InfStation st;
         if (railNet && g_infStations && g_infStationType >= 0 && i + 1 < U.size() &&
@@ -1272,6 +1294,45 @@ static void EmbankmentTick() {
     g_embWait = false; QueueWithLateRetry(g_embJobs);
     Log("embankments: ground ready after %lu ms, %d pieces queued", GetTickCount() - g_embT, (int)g_embJobs.size()); g_embJobs.clear();
 }
+static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR);
+// Rail signals along one built line (pieces in travel order). Double track: one-way block signals every g_infBlock m, a
+// chain signal before a station or a switch (a train waits there only if it cannot get through), an ordinary one after.
+// Single track: two-way signals at stations and switches only - a signal in the middle would let two trains meet head on; they are chain signals (see below).
+static int InfSignalJobs(const std::vector<InfPiece>& line, bool oneWay, std::vector<eng::InstantJob>& jobs) {
+    struct Pt { V3 p; float s; bool off; };                // off: on a bridge or in a tunnel
+    std::vector<Pt> pts; std::vector<std::pair<float, bool>> spots;   // (distance along the line, chain)
+    std::vector<V3> out; V3 t{ 0, 0, 0 }, te{}; float s = 0;
+    for (const auto& p : line) {
+        const float len = hypotf(p.b.x - p.a.x, p.b.z - p.a.z);
+        if (!pts.empty() && hypotf(p.a.x - pts.back().p.x, p.a.z - pts.back().p.z) > 2) {   // a gap: a station stands there
+            spots.push_back({ s - 60, true }); spots.push_back({ s + 60, false }); t = { 0, 0, 0 };
+        }
+        if (p.join == 1 || p.join == 2) spots.push_back(pts.empty() ? std::make_pair(s + len + 30, false) : std::make_pair(s - 30, true));
+        PieceShape(p.a, p.b, p.curve, t, std::max(2, (int)(len / 4)), out, te, 0); t = te;
+        for (size_t k = pts.empty() ? 0 : 1; k < out.size(); ++k) {
+            if (!pts.empty()) s += hypotf(out[k].x - pts.back().p.x, out[k].z - pts.back().p.z);
+            pts.push_back({ out[k], s, p.bridge || p.tunnel });
+        }
+    }
+    if (pts.size() < 2) return 0;
+    if (oneWay) {                                          // the plain line between them
+        const size_t fixed = spots.size();
+        for (float d = g_infBlock; d < s - 100; d += g_infBlock) {
+            bool close = false; for (size_t k = 0; k < fixed; ++k) close |= fabsf(spots[k].first - d) < 100;
+            if (!close) spots.push_back({ d, false });
+        }
+    }
+    int n = 0;
+    for (auto& [d, chain] : spots) {
+        if (d < 30 || d > s - 30) continue;
+        size_t k = 1; while (k + 1 < pts.size() && (pts[k].s < d || pts[k].off)) ++k;   // the first point from d on the ground
+        if (pts[k].off || pts[k].s > s - 30) continue;
+        eng::InstantJob j; j.kind = 22; j.a = pts[k].p; j.arg = chain || !oneWay ? 1 : 0;   // single track: chain both ways, a train enters only when it can leave
+        if (oneWay) { const float tx = pts[k].p.x - pts[k - 1].p.x, tz = pts[k].p.z - pts[k - 1].p.z, l = std::max(0.01f, hypotf(tx, tz)); j.b = { tx / l, 0, tz / l }; }
+        jobs.push_back(j); ++n;
+    }
+    return n;
+}
 static void InfBuild() {
     std::vector<eng::InstantJob> jobs;
     std::vector<eng::InstantJob> icJobs;
@@ -1304,8 +1365,8 @@ static void InfBuild() {
     for (auto& p : g_infRoute) {
         if (p.join) continue;
         const bool rail = g_infNet == 1;
-        const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
-                         : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
+        const InfKind& k = p.tunnel ? (rail ? InfRailTunnel() : kInfRoadTunnels[g_infTunnelKind])
+                         : p.bridge ? (rail ? InfRailBridge() : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.design = true; j.onBed = !p.bridge && !p.tunnel;   // (the profile is the plan's)
         j.curve = p.curve;        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
@@ -1350,8 +1411,8 @@ static void InfBuild() {
     for (size_t q = 0; q < par.size(); ++q) {               // the parallel line, after the main one
         InfPiece p = par[q]; const bool rail = g_infNet == 1;
         if (p.join) continue;
-        const InfKind& k = p.tunnel ? (rail ? kInfRailTunnels[0] : kInfRoadTunnels[g_infTunnelKind])
-                         : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
+        const InfKind& k = p.tunnel ? (rail ? InfRailTunnel() : kInfRoadTunnels[g_infTunnelKind])
+                         : p.bridge ? (rail ? InfRailBridge() : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind2 >= 0 ? g_infKind2 : g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.design = true; j.onBed = !p.bridge && !p.tunnel;   // (the profile is the plan's)
         j.curve = p.curve;
@@ -1367,8 +1428,16 @@ static void InfBuild() {
         jobs.push_back(j);
     }
     jobs.insert(jobs.end(), icJobs.begin(), icJobs.end());   // the interchanges after the route (their bridges over the roads)
+    int signals = 0;
+    if (g_infNet == 1 && g_infSignals) {                   // after every track piece of the queue
+        const bool two = g_infParallel && !par.empty();
+        signals += InfSignalJobs(g_infRoute, two, jobs);
+        if (two) signals += InfSignalJobs(par, true, jobs);
+        Log("infrastructure: %d rail signals queued (%s, blocks of %.0f m)", signals, two ? "double track" : "single track", g_infBlock);
+    }
     BuildWithEmbankments(jobs);
-    char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size()); g_infNote += "\n"; g_infNote += t;
+    char t[96]; snprintf(t, sizeof(t), T("В очереди %d кусков дороги"), (int)jobs.size() - signals); g_infNote += "\n"; g_infNote += t;
+    if (signals) { snprintf(t, sizeof(t), T("Семафоров: %d"), signals); g_infNote += "\n"; g_infNote += t; }
     Log("infrastructure: %d road pieces queued", (int)jobs.size());
     PlanMarkBuilt();      // after the route got its last changes above: marked earlier, the built road was drawn as "refused"
 }
@@ -1489,21 +1558,49 @@ void InfPanel() {
         ImGui::SetNextItemWidth(FitW(230)); if (ImGui::Combo(NL(T("сеть")), &g_infNet, nets, 2)) g_infRoute.clear(); }
     #define INF_N(a) (int)(sizeof(a) / sizeof(a[0]))
     if (g_infNet == 0) kindCombo(T("вид"), g_infKind, kInfRoads, INF_N(kInfRoads));
-    else kindCombo(T("вид"), g_infRailKind, kInfRails, INF_N(kInfRails));
+    else {      // the tracks in two groups, with the game's icons
+        const InfKind& cur = kInfRails[g_infRailKind];
+        if (void* ic = Icon(cur.tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
+        ImGui::SetNextItemWidth(FitW(230));
+        if (ImGui::BeginCombo(T("вид"), T(cur.name))) {
+            for (int k = 0; k < INF_N(kInfRails); ++k) {
+                if (k == 0) ImGui::SeparatorText(T("Железная дорога"));
+                if (strstr(kInfRails[k].tool, "metro") && (k == 0 || !strstr(kInfRails[k - 1].tool, "metro"))) ImGui::SeparatorText(T("Метро"));
+                ImGui::PushID(k);
+                if (void* ic = Icon(kInfRails[k].tool)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); FlowSameLine(); }
+                if (ImGui::Selectable(T(kInfRails[k].name), k == g_infRailKind, 0, ImVec2(0, 24))) { g_infRailKind = k; g_infRoute.clear(); }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+    }
     if (ImGui::Checkbox(T("мосты через воду"), &g_infBridgeOn)) g_infRoute.clear();
-    if (g_infBridgeOn) { if (g_infNet == 0) kindCombo(T("мост"), g_infBridgeKind, kInfBridgeKinds, INF_N(kInfBridgeKinds)); else kindCombo(T("мост"), g_infRailBridge, kInfRailBridges, INF_N(kInfRailBridges)); }
+    if (g_infBridgeOn) { if (g_infNet == 0) kindCombo(T("мост"), g_infBridgeKind, kInfBridgeKinds, INF_N(kInfBridgeKinds)); else {   // only the bridges that suit the track (metro / overhead wire / plain)
+        int first, n; InfRailBridgeRange(first, n); const int was = (int)(&InfRailBridge() - kInfRailBridges) - first; int cur = was;
+        kindCombo(T("мост"), cur, kInfRailBridges + first, n);
+        if (cur != was) { g_infRailBridge = n == 3 ? cur + 1 : cur; g_infRoute.clear(); } } }
     if (ImGui::Checkbox(T("тоннели через холмы"), &g_infTunnelOn)) g_infRoute.clear();
     ImGui::SetItemTooltip("%s", T("Тоннель — прямой, от 80 м, там, где над путём не меньше 10 м земли и обход или подъём дороже. Порталы на 4 м ниже земли, подъезды к ним игра прокапывает сама."));
     if (g_infTunnelOn && g_infNet == 0) kindCombo(T("тоннель"), g_infTunnelKind, kInfRoadTunnels, INF_N(kInfRoadTunnels));
     if (g_infNet == 1) {
         ImGui::TextDisabled("%s", T("Ж/д: уклон режима × 0,35 (не больше 3,5 %), повороты плавнее."));
+        if (ImGui::Checkbox(T("расставить семафоры"), &g_infSignals)) SettingsSave();
+        ImGui::SetItemTooltip("%s", T("Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда."));
+        if (g_infSignals) {
+            ImGui::Indent(); ImGui::SetNextItemWidth(std::min(140.0f, ImGui::GetContentRegionAvail().x * 0.45f));
+            if (ImGui::SliderFloat(NL(T("блок-участок, м")), &g_infBlock, 200, 1000, "%.0f")) g_infBlock = std::clamp(g_infBlock, 200.0f, 1000.0f);
+            if (ImGui::IsItemDeactivatedAfterEdit()) SettingsSave();
+            ImGui::Unindent();
+        }
         if (ImGui::Checkbox(T("станции в промежуточных точках"), &g_infStations)) g_infRoute.clear();
         if (g_infStations) {
+            InfPickStation();
             const auto& types = InfStationTypes(); const auto& all = catalog::All();
             if (g_infStationType >= 0) if (void* ic = Icon(all[g_infStationType].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(26, 26)); FlowSameLine(); }
             ImGui::SetNextItemWidth(FitW(260));
             if (ImGui::BeginCombo(NL(T("станция")), g_infStationType >= 0 ? all[g_infStationType].name.c_str() : "-")) {
                 for (int t : types) {
+                    if (!InfStationSuits(t)) continue;
                     ImGui::PushID(t);
                     if (void* ic = Icon(all[t].id)) { ImGui::Image((ImTextureID)(intptr_t)ic, ImVec2(24, 24)); FlowSameLine(); }
                     if (ImGui::Selectable(all[t].name.c_str(), t == g_infStationType, 0, ImVec2(0, 24))) { g_infStationType = t; g_infRoute.clear(); }
@@ -1557,7 +1654,7 @@ void InfPanel() {
         if (ImGui::SliderFloat(NL(T("выемки и насыпи до, м")), &g_infShortCut, 8, 40, "%.0f")) g_infRoute.clear();
     }
     {   // the route's choices kept between games (user 2026-12-04: a wooden bridge chosen - the settings file had none of it)
-        static int last = -1; const int h = g_infKind * 7919 + g_infBridgeKind * 104729 + g_infMode * 31 + g_infTunnelKind * 131 + (int)g_infOneWay * 3 + g_infOneWayKind * 5 + (int)g_infBridgeOn * 11 + (int)g_infTunnelOn * 13 + (int)g_infJoin * 17 + (int)(g_infShortGrade * 10) * 37 + (int)(g_infShortRailGrade * 10) * 41 + (int)g_infShortCut * 43;
+        static int last = -1; const int h = g_infKind * 7919 + g_infBridgeKind * 104729 + g_infMode * 31 + g_infTunnelKind * 131 + (int)g_infOneWay * 3 + g_infOneWayKind * 5 + (int)g_infBridgeOn * 11 + (int)g_infTunnelOn * 13 + (int)g_infJoin * 17 + (int)(g_infShortGrade * 10) * 37 + (int)(g_infShortRailGrade * 10) * 41 + (int)g_infShortCut * 43 + g_infRailKind * 47 + g_infRailBridge * 53;
         if (last >= 0 && h != last) SettingsSave();
         last = h; }
     ImGui::Text(T("Точек: %d"), (int)g_infPts.size());
@@ -1642,6 +1739,12 @@ static void UiTestTick() {
         if (FILE* f = _wfopen(fh.c_str(), L"r")) { float x, z, dx; int n; int k = fscanf(f, "%f %f %f %d", &x, &z, &dx, &n); fclose(f); DeleteFileW(fh.c_str());
             if (k == 4) { std::string o; char b[32]; for (int i = 0; i < n && i < 200; ++i) { snprintf(b, sizeof(b), " %.1f", eng::TerrainHeight(x + dx * i, z)); o += b; } Log("hprobe %.0f %.0f step %.0f:%s", x, z, dx, o.c_str()); } }
     }
+    {   std::wstring fl = GameDir() + L"DistrictPlanner.signal";         // test: "x z dx dz chain" - one rail signal (world)
+        if (FILE* f = _wfopen(fl.c_str(), L"r")) {
+            eng::InstantJob j; j.kind = 22; int ch = 0; const int n = fscanf(f, "%f %f %f %f %d", &j.a.x, &j.a.z, &j.b.x, &j.b.z, &ch); fclose(f); DeleteFileW(fl.c_str());
+            if (n == 5 && !eng::InstantBusy()) { j.arg = ch; eng::QueueInstant({ j }); }
+        }
+    }
     {   std::wstring fl = GameDir() + L"DistrictPlanner.tooldump";       // debug: "name name ..." - tool records (engine.cpp)
         if (FILE* f = _wfopen(fl.c_str(), L"r")) {
             std::vector<std::string> w; char b[128]; while (fscanf(f, "%127s", b) == 1) { std::string x = b; for (auto& c : x) c = (char)tolower((unsigned char)c); w.push_back(x); }
@@ -1707,6 +1810,7 @@ static void InfSettingsWrite(FILE* f) { fprintf(f, "tfArrows %d\ninfKind2 %d\nin
     fprintf(f, "infKind %d\ninfBridgeKind %d\ninfMode %d\ninfTunnelKind %d\ninfOneWay %d\ninfOneWayKind %d\ninfBridgeOn %d\ninfTunnelOn %d\ninfJoin %d\n",
         g_infKind, g_infBridgeKind, g_infMode, g_infTunnelKind, (int)g_infOneWay, g_infOneWayKind, (int)g_infBridgeOn, (int)g_infTunnelOn, (int)g_infJoin);
     fprintf(f, "infShortGrade %.1f\ninfShortRailGrade %.1f\ninfShortCut %.0f\n", g_infShortGrade, g_infShortRailGrade, g_infShortCut);
+    fprintf(f, "infRailKind %d\ninfRailBridge %d\ninfSignals %d\ninfBlock %.0f\n", g_infRailKind, g_infRailBridge, (int)g_infSignals, g_infBlock);
 }
 static bool InfSettingsRead(const std::string& key, float v) { if (key == "tfArrows") { g_tfArrows = v != 0; return true; }
     if (key == "infKind2") { g_infKind2 = std::clamp((int)v, -1, (int)INF_N(kInfRoads) - 1); return true; }
@@ -1715,6 +1819,10 @@ static bool InfSettingsRead(const std::string& key, float v) { if (key == "tfArr
     if (key == "infKind") g_infKind = std::clamp(i, 0, (int)INF_N(kInfRoads) - 1);
     else if (key == "infBridgeKind") g_infBridgeKind = std::clamp(i, 0, (int)INF_N(kInfBridgeKinds) - 1);
     else if (key == "infMode") g_infMode = std::clamp(i, 0, 4);
+    else if (key == "infRailKind") g_infRailKind = std::clamp(i, 0, (int)INF_N(kInfRails) - 1);
+    else if (key == "infRailBridge") g_infRailBridge = std::clamp(i, 0, 3);
+    else if (key == "infSignals") g_infSignals = i != 0;
+    else if (key == "infBlock") g_infBlock = std::clamp(v, 200.0f, 1000.0f);
     else if (key == "infShortGrade") g_infShortGrade = std::clamp(v, 5.0f, 15.0f);
     else if (key == "infShortRailGrade") g_infShortRailGrade = std::clamp(v, 3.5f, 5.0f);
     else if (key == "infShortCut") g_infShortCut = std::clamp(v, 8.0f, 40.0f);

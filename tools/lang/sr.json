@@ -1015,5 +1015,22 @@
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Najkraći put: brda se zasecaju, udoline zatrpavaju; koliko strmo i duboko – klizačima ispod.",
  "уклон до, %": "nagib do, %",
  "выемки и насыпи до, м": "useci i nasipi do, m",
- "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa nije nađena: padina je prestrma ili smetaju voda, zgrade ili putevi. Razmaknite tačke ili dodajte jednu između."
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa nije nađena: padina je prestrma ili smetaju voda, zgrade ili putevi. Razmaknite tačke ili dodajte jednu između.",
+ "ж/д мост: ферма": "železnički most: rešetkasti",
+ "ж/д мост: красная ферма": "železnički most: crveni rešetkasti",
+ "ж/д мост: на раскосах": "železnički most: na kosnicima",
+ "ж/д мост: виадук": "železnički most: vijadukt",
+ "ж/д мост: ферма, с контактной сетью": "železnički most: rešetkasti, sa kontaktnom mrežom",
+ "ж/д мост: красная ферма, с контактной сетью": "železnički most: crveni rešetkasti, sa kontaktnom mrežom",
+ "ж/д мост: на раскосах, с контактной сетью": "železnički most: na kosnicima, sa kontaktnom mrežom",
+ "ж/д мост: виадук, с контактной сетью": "železnički most: vijadukt, sa kontaktnom mrežom",
+ "мост метро: красная ферма": "most metroa: crveni rešetkasti",
+ "мост метро: на раскосах": "most metroa: na kosnicima",
+ "мост метро: виадук": "most metroa: vijadukt",
+ "тоннель метро": "tunel metroa",
+ "Без перекрёстка пути нет: трасса пересекает сама себя.": "Nema puta bez ukrštanja: trasa preseca samu sebe.",
+ "Железная дорога": "Železnica",
+ "расставить семафоры": "postavi signale",
+ "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Dvokolosek: jednosmerni signali po blokovima, lančani pre stanice i skretnice. Jednokolosek: dvosmerni lančani samo kod stanica i skretnica – signal na pruzi bi dozvolio da se dva voza sretnu čeono.",
+ "блок-участок, м": "dužina bloka, m"
 }

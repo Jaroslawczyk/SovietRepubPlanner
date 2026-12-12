@@ -2044,12 +2044,48 @@
   "en": "metro"
  },
  {
-  "ru": "ж/д мост",
-  "en": "rail bridge"
+  "ru": "ж/д мост: ферма",
+  "en": "rail bridge: truss"
  },
  {
-  "ru": "ж/д мост новый",
-  "en": "new rail bridge"
+  "ru": "ж/д мост: красная ферма",
+  "en": "rail bridge: red truss"
+ },
+ {
+  "ru": "ж/д мост: на раскосах",
+  "en": "rail bridge: on struts"
+ },
+ {
+  "ru": "ж/д мост: виадук",
+  "en": "rail bridge: viaduct"
+ },
+ {
+  "ru": "ж/д мост: ферма, с контактной сетью",
+  "en": "rail bridge: truss, with overhead wire"
+ },
+ {
+  "ru": "ж/д мост: красная ферма, с контактной сетью",
+  "en": "rail bridge: red truss, with overhead wire"
+ },
+ {
+  "ru": "ж/д мост: на раскосах, с контактной сетью",
+  "en": "rail bridge: on struts, with overhead wire"
+ },
+ {
+  "ru": "ж/д мост: виадук, с контактной сетью",
+  "en": "rail bridge: viaduct, with overhead wire"
+ },
+ {
+  "ru": "мост метро: красная ферма",
+  "en": "metro bridge: red truss"
+ },
+ {
+  "ru": "мост метро: на раскосах",
+  "en": "metro bridge: on struts"
+ },
+ {
+  "ru": "мост метро: виадук",
+  "en": "metro bridge: viaduct"
  },
  {
   "ru": "тоннель",
@@ -2062,6 +2098,10 @@
  {
   "ru": "ж/д тоннель",
   "en": "rail tunnel"
+ },
+ {
+  "ru": "тоннель метро",
+  "en": "metro tunnel"
  },
  {
   "ru": "Уклон до 8 %, умеренные повороты, мосты там, где обход намного длиннее.",
@@ -2105,7 +2145,7 @@
  },
  {
   "ru": "Без перекрёстка пути нет: трасса пересекает сама себя.",
-  "en": ""
+  "en": "No path without a junction: the route crosses itself."
  },
  {
   "ru": "Склон слишком крутой: уклон увеличен.",
@@ -2176,6 +2216,10 @@
   "en": "kind"
  },
  {
+  "ru": "Железная дорога",
+  "en": "Railway"
+ },
+ {
   "ru": "мосты через воду",
   "en": "bridges over water"
  },
@@ -2194,6 +2238,18 @@
  {
   "ru": "Ж/д: уклон режима × 0,35 (не больше 3,5 %), повороты плавнее.",
   "en": "Rail: the mode's grade × 0.35 (at most 3.5 %), gentler curves."
+ },
+ {
+  "ru": "расставить семафоры",
+  "en": "place rail signals"
+ },
+ {
+  "ru": "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.",
+  "en": "Double track: one-way block signals every block, a chain signal before a station or a switch. Single track: two-way chain signals at stations and switches only - a signal in the middle of a single line would let two trains meet head on."
+ },
+ {
+  "ru": "блок-участок, м",
+  "en": "block length, m"
  },
  {
   "ru": "станции в промежуточных точках",

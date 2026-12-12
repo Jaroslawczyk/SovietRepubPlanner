@@ -1015,5 +1015,22 @@
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Le chemin le plus court : les collines sont tranchées, les creux remblayés ; la pente et la profondeur se règlent avec les curseurs ci-dessous.",
  "уклон до, %": "pente jusqu'à, %",
  "выемки и насыпи до, м": "déblais et remblais jusqu'à, m",
- "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Aucun itinéraire : pente trop raide, eau, bâtiments ou routes. Éloignez les points ou ajoutez-en un entre eux."
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Aucun itinéraire : pente trop raide, eau, bâtiments ou routes. Éloignez les points ou ajoutez-en un entre eux.",
+ "ж/д мост: ферма": "pont ferroviaire: treillis",
+ "ж/д мост: красная ферма": "pont ferroviaire: treillis rouge",
+ "ж/д мост: на раскосах": "pont ferroviaire: sur contrefiches",
+ "ж/д мост: виадук": "pont ferroviaire: viaduc",
+ "ж/д мост: ферма, с контактной сетью": "pont ferroviaire: treillis, avec caténaire",
+ "ж/д мост: красная ферма, с контактной сетью": "pont ferroviaire: treillis rouge, avec caténaire",
+ "ж/д мост: на раскосах, с контактной сетью": "pont ferroviaire: sur contrefiches, avec caténaire",
+ "ж/д мост: виадук, с контактной сетью": "pont ferroviaire: viaduc, avec caténaire",
+ "мост метро: красная ферма": "pont de métro: treillis rouge",
+ "мост метро: на раскосах": "pont de métro: sur contrefiches",
+ "мост метро: виадук": "pont de métro: viaduc",
+ "тоннель метро": "tunnel de métro",
+ "Без перекрёстка пути нет: трасса пересекает сама себя.": "Aucun trajet sans croisement : le tracé se coupe lui-même.",
+ "Железная дорога": "Chemin de fer",
+ "расставить семафоры": "poser les signaux",
+ "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Double voie : signaux de block à sens unique à chaque canton, signal en chaîne avant une gare ou une aiguille. Voie unique : signaux en chaîne à double sens aux gares et aiguilles seulement – un signal en pleine voie ferait se rencontrer deux trains de face.",
+ "блок-участок, м": "longueur de canton, m"
 }

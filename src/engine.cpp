@@ -1479,6 +1479,42 @@ void InstallApplySettingsLog() {
     t_ApplySettings = (ApplySettings_t)Detour(0x355dd0, 16, (void*)d_ApplySettings);
     Log("apply-parameters detour: %p", (void*)t_ApplySettings);
 }
+// Rail signals, traced from the game's click handler (exe 0x43c5d0, build 26898154 only): the rail segment is split at
+// one of its own polyline points (0x56abb0), the signal is created on the new node (0x43d580); 0x43e680 is a click on a
+// signal - it cycles both ways -> one way -> the other way. Rail manager: +0x298 nodes, +0x2b0 segments; segment +8 its
+// points (0x18 each); node +4 position, +0x28 its segments, +0xb8 the signal.
+// dx, dz: the travel direction of a one-way signal (0, 0: both ways). 0 placed, 1 no track point near, 2 refused
+static int SignalRaw(float x, float z, float dx, float dz, bool chain) {
+    __try {
+        if (Game() - Base() != 0xa1ef20 || Base()[0x56abb0] != 0x48 || Base()[0x43d580 + 3] != 0x55 || Base()[0x43e680 + 4] != 0x08) return 2;
+        BYTE* G = Game(); BYTE* m = *(BYTE**)(G + F(0xf908)); if (!m) return 2;
+        BYTE** s = *(BYTE***)(m + 0x2b0), **se = *(BYTE***)(m + 0x2b8);
+        int idx = -1, at = 0; float best = 2.5f * 2.5f;   // the second track of a double line is 6 m away
+        for (int k = 0; s + k < se; ++k) {
+            BYTE* p = *(BYTE**)(s[k] + 8); const int n = (int)((*(BYTE**)(s[k] + 0x10) - p) / 0x18);
+            for (int i = 2; i <= n - 3; ++i) {
+                const float* q = (const float*)(p + i * 0x18); const float d = (q[0] - x) * (q[0] - x) + (q[2] - z) * (q[2] - z);
+                if (d < best) { best = d; idx = k; at = i; }
+            }
+        }
+        if (idx < 0) return 1;
+        const size_t was = *(BYTE***)(m + 0x2a0) - *(BYTE***)(m + 0x298);
+        ((void (*)(BYTE*, int, int, int))(Base() + 0x56abb0))(m, idx, at, 0);
+        BYTE** nb = *(BYTE***)(m + 0x298), **ne = *(BYTE***)(m + 0x2a0); if ((size_t)(ne - nb) != was + 1) return 2;
+        BYTE* node = ne[-1];
+        ((void (*)(BYTE*, BYTE*, bool, bool, bool))(Base() + 0x43d580))(G, node, chain, false, false);
+        if (!*(BYTE**)(node + 0xb8)) return 2;
+        if (dx != 0 || dz != 0) {   // one way: which click depends on the side the node's first segment lies on
+            BYTE* sg = **(BYTE***)(node + 0x28); BYTE* p = *(BYTE**)(sg + 8); const int n = (int)((*(BYTE**)(sg + 0x10) - p) / 0x18);
+            const float* n0 = (const float*)(node + 4), *a = (const float*)p, *b = (const float*)(p + (n - 1) * 0x18);
+            const float* end = (a[0] - n0[0]) * (a[0] - n0[0]) + (a[2] - n0[2]) * (a[2] - n0[2]) > (b[0] - n0[0]) * (b[0] - n0[0]) + (b[2] - n0[2]) * (b[2] - n0[2]) ? a : b;
+            const bool ahead = (end[0] - n0[0]) * dx + (end[2] - n0[2]) * dz > 0;
+            for (int k = ahead ? 2 : 1; k > 0; --k) ((void (*)(BYTE*, BYTE*, bool, bool))(Base() + 0x43e680))(G, node, chain, false);
+            Log("signal at %.0f %.0f: first segment %s, state %d", x, z, ahead ? "ahead" : "behind", *(int*)(*(BYTE**)(node + 0xb8) + 0x14));
+        }
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 2; }
+}
 static void InstallPathLogging() {
     static bool done = false;
     if (done || !Supported()) return;
@@ -2343,6 +2379,12 @@ static void GameThreadTick() {
             else { code = AccessRoad(j.a, j.b, j.lineType); if (code == 1 || code == 2) doneGroup = j.chain; }
             diag::Count("build.access", code == 1);
             { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = code; }
+            continue;
+        }
+        if (j.kind == 22) {     // rail signal at j.a: chain when j.arg, one way towards j.b (a direction; zero: both ways)
+            const int rc = gx::SignalRaw(j.a.x, j.a.z, j.b.x, j.b.z, j.arg == 1);
+            if (rc) Log("signal at %.0f %.0f not placed: %s", j.a.x, j.a.z, rc == 1 ? "no track there" : "refused");
+            { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = rc ? 0 : 1; }
             continue;
         }
         if (j.kind == 6) {      // tree of type j.type at j.a: planted by the render thread (h_ForestRefresh)
