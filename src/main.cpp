@@ -462,15 +462,8 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(inst);
         wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
         std::wstring name = exe; name = name.substr(name.find_last_of(L"\\/") + 1);
-        // SOVIET.exe is the DirectX 11.0 game: another binary with no address table, so say why the mod is missing
-        if (_wcsicmp(name.c_str(), L"SOVIET.exe") == 0)
-            CreateThread(nullptr, 0, [](LPVOID) -> DWORD {   // a message box must not run under the loader lock
-                MessageBoxW(nullptr, L"District Planner works only with the 64-bit DirectX 11.1 button (SOVIET64.exe).\n\n"
-                                     L"District Planner работает только при запуске кнопкой 64-bit DirectX 11.1.",
-                            L"District Planner", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
-                return 0;
-            }, nullptr, 0, nullptr);
-        if (_wcsicmp(name.c_str(), L"SOVIET64.exe") != 0) return TRUE;   // act as a plain proxy elsewhere
+        // SOVIET64.exe: DirectX 11.1, SOVIET.exe: DirectX 11.0; act as a plain proxy elsewhere
+        if (_wcsicmp(name.c_str(), L"SOVIET64.exe") != 0 && _wcsicmp(name.c_str(), L"SOVIET.exe") != 0) return TRUE;
         Log("DistrictPlanner loaded into %ls", name.c_str());
         diag::Install();
         eng::InstallIatHooks();

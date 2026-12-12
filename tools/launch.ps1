@@ -4,12 +4,13 @@
 #  - Main menu is ready ~25 s after start; the top menu item "Продолжить" at window (510,505)
 #    exists only when saved_last exists. Loading takes ~25 s more.
 #  - tools\click.ps1 must be DPI-aware (Windows scale 125%).
+# -Exe SOVIET starts the DirectX 11.0 game, the default is the DirectX 11.1 one.
 # -Restart kills a running game first. -NoLoad stops at the main menu.
 # -Save "<folder in media_soviet\save>" starts from a fresh copy of that save every time (the save itself is not touched).
-param([switch]$Restart, [switch]$NoLoad, [string]$Save = "23151 - My republic")
+param([switch]$Restart, [switch]$NoLoad, [string]$Save = "23151 - My republic", [ValidateSet("SOVIET64", "SOVIET")][string]$Exe = "SOVIET64")
 $root = "F:\steam\steamapps\common\SovietRepublic"
 $ms = "$root\media_soviet"
-$p = Get-Process SOVIET64 -ErrorAction SilentlyContinue
+$p = Get-Process SOVIET64, SOVIET -ErrorAction SilentlyContinue
 if ($p -and -not $Restart) { "already running"; exit }
 if ($p) { $p | Stop-Process -Force; $p | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue; Start-Sleep 2 }   # a 7 GB game takes a while to exit: the dll stays locked till then
 # the fresh build into the game folder (build.bat does not copy it: the running game locks the file)
@@ -33,10 +34,10 @@ if ($Save -and (Test-Path "$ms\save\$Save\header.bin")) {
   Remove-Item "$ms\saved_last" -Recurse -Force -EA 0
   Copy-Item $n.FullName "$ms\saved_last" -Recurse; "saved_last from $($n.Name)"
 }
-Start-Process -FilePath "$root\SOVIET64.exe" -WorkingDirectory $root
+Start-Process -FilePath "$root\$Exe.exe" -WorkingDirectory $root
 "started"
 if ($NoLoad) { exit }
-for ($i = 0; $i -lt 60 -and -not (Get-Process SOVIET64 -EA 0 | Where-Object { $_.MainWindowHandle -ne 0 }); $i++) { Start-Sleep 1 }
+for ($i = 0; $i -lt 60 -and -not (Get-Process $Exe -EA 0 | Where-Object { $_.MainWindowHandle -ne 0 }); $i++) { Start-Sleep 1 }
 Start-Sleep 25
 & "$PSScriptRoot\click.ps1" -X 510 -Y 505
 Start-Sleep 8

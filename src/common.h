@@ -38,7 +38,10 @@ void* LoadIconTexture(const std::wstring& path);
 bool LoadImageRGBA(const std::wstring& path, std::vector<unsigned char>& px, unsigned& w, unsigned& h);   // a picture file as RGBA (WIC)
 void* LoadDdsTexture(const std::wstring& path);   // DDS (DXT1/3/5) top mip as a texture; PNG beside it if no DDS
 
-// ---- engine access (IAT hooks on C3DDLL64 imports) ----
+// The engine: C3DDLL64.dll under the DirectX 11.1 game (SOVIET64.exe), C3DDLL.dll under the DirectX 11.0 one (SOVIET.exe).
+inline HMODULE EngineModule() { HMODULE m = GetModuleHandleW(L"C3DDLL64.dll"); return m ? m : GetModuleHandleW(L"C3DDLL.dll"); }
+
+// ---- engine access (IAT hooks on the engine imports) ----
 namespace eng {
     void InstallIatHooks();
     bool CameraSeen();                              // the game has started using its camera

@@ -21,7 +21,7 @@ public class GW32 {
 '@
 }
 [GW32]::SetProcessDPIAware() | Out-Null
-$proc = Get-Process SOVIET64 -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+$proc = Get-Process SOVIET64, SOVIET -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $proc) { $script:GW = $null; return }
 $h = $proc.MainWindowHandle
 if ($Front -and [GW32]::GetForegroundWindow() -ne $h) {

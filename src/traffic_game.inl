@@ -15,11 +15,10 @@ static bool Ok() {     // the functions are still where they were: a game update
     if (ok >= 0) return ok == 1;
     ok = 0;
     if (!gx::Supported()) return false;
-    auto* nt = (IMAGE_NT_HEADERS*)(gx::Base() + ((IMAGE_DOS_HEADER*)gx::Base())->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage != 0xae9000) return false;
+    if (!gx::NewBuild()) return false;
     const Site s[] = { { kSignAdd, { 0x48, 0x8b, 0xc4, 0x55 } }, { kSignErase, { 0x40, 0x53, 0x48, 0x83 } },
-                       { kCrossMode, { 0x48, 0x89, 0x5c, 0x24 } } };
-    for (auto& k : s) { BYTE b[4]; if (!ReadMem(gx::Base() + k.rva, b, 4) || memcmp(b, k.head, 4)) { Log("traffic: code at 0x%x is not what was expected - off", k.rva); return false; } }
+                       { kCrossMode, { 0x48, 0x89, (BYTE)(gx::Dx110() ? 0x74 : 0x5c), 0x24 } } };
+    for (auto& k : s) { BYTE b[4]; if (!ReadMem(gx::At(k.rva), b, 4) || memcmp(b, k.head, 4)) { Log("traffic: code at 0x%x is not what was expected - off", k.rva); return false; } }
     ok = 1; return true;
 }
 static BYTE* RoadMgr() { return *(BYTE**)(gx::Game() + gx::F(0xf7a0)); }
@@ -36,10 +35,10 @@ static BYTE* NodeNear(const V3& p, float r) {
 static bool SplitCall(BYTE* piece, int at) {
     __try {
         BYTE* m = RoadMgr();
-        const int idx = ((int (*)(BYTE*, BYTE*))(gx::Base() + kPieceIdx))(m, piece);
+        const int idx = ((int (*)(BYTE*, BYTE*))(gx::At(kPieceIdx)))(m, piece);
         if (idx < 0) return false;
-        ((void (*)(BYTE*, int, int, int))(gx::Base() + kSplit))(m, idx, at, 0);
-        if (!piece[0x140]) ((void (*)(BYTE*, BYTE*, int))(gx::Base() + kMerge))(m, piece, -1);
+        ((void (*)(BYTE*, int, int, int))(gx::At(kSplit)))(m, idx, at, 0);
+        if (!piece[0x140]) ((void (*)(BYTE*, BYTE*, int))(gx::At(kMerge)))(m, piece, -1);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: split faulted"); return false; }
 }
@@ -89,10 +88,10 @@ static std::vector<BYTE*> Street(BYTE* first) {
 }
 static bool KindCall(BYTE* piece, int type, int sub) {
     __try {
-        if (piece[0x141]) ((void (*)(BYTE*, BYTE*, int, int, int))(gx::Base() + kSetKind))(RoadMgr(), piece, type, sub, -1);
+        if (piece[0x141]) ((void (*)(BYTE*, BYTE*, int, int, int))(gx::At(kSetKind)))(RoadMgr(), piece, type, sub, -1);
         else {      // planned, not built yet: the game will not modernise it - its kind is set and it is drawn again
             *(int*)(piece + 0x120) = type; *(int*)(piece + 0x124) = sub;
-            ((void (*)(BYTE*, BYTE*, int, unsigned char, UINT64))(gx::Base() + kRebuild))(RoadMgr(), piece, 0, 1, 0);
+            ((void (*)(BYTE*, BYTE*, int, unsigned char, UINT64))(gx::At(kRebuild)))(RoadMgr(), piece, 0, 1, 0);
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: kind change faulted"); return false; }
@@ -107,7 +106,7 @@ static bool FlipCall(BYTE* piece) {
         for (int i = 0; i < n; ++i) p0[i * 6 + 5] = total - p0[i * 6 + 5];
         std::swap(*(BYTE**)(piece + 0x20), *(BYTE**)(piece + 0x28));
         int& ow = *(int*)(piece + 0x1bc); if (ow == 1 || ow == 2) ow = 3 - ow;
-        ((void (*)(BYTE*, BYTE*, int, unsigned char, UINT64))(gx::Base() + kRebuild))(RoadMgr(), piece, 0, 1, 0);
+        ((void (*)(BYTE*, BYTE*, int, unsigned char, UINT64))(gx::At(kRebuild)))(RoadMgr(), piece, 0, 1, 0);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: flip faulted"); return false; }
 }
@@ -149,17 +148,17 @@ static void Dump(const V3& c, float r) {
 }
 // the handlers read what the mouse is over from the game state: set it, call, put it back
 static void Click(BYTE* node, BYTE* piece, DWORD fn, int arg) {
-    BYTE* G = gx::Game(); BYTE* flag = gx::Base() + kClickFlag;
+    BYTE* G = gx::Game(); BYTE* flag = gx::At(kClickFlag);
     BYTE* oNode = *(BYTE**)(G + 0xf6f0); BYTE* oPiece = *(BYTE**)(G + 0xf6e8);
     const BYTE o9 = G[0xfe9], oc = G[0xfec], oe = G[0xfee], o3 = G[0xff3], of = *flag;
     *(BYTE**)(G + 0xf6f0) = node; *(BYTE**)(G + 0xf6e8) = piece; G[0xfe9] = 1; G[0xfec] = G[0xfee] = G[0xff3] = 0; *flag = 1;
-    __try { ((void (*)(BYTE*, int))(gx::Base() + fn))(G, arg); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: call 0x%x faulted", fn); }
+    __try { ((void (*)(BYTE*, int))(gx::At(fn)))(G, arg); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: call 0x%x faulted", fn); }
     *(BYTE**)(G + 0xf6f0) = oNode; *(BYTE**)(G + 0xf6e8) = oPiece; G[0xfe9] = o9; G[0xfec] = oc; G[0xfee] = oe; G[0xff3] = o3; *flag = of;
 }
 static bool SignCall(BYTE* node, unsigned char side, int id, int value, bool has) {
     __try {
-        if (!has) ((void (*)(BYTE*, BYTE*, unsigned char, int, int))(gx::Base() + kSignAdd))(gx::Game(), node, side, id, value);
-        else ((bool (*)(BYTE*, BYTE*, unsigned char, int, int))(gx::Base() + kSignChange))(gx::Game(), node, side, id, value);
+        if (!has) ((void (*)(BYTE*, BYTE*, unsigned char, int, int))(gx::At(kSignAdd)))(gx::Game(), node, side, id, value);
+        else ((bool (*)(BYTE*, BYTE*, unsigned char, int, int))(gx::At(kSignChange)))(gx::Game(), node, side, id, value);
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("traffic: sign call faulted"); return false; }
     return true;
 }
@@ -233,7 +232,7 @@ static BYTE* GateStep(BYTE* record, int i) {
         if (!from[4] || !to[5]) return nullptr;
         BYTE* piece = *(BYTE**)(from + 0x20); if (!piece) piece = *(BYTE**)(to + 0x20);
         BYTE* target = *(BYTE**)(to + 0x30); if (!piece || !target) return nullptr;
-        BYTE* r = (BYTE*)((void* (*)(size_t))(gx::Base() + 0x890c14))(0x40);     // the game's new: the search frees it
+        BYTE* r = (BYTE*)((void* (*)(size_t))(gx::At(0x890c14)))(0x40);     // the game's new: the search frees it
         memcpy(r, record, 0x40);
         *(BYTE**)r = record; *(BYTE**)(r + 8) = target; *(BYTE**)(r + 0x10) = piece; ++*(int*)(r + 0x38);
         return r;
@@ -368,18 +367,19 @@ static RailMat_t g_railMat = nullptr;
 // lose their way and stand ("cannot reach", a speed of -1500 km/h, cars thrown about at the next station).
 static std::vector<V3> g_replan;      // under g_wayLock
 static bool Rebuilt(BYTE* piece) {
-    __try { ((void (*)(BYTE*, BYTE*))(gx::Base() + 0x569160))(RoadMgr(), piece); return true; }
+    __try { ((void (*)(BYTE*, BYTE*))(gx::At(0x569160)))(RoadMgr(), piece); return true; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 static bool IsTram(BYTE* v) {
-    __try { return ((bool (*)(BYTE*, bool))(gx::Base() + 0x6f1920))(v, false); } __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+    __try { return ((bool (*)(BYTE*, bool))(gx::At(0x6f1920)))(v, false); } __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
 }
 static void Replan() {
-    static const BYTE head[8] = { 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c };
+    static const BYTE head11[8] = { 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c }, head10[8] = { 0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x55, 0x41 };
+    const BYTE* head = gx::Dx110() ? head10 : head11;
     std::vector<V3> todo; todo.swap(g_replan);
-    if (memcmp(gx::Base() + 0x569160, head, 8)) return;
+    if (memcmp(gx::At(0x569160), head, 8)) return;
     std::vector<BYTE*> trains, all;
-    if (Vec(gx::Base() + 0xa317e8, all)) for (BYTE* v : all) {
+    if (Vec(gx::At(0xa317e8), all)) for (BYTE* v : all) {
         BYTE* t = nullptr; int cls = 0; BYTE on = 0;
         if (!v || !ReadMem(v + 0x1748, &t, 8) || !t || !ReadMem(t + 0x2b8, &cls, 4) || cls != 4 || !ReadMem(v + 0x67d, &on, 1) || !on) continue;
         if (!IsTram(v)) { trains.push_back(v); v[0x67d] = 0; }
@@ -410,7 +410,7 @@ static void KeepLimit(BYTE* v) {
     if (*(BYTE**)(v + 0x398) || !t || *(int*)(t + 0x2b8) != 4) return;      // a car behind, or not on rails
     BYTE* p = *(BYTE**)(v + 0x798);
     if (!p || *(int*)(p + 0x12c) != 0) { g_limit.erase(v); return; }
-    if (((bool (*)(BYTE*, bool))(gx::Base() + 0x6f1920))(v, false)) return;
+    if (((bool (*)(BYTE*, bool))(gx::At(0x6f1920)))(v, false)) return;
     Limit& l = g_limit[v];
     if (l.piece != p) {
         l.piece = p;
@@ -455,7 +455,7 @@ static void HoldFor(BYTE* head, float sinceRoad) {
         }
         if (sinceRoad > total + 2) return;
         const bool stands = *(float*)(head + 0xd44) < 1;
-        BYTE** v = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+        BYTE** v = *(BYTE***)(gx::At(0xa31800)); BYTE** last = *(BYTE***)(gx::At(0xa31808));
         if (!v || last - v > 100000) return;
         for (; v < last; ++v) {
             BYTE* o = *v; if (!o || o == head || *(BYTE**)(o + 0x398) || g_way.count(o)) continue;     // another train is the game's business
@@ -556,7 +556,7 @@ static bool InBlock(const Sig& s, const V3& p) {
 }
 static bool IsRail(BYTE* o) { BYTE* t = *(BYTE**)(o + 0x1748); if (!t) return false; const int c = *(int*)(t + 0x2b8); return c == 3 || c == 4; }
 static bool BlockBusy(const Sig& s, BYTE* self) {
-    BYTE** v = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+    BYTE** v = *(BYTE***)(gx::At(0xa31800)); BYTE** last = *(BYTE***)(gx::At(0xa31808));
     if (!v || last - v > 100000) return false;
     for (; v < last; ++v) {
         BYTE* o = *v; if (!o || o == self || (self && *(BYTE**)(o + 0x398) == self) || !IsRail(o)) continue;
@@ -584,7 +584,7 @@ static void KeepGap(BYTE* v, const V3& d) {
         BYTE* p = *(BYTE**)(v + 0x798); if (!p || (d.x == 0 && d.z == 0)) return;
         const bool road = *(int*)(p + 0x12c) == 0;
         const V3 h = *(V3*)(v + 0xdc8); const float half = CarLength(v) / 2;
-        BYTE** o = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+        BYTE** o = *(BYTE***)(gx::At(0xa31800)); BYTE** last = *(BYTE***)(gx::At(0xa31808));
         if (!o || last - o > 100000) return;
         float cap = 1e9f;
         for (; o < last; ++o) {
@@ -617,7 +617,7 @@ static void SignalHold(BYTE* v, const V3& d) {
 // test: fill the tanks of rail vehicles (the vehicle window, 0x813a40: fuel = sum over the units of +0x5f0, tank =
 // the type's +0x86d4, both in m3 (shown x1000 as litres); +0x5fc set = stands without fuel, 0x1c54d0)
 static void FuelTest(bool fill) {
-    BYTE** v = *(BYTE***)(gx::Base() + 0xa31800); BYTE** last = *(BYTE***)(gx::Base() + 0xa31808);
+    BYTE** v = *(BYTE***)(gx::At(0xa31800)); BYTE** last = *(BYTE***)(gx::At(0xa31808));
     if (!v || last - v > 100000) return;
     int n = 0;
     for (; v < last; ++v) {
@@ -695,19 +695,21 @@ static bool InstallFilter() {
     static int done = -1;
     if (done >= 0) return done == 1;
     done = 0;
+    const bool old = gx::Dx110();      // the two cost functions start differently in the DirectX 11.0 build
     const BYTE h1[8] = { 0x40, 0x53, 0x56, 0x57, 0x41, 0x55, 0x48, 0x81 }, h2[8] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74 };
-    if (!Ok() || memcmp(gx::Base() + 0x59f970, h1, 8) || memcmp(gx::Base() + 0x5a0500, h2, 8)) { Log("traffic: the path finder is not what was expected - no turn restrictions"); return false; }
-    g_cost1 = (Cost_t)gx::Detour(0x59f970, 17, (void*)&CostHook1);
+    const BYTE o1[8] = { 0x48, 0x8b, 0xc4, 0x4c, 0x89, 0x40, 0x18, 0x53 }, o2[8] = { 0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74 };
+    if (!Ok() || memcmp(gx::At(0x59f970), old ? o1 : h1, 8) || memcmp(gx::At(0x5a0500), old ? o2 : h2, 8)) { Log("traffic: the path finder is not what was expected - no turn restrictions"); return false; }
+    g_cost1 = (Cost_t)gx::Detour(0x59f970, old ? 19 : 17, (void*)&CostHook1);
     g_cost2 = (Cost_t)gx::Detour(0x5a0500, 15, (void*)&CostHook2);
     done = g_cost1 && g_cost2;
     const BYTE h3[8] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c };
-    if (done && !memcmp(gx::Base() + 0x5a6b60, h3, 8)) g_hop = (Hop_t)gx::Detour(0x5a6b60, 15, (void*)&HopHook);
+    if (done && !memcmp(gx::At(0x5a6b60), h3, 8)) g_hop = (Hop_t)gx::Detour(0x5a6b60, 15, (void*)&HopHook);
     const BYTE h4[8] = { 0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08, 0x48 }, h5[8] = { 0x48, 0x8b, 0xc4, 0x55, 0x53, 0x48, 0x8d, 0x68 };
-    if (g_hop && !memcmp(gx::Base() + 0x6d9850, h4, 8) && !memcmp(gx::Base() + 0x6d8ec0, h5, 8)) {
+    if (g_hop && !memcmp(gx::At(0x6d9850), h4, 8) && !memcmp(gx::At(0x6d8ec0), h5, 8)) {
         g_seatRoad = (Seat_t)gx::Detour(0x6d9850, 16, (void*)&SeatRoadHook);
         g_seatRail = (Seat_t)gx::Detour(0x6d8ec0, 16, (void*)&SeatRailHook);
         const BYTE m1[8] = { 0x48, 0x8b, 0xc4, 0x55, 0x56, 0x57, 0x41, 0x55 }, m2[8] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x81 };
-        if (!memcmp(gx::Base() + 0x6e18c0, m1, 8) && !memcmp(gx::Base() + 0x6e3de0, m2, 8)) {
+        if (!memcmp(gx::At(0x6e18c0), m1, 8) && !memcmp(gx::At(0x6e3de0), m2, 8)) {
             g_roadMat = (RoadMat_t)gx::Detour(0x6e18c0, 15, (void*)&RoadMatHook);
             g_railMat = (RailMat_t)gx::Detour(0x6e3de0, 20, (void*)&RailMatHook);
         }
@@ -719,14 +721,14 @@ static bool InstallFilter() {
 static bool Solve(BYTE* a, BYTE* b, void* out, int vehicle, float mass, int trailer) {
     static BYTE obj[0x2000];
     __try {
-        ((void (*)(void*))(gx::Base() + 0x1051c0))(obj);
+        ((void (*)(void*))(gx::At(0x1051c0)))(obj);
         *(UINT64*)(obj + 0xb8) = 2; obj[0xa] = 1; obj[5] = 1; *(float*)(obj + 0x40) = 100; obj[0xd] = 1;
         if (vehicle) { obj[0xc] = 1; *(int*)(obj + 0x24) = vehicle; *(float*)(obj + 0x38) = mass; obj[0x15] = (BYTE)trailer; }
-        auto add = (void (*)(void*, void*, float, unsigned char, float))(gx::Base() + 0x5aa0a0);
+        auto add = (void (*)(void*, void*, float, unsigned char, float))(gx::At(0x5aa0a0));
         add(obj, a, 0, 1, -1); add(obj, b, 0, 1, -1);
-        ((void (*)(void*))(gx::Base() + 0x5a8900))(obj);
-        ((void (*)(void*, void*))(gx::Base() + 0x5ab660))(obj, out);
-        ((void (*)(void*))(gx::Base() + 0x105300))(obj);
+        ((void (*)(void*))(gx::At(0x5a8900)))(obj);
+        ((void (*)(void*, void*))(gx::At(0x5ab660)))(obj, out);
+        ((void (*)(void*))(gx::At(0x105300)))(obj);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("trroute: the path finder faulted"); return false; }
 }
