@@ -884,7 +884,7 @@ static void InfMakeRoute() {
     // straight approaches to bridges (user 2026-12-04: "before the bridge a crooked bend - many extra points; lead the
     // road straight, then turn smoothly"): each bridge's line (bank to bank) is carried on 45 m beyond both banks as a
     // fixed point; points nearer the bank on that side are dropped; the smoothing then turns the road before it
-    if (g_infSmooth && !railNet && !g_infFillets && pts.size() >= 4) {
+    if (g_infSmooth && !g_infFillets && pts.size() >= 4) {      // (rail too: its bridges came off the banks at 30-56 deg - elbows, 2026-12-12)
         auto dryFree = [&](const V3& A, const V3& B) { float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 5));
             for (int k = 0; k <= n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n; if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) return false; } return true; };
         int added = 0, found = 0;

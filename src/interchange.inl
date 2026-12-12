@@ -1489,6 +1489,34 @@ static void RailParTest() {
     }
     eng::QueueInstant(jobs);
 }
+// test: DistrictPlanner.railbridge "x1 x2 z0 dz n" - n rail bridges over the water between x1 and x2 (a west-east crossing), one
+// every dz in z, each a different way: 0 plain, 1 the other kind, 2 with 30 m straight pieces either side, 3 raised 1.5 m,
+// 4 as arc, 5 a plain one again (the game's verdict is in the log: "railbridge variant")
+static void RailBridgeTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.railbridge";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    float x1 = 0, x2 = 0, z0 = 0, dz = 40; int n = 6; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %f %f %d", &x1, &x2, &z0, &dz, &n); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    std::vector<eng::InstantJob> jobs;
+    auto pt = [&](float x, float z) { V3 p{ x, 0, z }; p.y = eng::TerrainHeight(x, z); return p; };
+    for (int k = 0; k < n; ++k) {
+        const float z = z0 + k * dz;
+        float xa = x1, xb = x2;
+        while (xa < xb && eng::TerrainHeight(xa + 2, z) >= kInfWater) xa += 2;   // the near bank: the last dry point
+        while (xb > xa && eng::TerrainHeight(xb - 2, z) >= kInfWater) xb -= 2;   // the far bank
+        const InfKind& bk = kInfRailBridges[k == 1 ? 1 : 0], &rk = kInfRails[g_infRailKind];
+        eng::InstantJob b; b.kind = 1; b.mgr = 0xf908; b.type = bk.tool; b.lineType = bk.type; b.sub = bk.sub; b.a = pt(xa, z); b.b = pt(xb, z);
+        if (k == 3) { b.ha = 1.5f; b.hb = 1.5f; }
+        b.curve = k == 4;
+        if (k == 2) {
+            eng::InstantJob r; r.kind = 1; r.mgr = 0xf908; r.type = rk.tool; r.lineType = rk.type; r.sub = rk.sub; r.a = pt(xa - 30, z); r.b = b.a; jobs.push_back(r);
+        }
+        jobs.push_back(b);
+        if (k == 2) { eng::InstantJob r; r.kind = 1; r.mgr = 0xf908; r.type = rk.tool; r.lineType = rk.type; r.sub = rk.sub; r.a = b.b; r.b = pt(xb + 30, z); jobs.push_back(r); }
+        Log("railbridge variant %d: z %.0f, %.0f -> %.0f (%.0f m), banks %.1f / %.1f m", k, z, xa, xb, xb - xa, eng::TerrainHeight(xa, z), eng::TerrainHeight(xb, z));
+    }
+    eng::QueueInstant(jobs);
+}
 // test: DistrictPlanner.waterscan "x z half step" - the log gets a text map of the land (. / #: water) round x z
 static void WaterScanTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.waterscan";
@@ -1776,4 +1804,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); RailParTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
