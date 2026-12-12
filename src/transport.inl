@@ -1134,7 +1134,7 @@ static void InfMakeRoute() {
     // Roads are smoothed like the rail below since 2026-12-01 (user: "crooked, in little pieces, the softness / angle /
     // azimuth of the game's own road tool not used"): the fillets here left 7 of 12 corners sharp ("no room") and the
     // rest straight pieces with kinks. g_infFillets brings the old way back (debug).
-    const bool smoothRoad = g_infSmooth && !railNet && !g_infFillets;
+    const bool smoothRoad = g_infSmooth && (railNet || !g_infFillets);   // (rail too: its pieces are arcs continuing each other, the plan shows them as they are built - the biarcs alone left the plan as chords with kinks, 2026-12-12)
     if (g_infSmooth && !railNet && g_infFillets && pts.size() >= 3) {
         std::vector<V3> np{ pts[0] }; std::vector<char> nt{ tunTo[0] }, ns{ skipTo[0] }, nc{ 0 };
         int rounded = 0;
@@ -1297,7 +1297,7 @@ static void InfMakeRoute() {
             // the smallest arc: 15 m, plus the parallel distance (the inner line's arc keeps 15 m) - an 11 m arc was
             // refused (replay of the user's route 2026-12-01); a tighter one becomes a straight and the arcs after it
             // continue the tangent the road really has there (the running tangent, not the planned one)
-            const float minArcR = 15.0f + (g_infParallel ? InfPD() : 0.0f);
+            const float minArcR = (railNet ? 20.0f : 15.0f) + (g_infParallel ? InfPD() : 0.0f);
             V3 run = tanAt[0];
             for (size_t i = 0; i + 1 < pts.size(); ++i) {
                 if (i > 0 && pts[i].y >= kInfWater && pts[i - 1].y < kInfWater && !tunTo[i] && !skipTo[i]) {   // past a bridge: its own direction
@@ -1411,6 +1411,7 @@ static void InfMakeRoute() {
     h.front() = pts.front().y; h.back() = pts.back().y;      // the ends sit on the ground (they join other roads)
     for (size_t i = 1; i < pts.size(); ++i) {
         if (skipTo[i]) { g_infLen += L[i]; continue; }       // through a station: its own track
+        if (L[i] < 0.5f) continue;                           // a point twice: no piece of no length (it was refused as a stub)
         InfPiece pc{ pts[i - 1], pts[i], h[i - 1] - pts[i - 1].y, h[i] - pts[i].y, bridgeTo[i] != 0, tunTo[i] != 0 };
         pc.curve = curveTo[i] != 0;
         if (pc.bridge) { pc.ha = pc.hb = 0; ++g_infBridges; }
@@ -1510,6 +1511,7 @@ static void InfMakeRoute() {
             // offset swinging to the track's distance, and runs on from the other end
             if (skipTo[i]) { bool own = false; for (auto& st : g_infStationList) if (st.two && at(op[i], st.f2)) own = true; if (own) continue; }
             // (past a station the second track runs on: only the main line goes through the building)
+            if (hypotf(op[i].x - op[i0].x, op[i].z - op[i0].z) < 3.0f) continue;   // (inside a hairpin the shifted line folds up)
             InfPiece pc{ op[i0], op[i], h[i0] - pts[i0].y, h[i] - pts[i].y, bridgeTo[i] != 0 && !skipTo[i], tunTo[i] != 0 };
             pc.curve = curveTo[i] && i0 + 1 == i;
             if (pc.bridge) pc.ha = pc.hb = 0;
@@ -2225,7 +2227,7 @@ static void InfBuild() {
                          : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
-        j.curve = rail ? jobs.size() > nSt : p.curve;        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
+        j.curve = p.curve;        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
         if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, &g_infRoute);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
@@ -2271,7 +2273,7 @@ static void InfBuild() {
                          : p.bridge ? (rail ? kInfRailBridges[g_infRailBridge] : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind2 >= 0 ? g_infKind2 : g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb;
-        j.curve = rail ? q > 0 : p.curve;
+        j.curve = p.curve;
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
         if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, &g_infRoute2);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
