@@ -53,7 +53,7 @@ Español、العربية、Slovenčina、Čeština、Српски。
 **无需编译，无需安装程序** —— 模组只有一个文件。
 
 1. 从 [Releases](https://github.com/Jaroslawczyk/SovietRepubPlanner/releases/latest) 下载 `DistrictPlanner-vX.Y.Z.zip`。
-2. 将 `dinput8.dll` 解压到游戏文件夹，与 `SOVIET64.exe` 放在一起
+2. 将 `dinput8.dll` 解压到游戏文件夹，与 `SOVIET64.exe` 放在一起。请用 **64-bit DirectX 11.1** 按钮启动游戏：模组不支持 DirectX 11.0（`SOVIET.exe`）。
    （Steam：右键点击游戏 → *管理* → *浏览本地文件*）。
 3. 像平常一样启动游戏并载入存档。右侧会出现模组的 8 个按钮，**F8** 打开规划器。
 4. 如需卸载，从游戏文件夹中删除 `dinput8.dll` 即可。

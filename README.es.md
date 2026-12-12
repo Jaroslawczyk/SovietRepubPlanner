@@ -57,7 +57,7 @@ Deutsch, Français, 简体中文, Español, العربية, Slovenčina, Češti
 **No hay que compilar ni instalar nada** — el mod es un solo archivo.
 
 1. Descarga `DistrictPlanner-vX.Y.Z.zip` desde [Releases](https://github.com/Jaroslawczyk/SovietRepubPlanner/releases/latest).
-2. Descomprime `dinput8.dll` en la carpeta del juego, junto a `SOVIET64.exe`
+2. Descomprime `dinput8.dll` en la carpeta del juego, junto a `SOVIET64.exe`. Inicia el juego con el botón **64-bit DirectX 11.1**: el mod no funciona con DirectX 11.0 (`SOVIET.exe`).
    (Steam: clic derecho en el juego → *Administrar* → *Ver archivos locales*).
 3. Inicia el juego como siempre y carga una partida. Los 8 botones del mod aparecen a la derecha; **F8** abre el planificador.
 4. Para desinstalar, borra `dinput8.dll` de la carpeta del juego.
