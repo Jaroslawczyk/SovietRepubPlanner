@@ -139,7 +139,7 @@ did not fit.
   hills, one-way and parallel roads, curves fitted to the game's rules. *Interchanges* gives cloverleaf, diamond,
   trumpet-like and rail junctions (flyover, branch, wye).
   Railway routes follow their own rules: arcs that continue each other, as the game's rail tool draws them; a
-  second track 3.5 m or more aside (5 m by default); stations at your intermediate points; straight approaches to
+  second track 6 m or more aside; stations at your intermediate points; straight approaches to
   bridges; no crossing of a road inside its bend.
 - **Infrastructure → Traffic** — junctions and streets of the game's own traffic, by clicks on the map:
   - Junction mode: no signs, main roads or traffic lights. Turns allowed from each entry, drawn as arcs and arrows

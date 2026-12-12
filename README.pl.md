@@ -139,7 +139,7 @@ to, co się nie zmieściło.
   przez wzgórza, drogi jednokierunkowe i równoległe, łuki dopasowane do reguł gry. *Węzły* dają koniczynę,
   romb, trąbkę oraz węzły kolejowe (wiadukt, odgałęzienie, trójkąt torowy).
   Kolej ma własne zasady: łuki przechodzące jeden w drugi, tak jak rysuje je narzędzie gry; drugi tor w odległości
-  3,5 m lub większej (domyślnie 5 m); stacje w punktach pośrednich; proste dojazdy do mostów; nie przecina drogi na
+  6 m lub większej; stacje w punktach pośrednich; proste dojazdy do mostów; nie przecina drogi na
   jej zakręcie.
 - **Infrastruktura → Ruch** — skrzyżowania i ulice ruchu samej gry, kliknięciami na mapie:
   - Tryb skrzyżowania: bez znaków, drogi z pierwszeństwem lub sygnalizacja. Dozwolone skręty z każdego wjazdu widać

@@ -398,7 +398,7 @@ static std::vector<InfPiece> g_infMid; static int g_infKind2 = -1; static bool g
 // the least distance between the axes of the two lines (in game 2026-12-11, one tight S-bend each: 18 m - road and rail between
 // the lanes 0 refused of 193; 16 m - 9 of 166; 13 m with the rail between - 17 of 76 rail pieces): the two lines of a bend need the room
 static const float kInfParallelMin = 18.0f;
-static const float kInfRailParallelMin = 3.5f;   // rail: tracks 3.5 m apart were taken on straights and in bends (R 80, and 5 m apart down to R 25), in game 2026-12-11
+static const float kInfRailParallelMin = 6.0f;   // rail: the user's least distance (2026-12-12); the game itself took 3.5 m
 static inline float InfPD() { return g_infNet == 1 ? g_infRailParDist : g_infParallelDist; }   // the distance of the network being planned
 static std::vector<InfPiece> g_infRoute, g_infRoute2; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0, g_infTunnels = 0, g_infCuts = 0;
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
@@ -2536,10 +2536,10 @@ void InfPanel() {
     if (g_infParallel) ImGui::SetItemTooltip("%s", T("Параллельная линия строится от дальнего конца: для односторонних дорог и путей движение по ней идёт навстречу основной."));
     if (g_infParallel) {
         ImGui::Indent(); ImGui::SetNextItemWidth(std::min(140.0f, ImGui::GetContentRegionAvail().x * 0.45f));
-        if (g_infNet == 1) {   // a railway has its own distance (the game takes tracks 3.5 m apart, tested 2026-12-11)
+        if (g_infNet == 1) {   // a railway has its own distance (6 m at least, the user's wish)
             if (ImGui::InputFloat(NL(T("расстояние между осями, м")), &g_infRailParDist, 0.5f, 1, "%.1f")) { g_infRailParDist = std::clamp(g_infRailParDist, kInfRailParallelMin, 100.0f); g_infRoute.clear(); SettingsSave(); }
         } else if (ImGui::InputFloat(NL(T("расстояние между осями, м")), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, kInfParallelMin, 200.0f); g_infRoute.clear(); SettingsSave(); }
-        if (g_infNet == 1) ImGui::SetItemTooltip("%s", T("Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.")); else ImGui::SetItemTooltip("%s", T("Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков."));
+        if (g_infNet == 1) ImGui::SetItemTooltip("%s", T("Для ж/д: между осями путей не меньше 6 м.")); else ImGui::SetItemTooltip("%s", T("Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков."));
         if (g_infNet == 0) {
             ImGui::SetNextItemWidth(FitW(220));
             if (ImGui::BeginCombo(NL(T("вид второй полосы")), g_infKind2 < 0 ? T("как основная") : T(kInfRoads[g_infKind2].name))) {

@@ -1002,5 +1002,6 @@
  "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Vor dem Bau wird der Boden im Umriss zu einer ebenen Fläche planiert (Gefälle höchstens 2 %, ans Gelände angepasst, um weniger zu graben), die Ränder gehen sanft ins Gelände über; dann wird der Plan neu berechnet und gebaut. Kostenlos und nicht rückgängig zu machen - vorher speichern.",
  "Выравниваю площадку… осталось точек: %d": "Planiere die Fläche... verbleibende Punkte: %d",
  "Пересчитываю план на ровной площадке…": "Berechne den Plan auf der ebenen Fläche neu...",
- "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Bahn: Das Spiel nimmt Gleise im Abstand von 3,5 m, auch in Kurven; meist 4,5-5 m."
+ "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Bahn: Das Spiel nimmt Gleise im Abstand von 3,5 m, auch in Kurven; meist 4,5-5 m.",
+ "Для ж/д: между осями путей не меньше 6 м.": "Bahn: mindestens 6 m zwischen den Gleisachsen."
 }

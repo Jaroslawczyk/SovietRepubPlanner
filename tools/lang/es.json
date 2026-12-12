@@ -1002,5 +1002,6 @@
  "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Antes de construir, el terreno dentro del contorno se nivela en una explanada (pendiente máxima 2 %, ajustada al terreno para excavar menos), los bordes bajan suavemente al relieve; luego el plan se recalcula y se construye. Es gratis e irreversible: guarda antes.",
  "Выравниваю площадку… осталось точек: %d": "Nivelando la explanada... puntos restantes: %d",
  "Пересчитываю план на ровной площадке…": "Recalculando el plan en la explanada...",
- "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Ferrocarril: el juego acepta vías a 3,5 m una de otra, también en curvas; normalmente 4,5-5 m."
+ "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Ferrocarril: el juego acepta vías a 3,5 m una de otra, también en curvas; normalmente 4,5-5 m.",
+ "Для ж/д: между осями путей не меньше 6 м.": "Ferrocarril: al menos 6 m entre los ejes de las vías."
 }

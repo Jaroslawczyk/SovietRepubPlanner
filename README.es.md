@@ -141,7 +141,7 @@ paradas y servicios, y lo que no cupo.
   reglas del juego. *Intercambiadores* ofrece tréboles, diamantes, trompetas y empalmes ferroviarios (paso
   elevado, ramal, triángulo de inversión).
   El ferrocarril tiene sus propias reglas: arcos que se continúan entre sí, como los dibuja la herramienta del
-  juego; una segunda vía a 3,5 m o más (5 m por defecto); estaciones en sus puntos intermedios; accesos rectos a
+  juego; una segunda vía a 6 m o más; estaciones en sus puntos intermedios; accesos rectos a
   los puentes; no cruza una carretera en su curva.
 - **Infraestructura → Tráfico** — cruces y calles del tráfico propio del juego, con clics en el mapa:
   - Modo de cruce: sin señales, vías preferentes o semáforos. Los giros permitidos desde cada entrada se dibujan como

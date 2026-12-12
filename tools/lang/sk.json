@@ -1002,5 +1002,6 @@
  "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Pred stavbou sa terén vo vnútri obrysu zarovná do rovnej plochy (sklon najviac 2 %, prispôsobený terénu, aby sa menej kopalo), okraje plynulo prejdú do terénu; potom sa plán prepočíta a postaví. Zarovnanie je zadarmo a nevratné - uložte hru vopred.",
  "Выравниваю площадку… осталось точек: %d": "Zarovnávam plochu... zostáva bodov: %d",
  "Пересчитываю план на ровной площадке…": "Prepočítavam plán na rovnej ploche...",
- "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Železnica: hra prijme koľaje vo vzdialenosti 3,5 m, aj v oblúkoch; zvyčajne 4,5-5 m."
+ "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Železnica: hra prijme koľaje vo vzdialenosti 3,5 m, aj v oblúkoch; zvyčajne 4,5-5 m.",
+ "Для ж/д: между осями путей не меньше 6 м.": "Železnica: medzi osami koľají najmenej 6 m."
 }
