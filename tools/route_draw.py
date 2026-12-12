@@ -15,10 +15,22 @@ xs = [p[0] for q in lines for p in q[2]]; zs = [p[1] for q in lines for p in q[2
 if len(sys.argv) > 6: x0, z0, x1, z1 = map(float, sys.argv[3:7])
 else: x0, x1, z0, z1 = min(xs) - 50, max(xs) + 50, min(zs) - 50, max(zs) + 50
 S = 1000; k = S / max(x1 - x0, z1 - z0)
-img = Image.new('RGB', (int((x1 - x0) * k) + 1, int((z1 - z0) * k) + 1), (238, 238, 230)); d = ImageDraw.Draw(img)
+img = Image.new('RGB', (int((x1 - x0) * k) + 1, int((z1 - z0) * k) + 1), (238, 238, 230))
+import os
+if os.environ.get('HM'):            # hillshade + 10 m contours of the save's heightmap under the route
+    import numpy as np
+    a = np.fromfile(os.environ['HM'], dtype=np.float32, offset=128).reshape(2048, 2048) * 1300 - 32
+    xi = np.clip(((np.linspace(x0, x1, img.width) + 10000) / 20000 * 2048).astype(int), 0, 2047)
+    zi = np.clip(((np.linspace(z1, z0, img.height) + 10000) / 20000 * 2048).astype(int), 0, 2047)
+    h = a[np.ix_(zi, xi)]; gy, gx = np.gradient(a); shade = np.clip(0.75 - (gx - gy)[np.ix_(zi, xi)] / 12, 0.35, 1)
+    base = np.clip(shade[..., None] * np.array([205, 205, 180]), 0, 255)
+    c = np.floor(h / 10); edge = (np.diff(c, axis=0, prepend=c[:1]) != 0) | (np.diff(c, axis=1, prepend=c[:, :1]) != 0)
+    base[edge] *= 0.75; base[h < 0.5] = (150, 180, 220)
+    img = Image.fromarray(base.astype(np.uint8))
+d = ImageDraw.Draw(img)
 P = lambda x, z: ((x - x0) * k, (z1 - z) * k)
-for g in range(int(x0 // 100) * 100, int(x1) + 1, 100): d.line([P(g, z0), P(g, z1)], fill=(224, 224, 216))
-for g in range(int(z0 // 100) * 100, int(z1) + 1, 100): d.line([P(x0, g), P(x1, g)], fill=(224, 224, 216))
+for g in range(int(x0 // 100) * 100, int(x1) + 1, 100 if not os.environ.get('HM') else 10 ** 6): d.line([P(g, z0), P(g, z1)], fill=(224, 224, 216))
+for g in range(int(z0 // 100) * 100, int(z1) + 1, 100 if not os.environ.get('HM') else 10 ** 6): d.line([P(x0, g), P(x1, g)], fill=(224, 224, 216))
 for ln, br, pts in lines:
     c = (60, 120, 230) if br else ((70, 70, 70) if ln == 1 else (170, 120, 60) if ln == 2 else (200, 40, 40))
     d.line([P(*p) for p in pts], fill=c, width=2)

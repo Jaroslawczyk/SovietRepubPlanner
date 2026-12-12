@@ -2751,6 +2751,22 @@ static void GameThreadTick() {
                     code = gx::LineRaw(0xf7a0, j.lineType, j.lineType == 10 ? j.sub : 0, -20, tn, a, e);
                     Log("street piece %.0f %.0f -> %.0f %.0f: run on %.0f m %s", a.x, a.z, b.x, b.z, ext, code == 1 ? "built" : "passed the probe, refused");
                 }
+                // a route piece the game would not take (2 of 279 on a mountain, no reason it shows): two pieces over a
+                // point aside of its middle, both asked of the game first - no gap in the road
+                for (float d : { 0.0f, 3.0f, -3.0f, 6.0f, -6.0f, 10.0f, -10.0f }) {
+                    if (code == 1 || !j.onBed) break;
+                    V3 m{ (a.x + b.x) / 2 - uz * d, 0, (a.z + b.z) / 2 + ux * d }; m.y = TerrainHeight(m.x, m.z);
+                    if (hypotf(m.x - a.x, m.z - a.z) < 9.5f) break;
+                    gx::g_noSnapA = nsA; gx::g_noSnapB = false;
+                    if (!gx::LineProbe(0xf7a0, j.lineType, 0, -20, tn, a, m)) continue;
+                    gx::g_noSnapA = false; gx::g_noSnapB = nsB;
+                    if (!gx::LineProbe(0xf7a0, j.lineType, 0, -20, tn, m, b)) continue;
+                    gx::g_noSnapA = nsA; gx::g_noSnapB = false;
+                    if (gx::LineRaw(0xf7a0, j.lineType, j.sub, -20, tn, a, m) != 1) continue;
+                    gx::g_noSnapA = false; gx::g_noSnapB = nsB;
+                    code = gx::LineRaw(0xf7a0, j.lineType, j.sub, -20, tn, m, b);
+                    Log("route piece %.0f %.0f -> %.0f %.0f: in two, %.0f m aside: %s", a.x, a.z, b.x, b.z, d, code == 1 ? "built" : "the second refused");
+                }
                 gx::g_noSnapA = nsA; gx::g_noSnapB = nsB;
                 if (code != 1) {
                     std::string occ; char t2[8];

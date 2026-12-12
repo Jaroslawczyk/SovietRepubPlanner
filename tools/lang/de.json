@@ -1003,5 +1003,12 @@
  "Выравниваю площадку… осталось точек: %d": "Planiere die Fläche... verbleibende Punkte: %d",
  "Пересчитываю план на ровной площадке…": "Berechne den Plan auf der ebenen Fläche neu...",
  "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Bahn: Das Spiel nimmt Gleise im Abstand von 3,5 m, auch in Kurven; meist 4,5-5 m.",
- "Для ж/д: между осями путей не меньше 6 м.": "Bahn: mindestens 6 m zwischen den Gleisachsen."
+ "Для ж/д: между осями путей не меньше 6 м.": "Bahn: mindestens 6 m zwischen den Gleisachsen.",
+ "общая площадка под обе линии": "eine gemeinsame Trasse für beide Linien",
+ "Земля выравнивается сразу под обе линии, как под одну широкую дорогу: одна высота. Выключено — каждая идёт по своей высоте.": "Der Boden wird für beide Linien zugleich eingeebnet, wie für eine breite Straße: eine Höhe. Aus: jede Linie folgt ihrer eigenen Höhe.",
+ "Игра принимает дороги в 12 м друг от друга; с ж/д между полосами нужно от 18 м.": "Das Spiel akzeptiert Straßen mit 12 m Abstand; mit Gleis dazwischen sind 18 m oder mehr nötig.",
+ "Склон слишком крутой: уклон увеличен.": "Der Hang ist zu steil: Die Steigung wurde erhöht.",
+ "Склон крутой: выемки и насыпи глубже обычных.": "Steiler Hang: Einschnitte und Dämme tiefer als üblich.",
+ "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Keine Route gefunden: Der Hang ist zu steil, oder Wasser bzw. Gebäude sind im Weg. Setzen Sie die Punkte weiter auseinander oder einen dazwischen.",
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Das Spiel hat %d Stücke nicht angenommen - sie sind auf der Karte angekreuzt; bitte von Hand ergänzen."
 }

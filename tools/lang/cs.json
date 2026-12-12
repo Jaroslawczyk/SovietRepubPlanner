@@ -1003,5 +1003,12 @@
  "Выравниваю площадку… осталось точек: %d": "Srovnávám plochu... zbývá bodů: %d",
  "Пересчитываю план на ровной площадке…": "Přepočítávám plán na rovné ploše...",
  "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Železnice: hra přijme koleje ve vzdálenosti 3,5 m, i v obloucích; obvykle 4,5-5 m.",
- "Для ж/д: между осями путей не меньше 6 м.": "Železnice: mezi osami kolejí nejméně 6 m."
+ "Для ж/д: между осями путей не меньше 6 м.": "Železnice: mezi osami kolejí nejméně 6 m.",
+ "общая площадка под обе линии": "společná pláň pod obě linie",
+ "Земля выравнивается сразу под обе линии, как под одну широкую дорогу: одна высота. Выключено — каждая идёт по своей высоте.": "Terén se srovná naráz pod obě linie jako pod jednu širokou silnici: jedna výška. Vypnuto: každá jde ve své výšce.",
+ "Игра принимает дороги в 12 м друг от друга; с ж/д между полосами нужно от 18 м.": "Hra přijme silnice 12 m od sebe; s kolejí mezi pruhy je třeba 18 m a více.",
+ "Склон слишком крутой: уклон увеличен.": "Svah je příliš strmý: sklon byl zvýšen.",
+ "Склон крутой: выемки и насыпи глубже обычных.": "Strmý svah: zářezy a násypy hlubší než obvykle.",
+ "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa nenalezena: svah je příliš strmý, nebo vadí voda či budovy. Dejte body dál od sebe nebo přidejte mezilehlý.",
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Hra nepřijala %d dílů - jsou označeny křížkem; dostavte je ručně."
 }

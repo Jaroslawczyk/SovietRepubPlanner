@@ -143,6 +143,8 @@ paradas y servicios, y lo que no cupo.
   El ferrocarril tiene sus propias reglas: arcos que se continúan entre sí, como los dibuja la herramienta del
   juego; una segunda vía a 6 m o más; estaciones en sus puntos intermedios; accesos rectos a
   los puentes; no cruza una carretera en su curva.
+  La ruta se traza con rectas y arcos suaves teniendo en cuenta la altura: en la montaña sube en zigzag, el terreno
+  se nivela en una plataforma limpia con taludes naturales (opcionalmente una sola para las dos calzadas, desde 12 m).
 - **Infraestructura → Tráfico** — cruces y calles del tráfico propio del juego, con clics en el mapa:
   - Modo de cruce: sin señales, vías preferentes o semáforos. Los giros permitidos desde cada entrada se dibujan como
     arcos y flechas sobre el asfalto. Un giro se puede prohibir a todos o solo a coches, autobuses, camiones,

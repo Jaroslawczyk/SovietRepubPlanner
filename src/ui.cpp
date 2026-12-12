@@ -1,6 +1,7 @@
 // In-game panel: free-form territory outline, house / service / road settings, and the plan preview
 // (slopes, levelling, street, stops, footpaths, buildings) drawn over the terrain.
 #include "version.h"
+#include "route_core.h"
 #include <map>
 #include <set>
 #include <queue>
@@ -80,8 +81,7 @@ int   g_pathKind = 1;               // footpath: 0 dirt trail, 1 gravel, 2 aspha
 bool  g_infParallel = false;        // a second road / track beside the route
 float g_infRailParDist = 6.0f;     // a railway's second track: axis to axis, m (separate from the road's, 2026-12-11)
 float g_infParallelDist = 22.0f;    // axis to axis, m. 22 m by default: closer than that the game refuses the second line next to every joint / bend of the first (in game 2026-12-01: 11-18 m refused beside two-piece lines, 22 m+ built 39/40); 10-14 m stands only for lone straight pieces side by side
-bool  g_infSmooth = true;           // corners of the route rounded
-bool  g_infFillets = false;         // roads: false = the line smoothed, then arcs continuing each other through it (2026-12-01); true = straights joined by fillets (corners with no room stayed sharp)
+bool  g_infUnifiedBed = true;       // the parallel lines: one height and one flat bed under both (user 2026-12-12)
 int   g_infStationsCfg = -1;        // test override of "stations in intermediate points" (-1 = panel)
 bool  g_infOpposite = false;        // the parallel line drawn from the far end (one-way: traffic the other way)
 void SettingsSave(); void SettingsLoad(); extern float g_zoneNorm[6]; extern int g_zoneLayers; extern float g_drawRoadW;
@@ -391,7 +391,7 @@ static void InfSettingsWrite(FILE* f); static bool InfSettingsRead(const std::st
 void SettingsSave() {
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.settings.txt").c_str(), L"w");
     if (!f) return;
-    fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
+    fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfUnifiedBed %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infUnifiedBed, (int)g_infOpposite);
     fprintf(f, "infRailParDist %.1f\n", g_infRailParDist);
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
     fprintf(f, "zoneLayers %d\nroadDrawW %.1f\n", g_zoneLayers, g_drawRoadW);
@@ -409,9 +409,9 @@ void SettingsLoad() {
         std::string key = k;
         if (key == "sportMode") g_sportMode = std::clamp((int)v, 0, 2);
         else if (key == "infParallel") g_infParallel = v != 0;
-        else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 18.0f, 200.0f);
+        else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 12.0f, 200.0f);
         else if (key == "infRailParDist") g_infRailParDist = std::clamp(v, 6.0f, 100.0f);
-        else if (key == "infSmooth") g_infSmooth = v != 0;
+        else if (key == "infUnifiedBed") g_infUnifiedBed = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (InfSettingsRead(key, v)) {}
         else if (key == "lang") i18n::SetLang((int)v);   // the old "english 0/1" key is ignored: English is the default (user, 2026-12-05)

@@ -1003,5 +1003,12 @@
  "Выравниваю площадку… осталось точек: %d": "Wyrównuję plac... zostało punktów: %d",
  "Пересчитываю план на ровной площадке…": "Przeliczam plan na równym placu...",
  "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Kolej: gra przyjmuje tory w odstępie 3,5 m, także na łukach; zwykle 4,5-5 m.",
- "Для ж/д: между осями путей не меньше 6 м.": "Kolej: co najmniej 6 m między osiami torów."
+ "Для ж/д: между осями путей не меньше 6 м.": "Kolej: co najmniej 6 m między osiami torów.",
+ "общая площадка под обе линии": "wspólne podłoże pod obie linie",
+ "Земля выравнивается сразу под обе линии, как под одну широкую дорогу: одна высота. Выключено — каждая идёт по своей высоте.": "Teren jest wyrównywany od razu pod obie linie, jak pod jedną szeroką drogę: jedna wysokość. Wyłączone: każda idzie na swojej wysokości.",
+ "Игра принимает дороги в 12 м друг от друга; с ж/д между полосами нужно от 18 м.": "Gra przyjmuje drogi co 12 m; z torami między pasami potrzeba co najmniej 18 m.",
+ "Склон слишком крутой: уклон увеличен.": "Zbocze zbyt strome: zwiększono nachylenie.",
+ "Склон крутой: выемки и насыпи глубже обычных.": "Strome zbocze: wykopy i nasypy głębsze niż zwykle.",
+ "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Nie znaleziono trasy: zbocze zbyt strome albo woda lub budynki. Rozsuń punkty albo dodaj pośredni.",
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Gra nie przyjęła %d kawałków - są zaznaczone krzyżykiem; dokończ je ręcznie."
 }

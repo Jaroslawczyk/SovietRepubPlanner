@@ -141,6 +141,8 @@ to, co się nie zmieściło.
   Kolej ma własne zasady: łuki przechodzące jeden w drugi, tak jak rysuje je narzędzie gry; drugi tor w odległości
   6 m lub większej; stacje w punktach pośrednich; proste dojazdy do mostów; nie przecina drogi na
   jej zakręcie.
+  Trasa powstaje z prostych i łagodnych łuków z uwzględnieniem wysokości: w górach wspina się serpentynami, a teren
+  wyrównuje się w równe podłoże z naturalnymi skarpami (opcjonalnie jedno pod obie jezdnie, od 12 m).
 - **Infrastruktura → Ruch** — skrzyżowania i ulice ruchu samej gry, kliknięciami na mapie:
   - Tryb skrzyżowania: bez znaków, drogi z pierwszeństwem lub sygnalizacja. Dozwolone skręty z każdego wjazdu widać
     jako łuki i strzałki na asfalcie. Skręt można zakazać wszystkim albo tylko osobówkom, autobusom, ciężarówkom,

@@ -2092,8 +2092,16 @@
   "en": "Grade up to 5 %, along slopes and in serpentines, smooth bends — for mountains and scenic roads."
  },
  {
-  "ru": "Путь не найден: на пути вода (мосты пока не строятся) или точки окружены зданиями.",
-  "en": "No route: water on the way (bridges are not built yet) or the points are surrounded by buildings."
+  "ru": "Склон слишком крутой: уклон увеличен.",
+  "en": "The slope is too steep: the grade has been raised."
+ },
+ {
+  "ru": "Склон крутой: выемки и насыпи глубже обычных.",
+  "en": "Steep slope: cuttings and embankments deeper than usual."
+ },
+ {
+  "ru": "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.",
+  "en": "No route found: the slope is too steep, or water or buildings are in the way. Put the points further apart or add one in between."
  },
  {
   "ru": "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d",
@@ -2114,6 +2122,10 @@
  {
   "ru": "Двухполосная односторонняя — только асфальт: на гравии игра направление не показывает (проверено).",
   "en": "Two-lane one-way - asphalt only: on gravel the game shows no direction (checked)."
+ },
+ {
+  "ru": "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.",
+  "en": "The game did not take %d pieces - they are crossed on the map; finish them by hand."
  },
  {
   "ru": "В очереди %d кусков дороги",
@@ -2184,10 +2196,6 @@
   "en": "join the own network at the ends"
  },
  {
-  "ru": "сглаживать углы пути",
-  "en": "round the route's corners"
- },
- {
   "ru": "развязки на пересечениях",
   "en": "interchanges at crossings"
  },
@@ -2212,8 +2220,16 @@
   "en": "Railway: at least 6 m between the track axes."
  },
  {
-  "ru": "Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков.",
-  "en": "Checked in the game: closer than 22 m the game refuses the second road next to every bend and joint of the first - parts of the route will not be built. 10-14 m works only for lone straight pieces."
+  "ru": "Игра принимает дороги в 12 м друг от друга; с ж/д между полосами нужно от 18 м.",
+  "en": "The game takes roads 12 m apart; with a railway between the lanes 18 m or more is needed."
+ },
+ {
+  "ru": "общая площадка под обе линии",
+  "en": "one flat bed under both lines"
+ },
+ {
+  "ru": "Земля выравнивается сразу под обе линии, как под одну широкую дорогу: одна высота. Выключено — каждая идёт по своей высоте.",
+  "en": "The ground is levelled under both lines at once, as for one wide road: one height. Off: each line follows its own height."
  },
  {
   "ru": "Например, асфальт с трамваем: трамвай пойдёт только по одной стороне бульвара.",

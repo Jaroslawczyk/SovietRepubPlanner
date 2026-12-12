@@ -1003,5 +1003,12 @@
  "Выравниваю площадку… осталось точек: %d": "Poravnavam plato... preostalo tačaka: %d",
  "Пересчитываю план на ровной площадке…": "Ponovo računam plan na ravnom platou...",
  "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Železnica: igra prihvata koloseke na 3,5 m razmaka, i u krivinama; obično 4,5-5 m.",
- "Для ж/д: между осями путей не меньше 6 м.": "Železnica: najmanje 6 m između osa koloseka."
+ "Для ж/д: между осями путей не меньше 6 м.": "Železnica: najmanje 6 m između osa koloseka.",
+ "общая площадка под обе линии": "zajednička podloga ispod obe linije",
+ "Земля выравнивается сразу под обе линии, как под одну широкую дорогу: одна высота. Выключено — каждая идёт по своей высоте.": "Teren se ravna odjednom ispod obe linije, kao ispod jednog širokog puta: jedna visina. Isključeno: svaka ide na svojoj visini.",
+ "Игра принимает дороги в 12 м друг от друга; с ж/д между полосами нужно от 18 м.": "Igra prihvata puteve na 12 m razmaka; sa prugom između traka potrebno je 18 m ili više.",
+ "Склон слишком крутой: уклон увеличен.": "Padina je prestrma: nagib je povećan.",
+ "Склон крутой: выемки и насыпи глубже обычных.": "Strma padina: useci i nasipi dublji nego obično.",
+ "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa nije nađena: padina je prestrma ili smetaju voda ili zgrade. Razmaknite tačke ili dodajte jednu između.",
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Igra nije prihvatila %d delova - označeni su krstićem; dovršite ih ručno."
 }

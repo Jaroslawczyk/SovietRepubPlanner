@@ -609,7 +609,7 @@ static void TfBody() {
             ImGui::EndCombo();
         }
         ImGui::SetNextItemWidth(FitW(160));
-        if (ImGui::InputFloat(T("расстояние между осями, м"), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 18.0f, 200.0f); SettingsSave(); }
+        if (ImGui::InputFloat(T("расстояние между осями, м"), &g_infParallelDist, 1, 5, "%.0f")) { g_infParallelDist = std::clamp(g_infParallelDist, 12.0f, 200.0f); SettingsSave(); }
         if (ImGui::Checkbox(T("ж/д между полосами"), &g_infMidRail)) SettingsSave();
         ImGui::TextUnformatted(T("Нажмите на улицу с той стороны, где пристроить вторую половину."));
     } else if (g_tfTool == 6) {
