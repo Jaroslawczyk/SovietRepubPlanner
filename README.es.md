@@ -140,6 +140,9 @@ paradas y servicios, y lo que no cupo.
   sobre el agua, túneles a través de colinas, carreteras de sentido único y paralelas, curvas ajustadas a las
   reglas del juego. *Intercambiadores* ofrece tréboles, diamantes, trompetas y empalmes ferroviarios (paso
   elevado, ramal, triángulo de inversión).
+  El ferrocarril tiene sus propias reglas: arcos que se continúan entre sí, como los dibuja la herramienta del
+  juego; una segunda vía a 3,5 m o más (5 m por defecto); estaciones en sus puntos intermedios; accesos rectos a
+  los puentes; no cruza una carretera en su curva.
 - **Infraestructura → Tráfico** — cruces y calles del tráfico propio del juego, con clics en el mapa:
   - Modo de cruce: sin señales, vías preferentes o semáforos. Los giros permitidos desde cada entrada se dibujan como
     arcos y flechas sobre el asfalto. Un giro se puede prohibir a todos o solo a coches, autobuses, camiones,

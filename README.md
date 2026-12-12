@@ -138,6 +138,9 @@ did not fit.
 - **Infrastructure** — a road or rail *route* drawn by points: road kind, bridges over water, tunnels through
   hills, one-way and parallel roads, curves fitted to the game's rules. *Interchanges* gives cloverleaf, diamond,
   trumpet-like and rail junctions (flyover, branch, wye).
+  Railway routes follow their own rules: arcs that continue each other, as the game's rail tool draws them; a
+  second track 3.5 m or more aside (5 m by default); stations at your intermediate points; straight approaches to
+  bridges; no crossing of a road inside its bend.
 - **Infrastructure → Traffic** — junctions and streets of the game's own traffic, by clicks on the map:
   - Junction mode: no signs, main roads or traffic lights. Turns allowed from each entry, drawn as arcs and arrows
     on the asphalt. A turn can be banned for everyone or only for cars, buses, lorries, farm vehicles, trams or
@@ -369,6 +372,8 @@ deleted by the mod:
 | `DistrictPlanner.netreport` | `x z r` | Writes what is really connected around a point to `DistrictPlanner.report.txt` |
 | `DistrictPlanner.uitest` | `set`, `inf`, `tr …`, `park`, `off` | Opens or closes windows (for screenshots) |
 | `DistrictPlanner.lang` | `en`, `de`, `zh` … | Switches the interface language |
+| `DistrictPlanner.inftest` | `mode build seed x z …` | Plans a route through the points (`111` railway, `101` road), builds it if `build` is 1 |
+| `DistrictPlanner.railbridge` | `x1 x2 z0 dz n` | Tries variants of a railway bridge over a west-east water crossing |
 | `DistrictPlanner.hide` | — | Hides the overlay for clean screenshots |
 | `DistrictPlanner.goto` / `.lookat` | `x z` | Moves the camera |
 | `DistrictPlanner.stamptest` | `kind idx [x z angle]` | Places a ready set (1 district, 2 park, 3 industry) |

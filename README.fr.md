@@ -142,6 +142,9 @@ arrêts et aux services, et ce qui n'a pas pu être placé.
   l'eau, tunnels sous les collines, routes à sens unique et parallèles, courbes ajustées aux règles du jeu. *Échangeurs*
   propose des trèfles, des losanges, des échangeurs en trompette et des jonctions ferroviaires (saut-de-mouton,
   embranchement, triangle de virage).
+  La voie ferrée suit ses propres règles : des arcs qui se prolongent, comme l'outil du jeu les trace ; une seconde
+  voie à 3,5 m ou plus (5 m par défaut) ; des gares à vos points intermédiaires ; des accès droits aux ponts ; pas
+  de traversée d'une route dans son virage.
 - **Infrastructure → Trafic** — carrefours et rues de la circulation du jeu lui-même, par clics sur la carte :
   - Mode de carrefour : sans panneaux, routes prioritaires ou feux. Les virages autorisés depuis chaque entrée sont
     dessinés en arcs et flèches sur l'asphalte. Un virage peut être interdit à tous ou seulement aux voitures, bus,
