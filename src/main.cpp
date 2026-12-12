@@ -293,12 +293,23 @@ static void PollKeyboard(ImGuiIO& io, bool foreground) {
     combo = c;
 }
 
+// what a player's bug report needs: the Windows build and the graphics card the game runs on
+static void LogSystem() {
+    OSVERSIONINFOW os{ sizeof(os) };
+    if (auto ver = (LONG(WINAPI*)(OSVERSIONINFOW*))GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) ver(&os);
+    DXGI_ADAPTER_DESC a{}; IDXGIDevice* dx = nullptr; IDXGIAdapter* ad = nullptr;
+    if (SUCCEEDED(g_dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dx)) && dx) { if (SUCCEEDED(dx->GetAdapter(&ad)) && ad) { ad->GetDesc(&a); ad->Release(); } dx->Release(); }
+    Log("system: Windows %lu.%lu.%lu, GPU %ls (vendor 0x%x, %u MB), feature level 0x%x", os.dwMajorVersion, os.dwMinorVersion, os.dwBuildNumber,
+        a.Description, a.VendorId, (unsigned)(a.DedicatedVideoMemory >> 20), (unsigned)g_dev->GetFeatureLevel());
+}
+
 static bool InitOverlay(IDXGISwapChain* sc) {
     if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), (void**)&g_dev))) return false;
     g_dev->GetImmediateContext(&g_ctx);
     DXGI_SWAP_CHAIN_DESC d{}; sc->GetDesc(&d);
     g_hwnd = d.OutputWindow; g_sc = sc;
     Log("overlay: swapchain %p, window %p, %ux%u", sc, g_hwnd, d.BufferDesc.Width, d.BufferDesc.Height);
+    LogSystem();
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -354,13 +365,16 @@ static void FrameImpl(IDXGISwapChain* sc) {
 
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
+    float scale = 1;   // the whole interface is laid out smaller and drawn scaled: fits small screens, readable on 4K
+    {   ImGuiIO& sio = ImGui::GetIO(); scale = ui::Scale(sio.DisplaySize.y);
+        sio.DisplaySize = ImVec2(sio.DisplaySize.x / scale, sio.DisplaySize.y / scale); sio.DisplayFramebufferScale = ImVec2(scale, scale); }
     {   // Poll the mouse directly: the game does not always pump button messages through its queue.
         ImGuiIO& mio = ImGui::GetIO();
         bool active = GetForegroundWindow() == g_hwnd;
         POINT pt;
         eng::g_gameGuiHidden = eng::GameGuiHiddenNow();
         if (eng::g_gameGuiHidden) active = false;      // hidden with the game's interface: our windows take no mouse
-        if (active && GetCursorPos(&pt) && ScreenToClient(g_hwnd, &pt)) mio.AddMousePosEvent((float)pt.x, (float)pt.y);
+        if (active && GetCursorPos(&pt) && ScreenToClient(g_hwnd, &pt)) mio.AddMousePosEvent(pt.x / scale, pt.y / scale);
         else if (eng::g_gameGuiHidden) mio.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
         static const int vk[3] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON };
         static bool down[3] = {};
@@ -423,8 +437,9 @@ static DWORD WINAPI InitThread(LPVOID) { DIAG_GUARD("init.thread", InitThreadImp
 static void InitThreadImpl() {
     DIAG_GUARD("catalog.Load", catalog::Load());
     // Hooking Present before the game (and the Steam overlay) has set up its own swap chain makes the game
-    // crash at start-up, so wait until the engine is running and then give it a few more seconds.
-    for (int i = 0; i < 600 && !eng::CameraSeen(); ++i) Sleep(100);
+    // crash at start-up, so wait until the engine is running and then give it a few more seconds. No time limit:
+    // a slow PC loads for minutes, and hooking before the game's own swap chain exists crashes it.
+    while (!eng::CameraSeen()) Sleep(100);
     Sleep(5000);
     // A throwaway swap chain gives us the IDXGISwapChain vtable shared with the game's swap chain.
     WNDCLASSEXW wc{ sizeof(wc) };

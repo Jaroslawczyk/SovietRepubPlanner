@@ -1437,7 +1437,7 @@ void IndTick() {
                 if (c4[4] == 1) { step(A, 0, 20); step(A, 3, 4); step(A, 0, 12); step(mid, 0, 12); step(B, 0, 16); step(B, 3, 4); step(B, 0, 20); }   // two clicks
                 else { step(A, 0, 20); step(A, 3, 12); step(mid, 3, 12); step(B, 3, 20); step(B, 0, 10); }
                 Log("dragworld %.0f %.0f -> %.0f %.0f: %s", A.x, A.z, B.x, B.z, ok ? "dragging" : "a point is off screen");
-                if (ok) { ImVec2 d = ImGui::GetIO().DisplaySize; eng::StartScript(job.pos, job.action, job.frames, d.x, d.y); }
+                if (ok) { ImVec2 d = PixelSize(); eng::StartScript(job.pos, job.action, job.frames, d.x, d.y); }
             }
         }
         {   std::wstring xf = GameDir() + L"DistrictPlanner.xremove";  // debug: "x1 z1 x2 z2" - remove a footpath stretch

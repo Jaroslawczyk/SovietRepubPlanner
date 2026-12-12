@@ -365,6 +365,7 @@ std::vector<RoadSeg> RingRoadAlong(const std::vector<V2>& poly, float hw, std::v
 // ---- ui ----
 namespace ui {
     void ApplyStyle();      // paper look matching the game windows
+    float Scale(float screenHeight);   // interface size: 1 on a 1080p screen, or the player's own percentage
     void Draw();            // called once per frame between ImGui::NewFrame and Render
     bool WantsGameMouse();  // true while the mod uses clicks on the map (drawing the outline, dragging a stop)
 }

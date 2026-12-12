@@ -2728,6 +2728,14 @@
   "en": "Language of the interface and building names (names come from the game files)."
  },
  {
+  "ru": "Размер интерфейса",
+  "en": "Interface size"
+ },
+ {
+  "ru": "по разрешению экрана",
+  "en": "by screen resolution"
+ },
+ {
   "ru": "Жильё",
   "en": "Housing"
  },
@@ -3606,6 +3614,10 @@
  {
   "ru": "Загрузите карту или сохранение, чтобы выбрать участок.",
   "en": "Load a map or a save to choose an area."
+ },
+ {
+  "ru": "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.",
+  "en": "This game version is not supported: building is off, planning works. Update the mod or the game."
  },
  {
   "ru": "Участок",

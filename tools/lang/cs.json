@@ -1032,5 +1032,8 @@
  "Железная дорога": "Železnice",
  "расставить семафоры": "rozmístit návěstidla",
  "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Dvoukolejka: jednosměrná návěstidla po oddílech, řetězové před stanicí a výhybkou. Jednokolejka: obousměrná řetězová jen u stanic a výhybek – návěstidlo na trati by dovolilo vlakům potkat se čelem.",
- "блок-участок, м": "délka oddílu, m"
+ "блок-участок, м": "délka oddílu, m",
+ "Размер интерфейса": "Velikost rozhraní",
+ "по разрешению экрана": "podle rozlišení obrazovky",
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Tato verze hry není podporována: stavění je vypnuté, plánování funguje. Aktualizujte mod nebo hru."
 }

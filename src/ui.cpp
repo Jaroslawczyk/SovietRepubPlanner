@@ -112,6 +112,8 @@ std::vector<ServiceRule> g_services = {     // labels are translated with T() wh
 };
 int   g_population = 1000;
 bool  g_cornerSections = true;     // perimeter blocks: L-shaped sections in the block corners
+static ImVec2 PixelSize() { const ImGuiIO& io = ImGui::GetIO(); return ImVec2(io.DisplaySize.x * io.DisplayFramebufferScale.x, io.DisplaySize.y * io.DisplayFramebufferScale.y); }
+int   g_uiScalePct = 0;             // interface size in percent, 0: by the screen height
 int   g_popMode = 0;                // 0 the number is all residents, 1 the free ones (district service workers x 3.1 added)
 extern PlanResult g_plan;
 // residents the plan is made for: with "free" the district's own service jobs x 3.1 (round the clock) come on top -
@@ -398,6 +400,7 @@ void SettingsSave() {
     fprintf(f, "zoneTrees %d\n", (g_zoneLayers >> 11) & 1);   // the trees layer (bit 11) apart: older settings files have no such bit
     fprintf(f, "lang %d\n", i18n::lang);
     fprintf(f, "popmode %d\n", g_popMode);
+    fprintf(f, "uiScale %d\n", g_uiScalePct);
     InfSettingsWrite(f);
     fclose(f);
 }
@@ -419,6 +422,7 @@ void SettingsLoad() {
         else if (key == "zoneTrees") g_zoneLayers = v != 0 ? g_zoneLayers | (1 << 11) : g_zoneLayers & ~(1 << 11);
         else if (key == "roadDrawW") g_drawRoadW = std::clamp(v, 6.0f, 20.0f);
         else if (key == "popmode") g_popMode = std::clamp((int)v, 0, 1);
+        else if (key == "uiScale") g_uiScalePct = v > 0 ? std::clamp((int)v, 75, 200) : 0;
         else if (key == "infStations") g_infStationsCfg = (int)v;   // test only: 0 / 1 overrides the panel switch
         else if (key.size() == 9 && key.rfind("zoneNorm", 0) == 0 && key[8] >= '0' && key[8] <= '5') g_zoneNorm[key[8] - '0'] = std::clamp(v, 0.0f, 10.0f);
     }
@@ -1616,6 +1620,17 @@ void TabSettings() {
         ImGui::EndCombo();
     }
     ImGui::SetItemTooltip(T("Язык интерфейса и названий зданий (названия берутся из файлов игры)."));
+    {   // applied when the slider is let go: scaling while dragging would move it from under the mouse
+        static int drag = 0;
+        const float screenH = ImGui::GetIO().DisplaySize.y * ImGui::GetIO().DisplayFramebufferScale.y;
+        int pct = drag ? drag : (int)lroundf(ui::Scale(screenH) * 100);
+        ImGui::SetNextItemWidth(FitW(200));
+        if (ImGui::SliderInt(NL(T("Размер интерфейса")), &pct, 75, 200, "%d %%")) drag = pct;
+        if (ImGui::IsItemDeactivatedAfterEdit()) { g_uiScalePct = pct; SettingsSave(); }
+        if (ImGui::IsItemDeactivated()) drag = 0;
+        bool automatic = g_uiScalePct == 0;
+        if (ImGui::Checkbox(T("по разрешению экрана"), &automatic)) { g_uiScalePct = automatic ? 0 : pct; SettingsSave(); }
+    }
     ImGui::SeparatorText(T("Жильё"));
     if (ImGui::Checkbox(T("расставлять остановки автоматически"), &g_autoStops) && g_autoStops) { g_stops.resize(1); g_dirty = true; }
     ImGui::SeparatorText(T("Данные игры"));
@@ -1886,7 +1901,7 @@ void LineButton(const char* what, const char* tool, LineJob& job) {
     else if (job.skipped) snprintf(t, sizeof(t), T("Проложить в игре %s — %d отрезков (не видно ещё %d)"), what, job.lines, job.skipped);
     else snprintf(t, sizeof(t), T("Проложить в игре %s — %d отрезков"), what, job.lines);
     ImGui::BeginDisabled(job.lines == 0 || eng::AutoBuildActive());
-    if (ImGui::Button(t, ImVec2(-FLT_MIN, 0))) { ImVec2 ds = ImGui::GetIO().DisplaySize; eng::StartScript(job.pos, job.action, job.frames, ds.x, ds.y); }
+    if (ImGui::Button(t, ImVec2(-FLT_MIN, 0))) { ImVec2 ds = PixelSize(); eng::StartScript(job.pos, job.action, job.frames, ds.x, ds.y); }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip(T("Сначала выберите в игровом меню «Транспортная отрасль» %s.\nМод сам протянет каждый отрезок игровым инструментом: двигает настоящий курсор и зажимает кнопку.\nПанель на это время прячется, мышь не трогайте. Esc — остановить. Платит игра.\nОтрезок к зданию начинается точно в его точке подключения, чтобы игра к ней привязалась.\nПорядок: сначала улицы и подъезды, потом дорожки.\nОтрезки, концы которых за экраном, под панелями игры или закрыты холмом, пропускаются —\nподнимите камеру выше и смотрите на участок сверху. Камеру во время работы не двигайте."), tool);
@@ -3105,7 +3120,7 @@ void Footer() {
             std::vector<V3> pos; std::vector<float> rot; spots(type, pos, rot);
             if (pos.empty()) return false;
             ImVec2 ds = ImGui::GetIO().DisplaySize;
-            eng::StartAutoBuild(pos, rot, ds.x, ds.y);
+            eng::StartAutoBuild(pos, rot, PixelSize().x, PixelSize().y);
             return true;
         };
         std::vector<int> types; int total = 0;      // types that still have free spots, in plan order
@@ -3175,6 +3190,7 @@ void Panel() {
     ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x, hh + 8));
 
     if (!eng::Ready()) ImGui::TextColored(ImVec4(0.65f, 0.1f, 0.1f, 1), T("Загрузите карту или сохранение, чтобы выбрать участок."));
+    if (!eng::InstantSupported()) ImGui::TextColored(ImVec4(0.65f, 0.1f, 0.1f, 1), T("Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру."));
 
     // the summary and the build buttons below the tabs grew past a fixed height and were cut off: they get their own
     // scrolling area, about 40 % of the window
@@ -3265,7 +3281,7 @@ void SelfTest() {
         }
         DeleteFileW(ptFlag.c_str());
         Log("pathtest: mode %d, %d lines, %d skipped (hidden or off screen)", g_lineMode, job.lines, job.skipped);
-        ImVec2 d = ImGui::GetIO().DisplaySize;
+        ImVec2 d = PixelSize();
         if (job.lines) eng::StartScript(job.pos, job.action, job.frames, d.x, d.y);
     }
     std::wstring tlFlag = GameDir() + L"DistrictPlanner.tool";         // debug: select a game tool by name and log the path calls
@@ -3351,7 +3367,7 @@ void SelfTest() {
             rot.push_back(g_buildRotSign * (atan2f(g_area.uz, g_area.ux) + b.rot * kPi / 2 + b.tilt));
         }
         Log("autobuild test: cursor active %d, type '%s', %d targets", (int)eng::CursorActive(), eng::CursorTypeName().c_str(), (int)pos.size());
-        if (!pos.empty()) { ImVec2 d = ImGui::GetIO().DisplaySize; eng::StartAutoBuild(pos, rot, d.x, d.y); }
+        if (!pos.empty()) { ImVec2 d = PixelSize(); eng::StartAutoBuild(pos, rot, d.x, d.y); }
     }
     std::wstring flag = GameDir() + L"DistrictPlanner.selftest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
@@ -3482,6 +3498,11 @@ void SettingsPanel() {
 } // namespace
 
 namespace ui {
+
+float Scale(float screenHeight) {
+    if (g_uiScalePct) return g_uiScalePct / 100.0f;
+    return std::clamp(screenHeight / 1080.0f, 0.75f, 2.0f);
+}
 
 void ApplyStyle() {
     ImGui::StyleColorsLight();

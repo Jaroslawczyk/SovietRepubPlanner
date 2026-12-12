@@ -44,7 +44,9 @@ INSTALACIÓN (ES)
 1. 将 dinput8.dll 复制到游戏文件夹，与 SOVIET64.exe 放在一起。
 2. 启动游戏并载入存档。模组按钮在右侧，F8 打开规划器。卸载：删除 dinput8.dll。
 
-Needs: Windows 10/11 64-bit, game builds 1.1.1.13 or Steam 2026-11-25 (26898154) for building.
+Needs: Windows 10/11 64-bit. Either launch button of the game works (DirectX 11.0 or 11.1).
+Building works on game builds 1.1.1.13 (DirectX 11.1), Steam 26898154 (DirectX 11.1) and 26953348 (both).
+Linux / Steam Deck (not tested): add  WINEDLLOVERRIDES="dinput8=n,b" %command%  to the game's launch options.
 If another mod already uses dinput8.dll (some mod loaders do), only one of them can be installed.
 Save before building. https://github.com/Jaroslawczyk/SovietRepubPlanner
 "@

@@ -1032,5 +1032,8 @@
  "Железная дорога": "Železnica",
  "расставить семафоры": "postavi signale",
  "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Dvokolosek: jednosmerni signali po blokovima, lančani pre stanice i skretnice. Jednokolosek: dvosmerni lančani samo kod stanica i skretnica – signal na pruzi bi dozvolio da se dva voza sretnu čeono.",
- "блок-участок, м": "dužina bloka, m"
+ "блок-участок, м": "dužina bloka, m",
+ "Размер интерфейса": "Veličina interfejsa",
+ "по разрешению экрана": "prema rezoluciji ekrana",
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Ova verzija igre nije podržana: gradnja je isključena, planiranje radi. Ažurirajte mod ili igru."
 }

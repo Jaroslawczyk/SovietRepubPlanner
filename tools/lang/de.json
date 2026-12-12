@@ -1032,5 +1032,8 @@
  "Железная дорога": "Eisenbahn",
  "расставить семафоры": "Signale setzen",
  "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Zweigleisig: Blocksignale in eine Richtung je Blockabschnitt, Kettensignal vor Bahnhof und Weiche. Eingleisig: Kettensignale in beide Richtungen nur an Bahnhöfen und Weichen – ein Signal auf freier Strecke ließe zwei Züge aufeinandertreffen.",
- "блок-участок, м": "Blocklänge, m"
+ "блок-участок, м": "Blocklänge, m",
+ "Размер интерфейса": "Größe der Oberfläche",
+ "по разрешению экрана": "nach Bildschirmauflösung",
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Diese Spielversion wird nicht unterstützt: Bauen ist aus, Planen funktioniert. Aktualisiere den Mod oder das Spiel."
 }

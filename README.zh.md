@@ -27,7 +27,7 @@ District Planner 是 *Workers & Resources: Soviet Republic* 的非官方模组�
 界面**默认为英语**。在*设置*中还可以选择另外十种语言：Русский、Polski、Deutsch、Français、简体中文、
 Español、العربية、Slovenčina、Čeština、Српски。
 
-> **支持的游戏版本：** 1.1.1.13 以及 2026‑11‑25 的 Steam 更新（build 26898154），64 位，DirectX 11。
+> **支持的游戏版本：** 两个启动选项均可，64 位。DirectX 11.1（`SOVIET64.exe`）：1.1.1.13 以及 Steam build 26898154 / 26953348。DirectX 11.0（`SOVIET.exe`）：Steam build 26953348。
 > 在其他任何版本上，模组仍可绘制方案，但建造按钮会被关闭。游戏内部函数的地址会随版本变化，
 > 调用错误的地址会使游戏崩溃。此时日志中会出现 `direct build calls: this game build is not supported`。
 
@@ -53,7 +53,7 @@ Español、العربية、Slovenčina、Čeština、Српски。
 **无需编译，无需安装程序** —— 模组只有一个文件。
 
 1. 从 [Releases](https://github.com/Jaroslawczyk/SovietRepubPlanner/releases/latest) 下载 `DistrictPlanner-vX.Y.Z.zip`。
-2. 将 `dinput8.dll` 解压到游戏文件夹，与 `SOVIET64.exe` 放在一起
+2. 将 `dinput8.dll` 解压到游戏文件夹，与 `SOVIET64.exe` 放在一起。（DirectX 11.0 或 11.1 启动按钮均可。）
    （Steam：右键点击游戏 → *管理* → *浏览本地文件*）。
 3. 像平常一样启动游戏并载入存档。右侧会出现模组的 8 个按钮，**F8** 打开规划器。
 4. 如需卸载，从游戏文件夹中删除 `dinput8.dll` 即可。
@@ -61,6 +61,10 @@ Español、العربية、Slovenčina、Čeština、Српски。
 只需要 Windows 10/11（64 位）：不需要 Visual C++ 运行库、.NET 或模组加载器。如果其他模组已经使用 `dinput8.dll`
 （某些模组加载器会这样做），两者只能安装其一。
 只有开发时才需要自行编译 —— 见[从源码构建](#从源码构建)。
+
+只要显卡能运行游戏即可。界面会按屏幕分辨率缩放，大小可在模组设置中调整。
+
+**Linux / Steam Deck**（未测试）：请在 Steam 的游戏启动选项中加入 `WINEDLLOVERRIDES="dinput8=n,b" %command%`，否则 Proton 不会加载模组的 `dinput8.dll`。
 
 模组会在 exe 旁边写入以下文件：
 
@@ -347,7 +351,7 @@ build.bat
 
 ## 局限
 
-- Windows、DirectX 11、64 位；仅在游戏版本 1.1.1.13 和 26898154 上可建造（规划在任何版本上都可用）。
+- Windows、DirectX 11、64 位；仅在游戏版本 1.1.1.13、26898154 和 26953348 上可建造（规划在任何版本上都可用）。
 - 即时建造运行期间，游戏窗口必须位于前台。游戏不会在后台更新世界。
 - 在非常密集的布局中，个别街道段、人行道或变电站可能保持未连接。面板和网络报告会用红色显示这些缺口。
 - 翻译由机器辅助完成，游戏术语取自游戏自己的语言文件。较长的、自动换行的阿拉伯语提示可能从错误的一端换行。

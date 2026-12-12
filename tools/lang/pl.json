@@ -1032,5 +1032,8 @@
  "Железная дорога": "Kolej",
  "расставить семафоры": "ustaw semafory",
  "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Dwa tory: jednokierunkowe semafory co odstęp blokowy, sygnał łańcuchowy przed stacją i rozjazdem. Jeden tor: dwukierunkowe łańcuchowe tylko przy stacjach i rozjazdach – semafor na szlaku zablokowałby pociągi jadące naprzeciw.",
- "блок-участок, м": "odstęp blokowy, m"
+ "блок-участок, м": "odstęp blokowy, m",
+ "Размер интерфейса": "Rozmiar interfejsu",
+ "по разрешению экрана": "według rozdzielczości ekranu",
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Ta wersja gry nie jest obsługiwana: budowanie jest wyłączone, planowanie działa. Zaktualizuj moda lub grę."
 }

@@ -30,7 +30,7 @@ commun, affiche les statistiques de zone et démolit des zones.
 L'interface est **en anglais par défaut**. Dix autres langues peuvent être choisies dans *Paramètres* : Русский,
 Polski, Deutsch, Français, 简体中文, Español, العربية, Slovenčina, Čeština, Српски.
 
-> **Versions du jeu prises en charge :** 1.1.1.13 et la mise à jour Steam du 2026‑11‑25 (build 26898154), 64 bits, DirectX 11.
+> **Versions du jeu prises en charge :** les deux options de lancement, 64 bits. DirectX 11.1 (`SOVIET64.exe`) : 1.1.1.13 et les builds Steam 26898154 / 26953348. DirectX 11.0 (`SOVIET.exe`) : build Steam 26953348.
 > Sur toute autre version, le mod dessine toujours des plans, mais les boutons de construction sont désactivés.
 > Les fonctions internes du jeu changent d'adresse d'une version à l'autre, et appeler une mauvaise adresse ferait
 > planter le jeu. Le journal indique alors `direct build calls: this game build is not supported`.
@@ -57,7 +57,7 @@ Polski, Deutsch, Français, 简体中文, Español, العربية, Slovenčina,
 **Rien à compiler ni à installer** — le mod tient en un seul fichier.
 
 1. Téléchargez `DistrictPlanner-vX.Y.Z.zip` depuis [Releases](https://github.com/Jaroslawczyk/SovietRepubPlanner/releases/latest).
-2. Décompressez `dinput8.dll` dans le dossier du jeu, à côté de `SOVIET64.exe`
+2. Décompressez `dinput8.dll` dans le dossier du jeu, à côté de `SOVIET64.exe`. Les deux boutons de lancement conviennent (DirectX 11.0 ou 11.1).
    (Steam : clic droit sur le jeu → *Gérer* → *Parcourir les fichiers locaux*).
 3. Lancez le jeu comme d'habitude et chargez une partie. Les 8 boutons du mod apparaissent à droite ; **F8** ouvre le planificateur.
 4. Pour désinstaller, supprimez `dinput8.dll` du dossier du jeu.
@@ -65,6 +65,10 @@ Polski, Deutsch, Français, 简体中文, Español, العربية, Slovenčina,
 Seul Windows 10/11 (64 bits) est requis : pas de Visual C++ Redistributable, pas de .NET, pas de chargeur de mods. Si un
 autre mod utilise déjà `dinput8.dll` (certains chargeurs de mods le font), un seul des deux peut être installé.
 Compiler soi-même n'est utile que pour le développement — voir [Compilation depuis les sources](#compilation-depuis-les-sources).
+
+Toute carte graphique qui fait tourner le jeu convient. L'interface s'adapte à la résolution de l'écran ; sa taille se règle dans les paramètres du mod.
+
+**Linux / Steam Deck** (non testé) : ajoutez `WINEDLLOVERRIDES="dinput8=n,b" %command%` aux options de lancement du jeu dans Steam, sinon Proton ignore le `dinput8.dll` du mod.
 
 Le mod écrit ces fichiers à côté de l'exe :
 
@@ -397,7 +401,7 @@ prend une capture d'écran de la fenêtre du jeu. `tools\*test.ps1` sont des tes
 
 ## Limites
 
-- Windows, DirectX 11, 64 bits ; la construction n'est possible que sur les versions 1.1.1.13 et 26898154 du jeu (la planification fonctionne partout).
+- Windows, DirectX 11, 64 bits ; la construction n'est possible que sur les versions 1.1.1.13, 26898154 et 26953348 du jeu (la planification fonctionne partout).
 - La fenêtre du jeu doit rester au premier plan pendant une construction instantanée. Le jeu ne met pas à jour le
   monde en arrière-plan.
 - Dans les dispositions très denses, un tronçon de rue, un chemin piéton ou un poste électrique peut rester

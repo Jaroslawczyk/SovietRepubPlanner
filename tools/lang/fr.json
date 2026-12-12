@@ -1032,5 +1032,8 @@
  "Железная дорога": "Chemin de fer",
  "расставить семафоры": "poser les signaux",
  "Двойной путь: односторонние проходные сигналы через каждый блок-участок, цепной перед станцией и стрелкой. Одиночный путь: двусторонние цепные только у станций и стрелок — сигнал посреди перегона запер бы встречные поезда.": "Double voie : signaux de block à sens unique à chaque canton, signal en chaîne avant une gare ou une aiguille. Voie unique : signaux en chaîne à double sens aux gares et aiguilles seulement – un signal en pleine voie ferait se rencontrer deux trains de face.",
- "блок-участок, м": "longueur de canton, m"
+ "блок-участок, м": "longueur de canton, m",
+ "Размер интерфейса": "Taille de l'interface",
+ "по разрешению экрана": "selon la résolution de l'écran",
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Cette version du jeu n'est pas prise en charge : la construction est désactivée, la planification fonctionne. Mettez à jour le mod ou le jeu."
 }
