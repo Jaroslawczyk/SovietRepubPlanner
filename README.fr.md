@@ -147,6 +147,7 @@ arrêts et aux services, et ce qui n'a pas pu être placé.
   de traversée d'une route dans son virage.
   Le tracé suit des droites et des arcs doux en tenant compte de la hauteur : en montagne il monte en lacets, le sol
   est nivelé en une plate-forme nette à talus naturels (au choix une seule pour les deux chaussées, dès 12 m).
+  Le mode *tout droit* prend le plus court chemin : déblais profonds et hauts remblais, pente et profondeur réglables.
 - **Infrastructure → Trafic** — carrefours et rues de la circulation du jeu lui-même, par clics sur la carte :
   - Mode de carrefour : sans panneaux, routes prioritaires ou feux. Les virages autorisés depuis chaque entrée sont
     dessinés en arcs et flèches sur l'asphalte. Un virage peut être interdit à tous ou seulement aux voitures, bus,

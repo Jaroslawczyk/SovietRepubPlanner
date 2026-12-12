@@ -1010,5 +1010,9 @@
  "Склон слишком крутой: уклон увеличен.": "Zbocze zbyt strome: zwiększono nachylenie.",
  "Склон крутой: выемки и насыпи глубже обычных.": "Strome zbocze: wykopy i nasypy głębsze niż zwykle.",
  "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Nie znaleziono trasy: zbocze zbyt strome albo woda lub budynki. Rozsuń punkty albo dodaj pośredni.",
- "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Gra nie przyjęła %d kawałków - są zaznaczone krzyżykiem; dokończ je ręcznie."
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Gra nie przyjęła %d kawałków - są zaznaczone krzyżykiem; dokończ je ręcznie.",
+ "напролом": "na przełaj",
+ "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Najkrótsza droga: wzgórza są przecinane, zagłębienia zasypywane; jak stromo i jak głęboko – suwakami poniżej.",
+ "уклон до, %": "nachylenie do, %",
+ "выемки и насыпи до, м": "wykopy i nasypy do, m"
 }

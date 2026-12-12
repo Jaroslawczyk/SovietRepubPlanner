@@ -144,6 +144,7 @@ did not fit.
   Routes are laid as straights and soft arcs with the road's own height: in the mountains they climb in serpentines,
   the ground is levelled into a clean bed with natural slopes (optionally one bed for both carriageways, which may be
   as close as 12 m).
+  The *straight through* mode takes the shortest way: deep cuts and high fills, with sliders for the grade and depth.
 - **Infrastructure → Traffic** — junctions and streets of the game's own traffic, by clicks on the map:
   - Junction mode: no signs, main roads or traffic lights. Turns allowed from each entry, drawn as arcs and arrows
     on the asphalt. A turn can be banned for everyone or only for cars, buses, lorries, farm vehicles, trams or

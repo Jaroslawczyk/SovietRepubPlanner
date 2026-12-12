@@ -143,6 +143,7 @@ to, co się nie zmieściło.
   jej zakręcie.
   Trasa powstaje z prostych i łagodnych łuków z uwzględnieniem wysokości: w górach wspina się serpentynami, a teren
   wyrównuje się w równe podłoże z naturalnymi skarpami (opcjonalnie jedno pod obie jezdnie, od 12 m).
+  Tryb *na przełaj* wybiera najkrótszą drogę: głębokie wykopy i wysokie nasypy, z suwakami nachylenia i głębokości.
 - **Infrastruktura → Ruch** — skrzyżowania i ulice ruchu samej gry, kliknięciami na mapie:
   - Tryb skrzyżowania: bez znaków, drogi z pierwszeństwem lub sygnalizacja. Dozwolone skręty z każdego wjazdu widać
     jako łuki i strzałki na asfalcie. Skręt można zakazać wszystkim albo tylko osobówkom, autobusom, ciężarówkom,

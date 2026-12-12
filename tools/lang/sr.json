@@ -1010,5 +1010,9 @@
  "Склон слишком крутой: уклон увеличен.": "Padina je prestrma: nagib je povećan.",
  "Склон крутой: выемки и насыпи глубже обычных.": "Strma padina: useci i nasipi dublji nego obično.",
  "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa nije nađena: padina je prestrma ili smetaju voda ili zgrade. Razmaknite tačke ili dodajte jednu između.",
- "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Igra nije prihvatila %d delova - označeni su krstićem; dovršite ih ručno."
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Igra nije prihvatila %d delova - označeni su krstićem; dovršite ih ručno.",
+ "напролом": "pravo kroz",
+ "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Najkraći put: brda se zasecaju, udoline zatrpavaju; koliko strmo i duboko – klizačima ispod.",
+ "уклон до, %": "nagib do, %",
+ "выемки и насыпи до, м": "useci i nasipi do, m"
 }

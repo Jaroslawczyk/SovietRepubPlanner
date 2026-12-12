@@ -1010,5 +1010,9 @@
  "Склон слишком крутой: уклон увеличен.": "Svah je príliš strmý: sklon bol zvýšený.",
  "Склон крутой: выемки и насыпи глубже обычных.": "Strmý svah: zárezy a násypy hlbšie než obvykle.",
  "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa sa nenašla: svah je príliš strmý, alebo prekáža voda či budovy. Dajte body ďalej od seba alebo pridajte medziľahlý.",
- "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Hra neprijala %d dielov - sú označené krížikom; dostavajte ich ručne."
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Hra neprijala %d dielov - sú označené krížikom; dostavajte ich ručne.",
+ "напролом": "priamo cez",
+ "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Najkratšia cesta: kopce sa prerezávajú, priehlbiny zasýpajú; ako strmo a ako hlboko – posuvníkmi nižšie.",
+ "уклон до, %": "sklon do, %",
+ "выемки и насыпи до, м": "zárezy a násypy do, m"
 }

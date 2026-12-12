@@ -291,6 +291,8 @@ static bool g_icOpenReq = false, g_icCloseReq = false;   // the interchanges win
 static bool g_trafficTab = false, g_tfArrows = true;
 static bool g_infOpen = false, g_infPick = false; static std::vector<V3> g_infPts; static std::string g_infNote;
 static int g_infMode = 0; static unsigned g_infSeed = 1;
+// the shortest-way mode's limits, the player's own (user 2026-12-12: "cut a lot so the way is shorter", with sliders)
+static float g_infShortGrade = 15, g_infShortRailGrade = 5, g_infShortCut = 30;   // %, %, m
 // Road and bridge kinds as the game's own tools call the road manager (recorded 2026-11-28 by selecting each tool and
 // drawing a piece: PATH start r8 = sub, update type): name of the tool (its icon is media_soviet/editor/tool_<tool>.png),
 // type, sub. Bridges are type 10 with the bridge kind in sub; the game sets the deck height itself, one piece from bank
@@ -409,6 +411,7 @@ static const InfModeDef kInfModes[] = {
     { "экономия", "Меньше насыпей и мостов: держится рельефа, уклон до 10 %, обходит воду, даже если дорога выходит длиннее.", 0.10f, 60, 2, 1.2f, 0.08f, 25, 8 },
     { "кратчайший", "Почти прямо: уклон до 15 %, мосты через воду без обходов, обходы только вокруг зданий.", 0.15f, 4, 1, 1.0f, 0.04f, 1.5f, 1 },
     { "по ландшафту", "Уклон до 5 %, вдоль склонов и серпантином, плавные изгибы — для гор и живописных дорог.", 0.05f, 120, 0.5f, 2.0f, 0.15f, 10, 5 },
+    { "напролом", "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.", 0.15f, 2, 1, 0.5f, 0.0f, 1, 0.5f },
 };
 void InfPicking() {
     if (!g_infPick) return;
@@ -491,7 +494,8 @@ static void InfMakeRoute() {
     g_infRoute.clear(); g_infRoute2.clear(); g_infMid.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0; g_infTunnels = 0; g_infCuts = 0;
     if (g_infPts.size() < 2) return;
     const InfModeDef& M = kInfModes[g_infMode];
-    const float gradeLim = (g_infNet == 1) ? std::min(M.maxGrade * 0.35f, 0.035f) : M.maxGrade;   // the grade the straightening may use: a railway's is gentler
+    const bool shortest = g_infMode == 4;
+    const float gradeLim = shortest ? (g_infNet == 1 ? g_infShortRailGrade : g_infShortGrade) / 100 : g_infNet == 1 ? std::min(M.maxGrade * 0.35f, 0.035f) : M.maxGrade;   // a railway's grade is gentler
     std::vector<PathSeg> roads;
     {   std::vector<std::vector<V3>> L; eng::ListNetLines(0xf7a0, L);
         for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) roads.push_back({ l[k].x, l[k].z, l[k + 1].x, l[k + 1].z }); }
@@ -591,6 +595,7 @@ static void InfMakeRoute() {
     o.bridges = g_infBridgeOn; o.tunnels = g_infTunnelOn;
     o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.roadW = M.roadW; o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
     if (M.maxGrade > 0.12f) o.maxCut = o.maxFill = 12;
+    if (shortest) { o.maxCut = o.maxFill = g_infShortCut; o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; }   // earthworks almost free: length decides
     std::vector<rc::Piece> P; std::vector<char> skip;      // skip: a station's own track
     rc::Past past; std::string eased;
     auto ground = [&](float x, float z) { return std::max(eng::TerrainHeight(x, z), kInfWater + 0.3f); };
@@ -992,7 +997,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         const float flat = j.mgr == 0xf908 ? 12.0f : 14.0f;
         for (int k = 0; k <= n; ++k) {
             const float t = (float)k / std::max(1, n), y = ya + (yb - ya) * t; const V3& P = shape[k];
-            const float reach = bridge ? 13.0f : std::min(50.0f, flat + kBedSlope * (fabsf(y - eng::TerrainHeight(P.x, P.z)) + 3) + step);
+            const float reach = bridge ? 13.0f : std::min(100.0f, flat + kBedSlope * (fabsf(y - eng::TerrainHeight(P.x, P.z)) + 3) + step);
             for (int cx = (int)ceilf((P.x - reach - ox) / step); cx <= (int)floorf((P.x + reach - ox) / step); ++cx)
                 for (int cz = (int)ceilf((P.z - reach - oz) / step); cz <= (int)floorf((P.z + reach - oz) / step); ++cz) {
                     const float d = hypotf(ox + cx * step - P.x, oz + cz * step - P.z);
@@ -1500,12 +1505,19 @@ void InfPanel() {
     ImGui::SetItemTooltip("%s", T("Конец пути в 40 м от дороги переносится на неё (примыкание), в 60 м от стыка кусков ж/д — на этот стык (стрелка)."));
     ImGui::SetNextItemWidth(FitW(220));
     if (ImGui::BeginCombo(NL(T("режим")), T(kInfModes[g_infMode].name))) {
-        for (int k = 0; k < 4; ++k) { if (ImGui::Selectable(T(kInfModes[k].name), k == g_infMode)) { g_infMode = k; g_infRoute.clear(); } ImGui::SetItemTooltip("%s", T(kInfModes[k].tip)); }
+        for (int k = 0; k < 5; ++k) { if (ImGui::Selectable(T(kInfModes[k].name), k == g_infMode)) { g_infMode = k; g_infRoute.clear(); } ImGui::SetItemTooltip("%s", T(kInfModes[k].tip)); }
         ImGui::EndCombo();
     }
     ImGui::TextWrapped("%s", T(kInfModes[g_infMode].tip));
+    if (g_infMode == 4) {
+        float& g = g_infNet == 1 ? g_infShortRailGrade : g_infShortGrade;
+        ImGui::SetNextItemWidth(FitW(220));
+        if (ImGui::SliderFloat(NL(T("уклон до, %")), &g, g_infNet == 1 ? 3.5f : 5.0f, g_infNet == 1 ? 5.0f : 15.0f, "%.1f")) g_infRoute.clear();
+        ImGui::SetNextItemWidth(FitW(220));
+        if (ImGui::SliderFloat(NL(T("выемки и насыпи до, м")), &g_infShortCut, 8, 40, "%.0f")) g_infRoute.clear();
+    }
     {   // the route's choices kept between games (user 2026-12-04: a wooden bridge chosen - the settings file had none of it)
-        static int last = -1; const int h = g_infKind * 7919 + g_infBridgeKind * 104729 + g_infMode * 31 + g_infTunnelKind * 131 + (int)g_infOneWay * 3 + g_infOneWayKind * 5 + (int)g_infBridgeOn * 11 + (int)g_infTunnelOn * 13 + (int)g_infJoin * 17;
+        static int last = -1; const int h = g_infKind * 7919 + g_infBridgeKind * 104729 + g_infMode * 31 + g_infTunnelKind * 131 + (int)g_infOneWay * 3 + g_infOneWayKind * 5 + (int)g_infBridgeOn * 11 + (int)g_infTunnelOn * 13 + (int)g_infJoin * 17 + (int)(g_infShortGrade * 10) * 37 + (int)(g_infShortRailGrade * 10) * 41 + (int)g_infShortCut * 43;
         if (last >= 0 && h != last) SettingsSave();
         last = h; }
     ImGui::Text(T("Точек: %d"), (int)g_infPts.size());
@@ -1629,9 +1641,9 @@ static void UiTestTick() {
             fclose(f);
             V3 c;
             if (!eng::InstantBusy() && ViewCentre(c) && DeleteFileW(fi.c_str())) {
-                g_infMode = std::clamp(mode % 10, 0, 3); g_infNet = mode >= 10 ? 1 : 0; /* mode + 10 = rail */ g_infSeed = seed; g_infPts.clear(); g_infOpen = true;
+                g_infMode = std::clamp(mode % 10, 0, 4); g_infNet = mode >= 10 ? 1 : 0; /* mode + 10 = rail */ g_infSeed = seed; g_infPts.clear(); g_infOpen = true;
                 const bool absPts = mode >= 100;                  // mode + 100: the points are world coordinates (replaying a user's route)
-                if (absPts) { g_infMode = std::clamp(mode % 10, 0, 3); g_infNet = (mode % 100) >= 10 ? 1 : 0; }
+                if (absPts) { g_infMode = std::clamp(mode % 10, 0, 4); g_infNet = (mode % 100) >= 10 ? 1 : 0; }
                 for (size_t k = 0; k + 1 < v.size(); k += 2) { V3 p{ (absPts ? 0 : c.x) + v[k], 0, (absPts ? 0 : c.z) + v[k + 1] }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
                 SettingsLoad();                                   // test: the parallel / smoothing choices from the file
                 if (g_infStationsCfg >= 0) g_infStations = g_infStationsCfg != 0;
@@ -1654,6 +1666,7 @@ static void UiTestTick() {
 static void InfSettingsWrite(FILE* f) { fprintf(f, "tfArrows %d\ninfKind2 %d\ninfMidRail %d\n", (int)g_tfArrows, g_infKind2, (int)g_infMidRail);
     fprintf(f, "infKind %d\ninfBridgeKind %d\ninfMode %d\ninfTunnelKind %d\ninfOneWay %d\ninfOneWayKind %d\ninfBridgeOn %d\ninfTunnelOn %d\ninfJoin %d\n",
         g_infKind, g_infBridgeKind, g_infMode, g_infTunnelKind, (int)g_infOneWay, g_infOneWayKind, (int)g_infBridgeOn, (int)g_infTunnelOn, (int)g_infJoin);
+    fprintf(f, "infShortGrade %.1f\ninfShortRailGrade %.1f\ninfShortCut %.0f\n", g_infShortGrade, g_infShortRailGrade, g_infShortCut);
 }
 static bool InfSettingsRead(const std::string& key, float v) { if (key == "tfArrows") { g_tfArrows = v != 0; return true; }
     if (key == "infKind2") { g_infKind2 = std::clamp((int)v, -1, (int)INF_N(kInfRoads) - 1); return true; }
@@ -1661,7 +1674,10 @@ static bool InfSettingsRead(const std::string& key, float v) { if (key == "tfArr
     const int i = (int)v;
     if (key == "infKind") g_infKind = std::clamp(i, 0, (int)INF_N(kInfRoads) - 1);
     else if (key == "infBridgeKind") g_infBridgeKind = std::clamp(i, 0, (int)INF_N(kInfBridgeKinds) - 1);
-    else if (key == "infMode") g_infMode = std::clamp(i, 0, 3);
+    else if (key == "infMode") g_infMode = std::clamp(i, 0, 4);
+    else if (key == "infShortGrade") g_infShortGrade = std::clamp(v, 5.0f, 15.0f);
+    else if (key == "infShortRailGrade") g_infShortRailGrade = std::clamp(v, 3.5f, 5.0f);
+    else if (key == "infShortCut") g_infShortCut = std::clamp(v, 8.0f, 40.0f);
     else if (key == "infTunnelKind") g_infTunnelKind = std::clamp(i, 0, (int)INF_N(kInfRoadTunnels) - 1);
     else if (key == "infOneWay") g_infOneWay = i != 0;
     else if (key == "infOneWayKind") g_infOneWayKind = std::clamp(i, 0, 1);

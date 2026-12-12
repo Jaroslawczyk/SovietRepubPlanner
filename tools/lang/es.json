@@ -1010,5 +1010,9 @@
  "Склон слишком крутой: уклон увеличен.": "La ladera es demasiado empinada: se ha aumentado la pendiente.",
  "Склон крутой: выемки и насыпи глубже обычных.": "Ladera empinada: desmontes y terraplenes más profundos de lo normal.",
  "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "No se encontró ruta: ladera demasiado empinada, agua o edificios. Separe más los puntos o añada uno intermedio.",
- "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "El juego no aceptó %d tramos: están marcados con una cruz, termínelos a mano."
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "El juego no aceptó %d tramos: están marcados con una cruz, termínelos a mano.",
+ "напролом": "a través",
+ "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "El camino más corto: se cortan las colinas y se rellenan las hondonadas; la pendiente y la profundidad, con los deslizadores de abajo.",
+ "уклон до, %": "pendiente hasta, %",
+ "выемки и насыпи до, м": "desmontes y terraplenes hasta, m"
 }

@@ -145,6 +145,7 @@ paradas y servicios, y lo que no cupo.
   los puentes; no cruza una carretera en su curva.
   La ruta se traza con rectas y arcos suaves teniendo en cuenta la altura: en la montaña sube en zigzag, el terreno
   se nivela en una plataforma limpia con taludes naturales (opcionalmente una sola para las dos calzadas, desde 12 m).
+  El modo *a través* toma el camino más corto: desmontes profundos y terraplenes altos, con deslizadores de pendiente y profundidad.
 - **Infraestructura → Tráfico** — cruces y calles del tráfico propio del juego, con clics en el mapa:
   - Modo de cruce: sin señales, vías preferentes o semáforos. Los giros permitidos desde cada entrada se dibujan como
     arcos y flechas sobre el asfalto. Un giro se puede prohibir a todos o solo a coches, autobuses, camiones,

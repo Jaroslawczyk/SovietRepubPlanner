@@ -2092,6 +2092,14 @@
   "en": "Grade up to 5 %, along slopes and in serpentines, smooth bends — for mountains and scenic roads."
  },
  {
+  "ru": "напролом",
+  "en": "straight through"
+ },
+ {
+  "ru": "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.",
+  "en": "The shortest way: hills are cut, hollows filled; how steep and how deep - with the sliders below."
+ },
+ {
   "ru": "Склон слишком крутой: уклон увеличен.",
   "en": "The slope is too steep: the grade has been raised."
  },
@@ -2250,6 +2258,14 @@
  {
   "ru": "режим",
   "en": "mode"
+ },
+ {
+  "ru": "уклон до, %",
+  "en": "grade up to, %"
+ },
+ {
+  "ru": "выемки и насыпи до, м",
+  "en": "cuts and fills up to, m"
  },
  {
   "ru": "Точек: %d",

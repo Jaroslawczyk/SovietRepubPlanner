@@ -26,6 +26,8 @@ int main(int argc, char** argv) {
     o.rMin = rail ? 60.0f : std::max(35.0f, D + 20); o.side = D; o.sep = (rail ? 24.0f : 28.0f) + D + 4; o.greed = 2; o.cellK = 14;
     if (rail) { o.wDk = 10; }
     if (const char* e = getenv("RT_DK")) o.wDk = (float)atof(e);
+    // RT_SHORT=cut: the mod's shortest-way mode (earthworks almost free) with that depth
+    if (const char* e = getenv("RT_SHORT")) { o.maxCut = o.maxFill = (float)atof(e); o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; o.noise = 0; o.waterW = 1; }
     if (const char* e = getenv("RT_CURV")) o.wCurv = (float)atof(e);
     if (const char* e = getenv("RT_GREED")) o.greed = (float)atof(e);
     if (const char* e = getenv("RT_CELL")) o.cellK = (float)atof(e);

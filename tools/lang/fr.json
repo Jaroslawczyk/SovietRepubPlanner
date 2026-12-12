@@ -1010,5 +1010,9 @@
  "Склон слишком крутой: уклон увеличен.": "La pente est trop raide : la rampe a été augmentée.",
  "Склон крутой: выемки и насыпи глубже обычных.": "Pente raide : déblais et remblais plus profonds que d'habitude.",
  "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Aucun itinéraire : pente trop raide, eau ou bâtiments. Éloignez les points ou ajoutez-en un entre eux.",
- "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Le jeu n'a pas accepté %d tronçons : ils sont marqués d'une croix, terminez-les à la main."
+ "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.": "Le jeu n'a pas accepté %d tronçons : ils sont marqués d'une croix, terminez-les à la main.",
+ "напролом": "tout droit",
+ "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Le chemin le plus court : les collines sont tranchées, les creux remblayés ; la pente et la profondeur se règlent avec les curseurs ci-dessous.",
+ "уклон до, %": "pente jusqu'à, %",
+ "выемки и насыпи до, м": "déblais et remblais jusqu'à, m"
 }
