@@ -486,6 +486,20 @@ static bool InfRouteLeg(V3 A, V3 B, const InfModeDef& M0, std::vector<V3>& out, 
             if (i >= 0 && j >= 0 && i < W && j < H) extra[(size_t)j * W + i] += M.roadW;
         }
     }
+    // a track cannot cross a road in its bend: the game refuses the rail pieces there, leaving a gap (2026-12-12). Road
+    // points where the road turns over 20 deg within 30 m are closed to the rail (12 m round them); straight parts are
+    // crossed as before.
+    if (rail) for (size_t k = 0; k < roads.size(); ++k) {
+        const PathSeg& a = roads[k]; const float ax = a.u2 - a.u1, az = a.v2 - a.v1; float run = 0;
+        for (size_t m = k + 1; m < roads.size() && run < 30; ++m) {
+            const PathSeg& b = roads[m]; if (fabsf(b.u1 - roads[m - 1].u2) > 0.5f || fabsf(b.v1 - roads[m - 1].v2) > 0.5f) break;
+            const float bx = b.u2 - b.u1, bz = b.v2 - b.v1; run += hypotf(bx, bz);
+            if (fabsf(atan2f(ax * bz - az * bx, ax * bx + az * bz)) < 0.35f) continue;
+            const int ci = (int)lroundf((a.u2 - x0) / sx), cj = (int)lroundf((a.v2 - z0) / sz);
+            for (int j = cj - 1; j <= cj + 1; ++j) for (int i = ci - 1; i <= ci + 1; ++i) if (i >= 0 && j >= 0 && i < W && j < H) blk[(size_t)j * W + i] = 1;
+            break;
+        }
+    }
     auto cellOf = [&](V3 p) { int i = std::clamp((int)lroundf((p.x - x0) / sx), 0, W - 1), j = std::clamp((int)lroundf((p.z - z0) / sz), 0, H - 1); return (size_t)j * W + i; };
     size_t s = cellOf(A), g = cellOf(B);
     blk[s] = blk[g] = 0;
@@ -639,7 +653,7 @@ static void InfMakeRoute() {
                 if (first < 1e8f) bq = hit;
                 InfOntoJoint(bq);
             }
-            *e = bq; e->y = eng::TerrainHeight(e->x, e->z); ++g_infJoined;
+            const V3 asked = *e; *e = bq; e->y = eng::TerrainHeight(e->x, e->z); ++g_infJoined;
             Log("infrastructure: route end joined to a %s %.0f m away at %.0f %.0f", railNet ? "track" : "road", bd, e->x, e->z);
             if (railNet && U.size() >= 2) {
                 // the branch leaves the track at ~15 degrees (55 m along it, 15 m aside, towards the rest of the route):
@@ -648,6 +662,10 @@ static void InfMakeRoute() {
                 float ox = o.x - bq.x, oz = o.z - bq.z, sgn = ox * bt.x + oz * bt.z >= 0 ? 1.0f : -1.0f;
                 float nx = -bt.z, nz = bt.x, side = ox * nx + oz * nz >= 0 ? 1.0f : -1.0f;
                 V3 a{ bq.x + bt.x * sgn * 55 + nx * side * 15, 0, bq.z + bt.z * sgn * 55 + nz * side * 15 }; a.y = eng::TerrainHeight(a.x, a.z);
+                // the route must come to the branch from along the track: from aside or behind it turned back on itself (a
+                // 127 deg elbow, 2026-12-12) - then no switch, the end stays where it was clicked
+                const float wx = o.x - a.x, wz = o.z - a.z, wl = std::max(1.0f, hypotf(wx, wz));
+                if ((wx * bt.x + wz * bt.z) * sgn / wl < 0.5f) { *e = asked; --g_infJoined; Log("infrastructure: no switch at %.0f %.0f - the route comes from the side (a sharp turn)", bq.x, bq.z); continue; }
                 (end ? joinEndA : joinStartA) = a; (end ? joinEnd : joinStart) = true;
             } else (end ? joinEnd : joinStart) = true;         // road: the end piece itself is the joining piece
         }
@@ -888,6 +906,10 @@ static void InfMakeRoute() {
         auto dryFree = [&](const V3& A, const V3& B) { float L = hypotf(B.x - A.x, B.z - A.z); int n = std::max(2, (int)(L / 5));
             for (int k = 0; k <= n; ++k) { float x = A.x + (B.x - A.x) * k / n, z = A.z + (B.z - A.z) * k / n; if (eng::Occupied(x, z) == 1 || eng::TerrainHeight(x, z) < kInfWater) return false; } return true; };
         int added = 0, found = 0;
+        // does going on from lead L to point P turn over ~100 deg (ax, az: the bridge's direction away from the water)?
+        auto turnsBack = [&](const V3& L, const V3& P, float ax, float az) { const float x = P.x - L.x, z = P.z - L.z, l = hypotf(x, z); return l > 1 && (x * ax + z * az) / l < -0.2f; };      // (turns up to ~100 deg are rounded at the lead)
+        auto droppable = [&](size_t i) { if (pts[i].y < kInfWater || tunTo[i] || skipTo[i] || (i + 1 < pts.size() && (tunTo[i + 1] || skipTo[i + 1]))) return false;
+            for (auto* S : { &nodes, &leadIn }) for (auto& q : *S) if (hypotf(q.x - pts[i].x, q.z - pts[i].z) < 0.5f) return false; return true; };
         // a straight leg over water with both ends dry has no points in the water yet (they come with the smoothing):
         // its banks and one water point are put in, so the bridge is seen here
         for (size_t i = 0; i + 1 < pts.size(); ++i) {
@@ -923,17 +945,24 @@ static void InfMakeRoute() {
             // after the bridge: drop the points within 45 m of the far bank, then the lead-out
             if (ib1 + 1 < pts.size() && dryFree(B1, L1)) {
                 size_t e = ib1 + 1; while (e + 1 < pts.size() && (pts[e].x - B1.x) * dx + (pts[e].z - B1.z) * dz < lead1 + 25 && pts[e].y >= kInfWater && !tunTo[e] && !skipTo[e]) ++e;
+                // the point the lead-out goes on to: ahead of it, not back (else a U-turn at the lead: 180 deg, 2026-12-12)
+                while (e + 1 < pts.size() && turnsBack(L1, pts[e], dx, dz) && droppable(e) && dryFree(L1, pts[e + 1])) ++e;
+                if (!turnsBack(L1, pts[e], dx, dz)) {
                 pts.erase(pts.begin() + ib1 + 1, pts.begin() + e); tunTo.erase(tunTo.begin() + ib1 + 1, tunTo.begin() + e); skipTo.erase(skipTo.begin() + ib1 + 1, skipTo.begin() + e);
                 pts.insert(pts.begin() + ib1 + 1, L1); tunTo.insert(tunTo.begin() + ib1 + 1, 0); skipTo.insert(skipTo.begin() + ib1 + 1, 0);
                 leadIn.push_back(L1); ++added;
+                }
             }
             // before it: the lead-in, the points within 45 m of the near bank dropped
             if (ib0 >= 1 && dryFree(L0, B0)) {
                 size_t s0 = ib0; while (s0 > 1 && (B0.x - pts[s0 - 1].x) * dx + (B0.z - pts[s0 - 1].z) * dz < lead0 + 25 && pts[s0 - 1].y >= kInfWater && !isLeadPt(pts[s0 - 1]) && !tunTo[s0 - 1] && !skipTo[s0 - 1]) --s0;
+                while (s0 > 1 && turnsBack(L0, pts[s0 - 1], -dx, -dz) && droppable(s0 - 1) && dryFree(pts[s0 - 2], L0)) --s0;
+                if (!turnsBack(L0, pts[s0 - 1], -dx, -dz)) {
                 pts.erase(pts.begin() + s0, pts.begin() + ib0); tunTo.erase(tunTo.begin() + s0, tunTo.begin() + ib0); skipTo.erase(skipTo.begin() + s0, skipTo.begin() + ib0);
                 pts.insert(pts.begin() + s0, L0); tunTo.insert(tunTo.begin() + s0, 0); skipTo.insert(skipTo.begin() + s0, 0);
                 leadIn.push_back(L0); ++added;
                 w0 = s0 + 1;   // (indices moved)
+                }
             }
             while (w0 + 1 < pts.size() && !(pts[w0].y < kInfWater)) ++w0;
             while (w0 + 1 < pts.size() && pts[w0 + 1].y < kInfWater) ++w0;
@@ -980,6 +1009,66 @@ static void InfMakeRoute() {
     // the route over 15 deg (a bridge's lead point too) is replaced by a circular arc tangent to both legs, as wide
     // as the legs allow (half of each, a bridge lead keeping 30 m straight at the bank), up to 250 m radius;
     // the arc's points are held by the smoothing.
+    // rail: a corner with no room for its arc stays an elbow, and short opposite turns make the track wriggle. Points are
+    // taken out until every corner has room (R 60 m + the parallel distance), where the straight that replaces them is
+    // free; the user's points, stations, banks and leads stay.
+    if (railNet && g_infSmooth && pts.size() >= 4) {
+        const float Rm = 60.0f + (g_infParallel ? InfPD() : 0.0f);
+        auto held = [&](size_t i) {
+            if (i == 0 || i + 1 >= pts.size() || tunTo[i] || tunTo[i + 1] || skipTo[i] || skipTo[i + 1]) return true;
+            if (pts[i - 1].y < kInfWater || pts[i].y < kInfWater || pts[i + 1].y < kInfWater) return true;
+            for (auto* S : { &nodes, &leadIn }) for (auto& q : *S) if (hypotf(q.x - pts[i].x, q.z - pts[i].z) < 0.5f) return true;
+            return false; };
+        auto turn = [&](const V3& a, const V3& b, const V3& c) { return remainderf(atan2f(c.z - b.z, c.x - b.x) - atan2f(b.z - a.z, b.x - a.x), 6.2831853f); };
+        auto excess = [&](const V3& a, const V3& b, const V3& c) {      // metres of leg the arc at b lacks
+            const float th = std::min(fabsf(turn(a, b, c)), 2.8f); if (th < 0.09f) return 0.0f;
+            return std::max(0.0f, Rm * tanf(th / 2) - 0.5f * std::min(hypotf(b.x - a.x, b.z - a.z), hypotf(c.x - b.x, c.z - b.z))); };
+        auto freeChord = [&](size_t s0, size_t e0, float aside) {      // may points s0..e0 go?
+            for (size_t k = s0; k <= e0; ++k) if (held(k)) return false;
+            const V3 A = pts[s0 - 1], B = pts[e0 + 1]; const float dx = B.x - A.x, dz = B.z - A.z, L = hypotf(dx, dz); if (L < 1) return false;
+            for (size_t k = s0; k <= e0; ++k) if (fabsf((pts[k].x - A.x) * dz - (pts[k].z - A.z) * dx) / L > aside) return false;
+            const int n = std::max(2, (int)(L / 4));
+            for (int k = 1; k < n; ++k) { const float t = (float)k / n, x = A.x + dx * t, z = A.z + dz * t, y = eng::TerrainHeight(x, z);
+                if (y < kInfWater || eng::Occupied(x, z) == 1 || fabsf(y - (A.y + (B.y - A.y) * t)) > 6) return false; }
+            return true; };
+        auto drop = [&](size_t s0, size_t e0) {
+            pts.erase(pts.begin() + s0, pts.begin() + e0 + 1); tunTo.erase(tunTo.begin() + s0, tunTo.begin() + e0 + 1); skipTo.erase(skipTo.begin() + s0, skipTo.begin() + e0 + 1); };
+        int out = 0;
+        for (size_t i = 1; i + 1 < pts.size();) {                      // a point twice (under 3 m apart): a turn with no room at all
+            if (hypotf(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) < 3 && !tunTo[i] && !tunTo[i + 1] && !skipTo[i] && !skipTo[i + 1] && pts[i].y >= kInfWater) { drop(i, i); ++out; } else ++i;
+        }
+        std::vector<V3> stuck;                                         // corners nothing can help
+        for (int it = 0; it < 400 && pts.size() >= 4; ++it) {
+            size_t w = 0; float worst = 0.5f;
+            for (size_t i = 1; i + 1 < pts.size(); ++i) { const float e = excess(pts[i - 1], pts[i], pts[i + 1]);
+                if (e > worst && !std::any_of(stuck.begin(), stuck.end(), [&](const V3& q) { return hypotf(q.x - pts[i].x, q.z - pts[i].z) < 0.5f; })) { worst = e; w = i; } }
+            if (!w) break;
+            float best = 0.5f; size_t bs = 0, be = 0;
+            for (size_t s0 = w > 6 ? w - 6 : 1; s0 <= w + 1 && s0 + 1 < pts.size(); ++s0) for (size_t e0 = s0; e0 < s0 + 8 && e0 + 1 < pts.size(); ++e0) {
+                if (!freeChord(s0, e0, 90)) continue;
+                float was = 0; for (size_t i = std::max<size_t>(1, s0 - 1); i <= std::min(pts.size() - 2, e0 + 1); ++i) was += excess(pts[i - 1], pts[i], pts[i + 1]);
+                float now = 0;
+                if (s0 >= 2) now += excess(pts[s0 - 2], pts[s0 - 1], pts[e0 + 1]);
+                if (e0 + 2 < pts.size()) now += excess(pts[s0 - 1], pts[e0 + 1], pts[e0 + 2]);
+                if (was - now > best) { best = was - now; bs = s0; be = e0; }
+            }
+            if (bs) { out += (int)(be - bs + 1); drop(bs, be); } else stuck.push_back(pts[w]);
+        }
+        // S-wriggles: two opposite turns closer than 120 m - one of the two points goes if the line stays within 25 m
+        for (bool again = true; again;) {
+            again = false;
+            for (size_t i = 1; i + 2 < pts.size() && !again; ++i) {
+                const float a = turn(pts[i - 1], pts[i], pts[i + 1]), b = turn(pts[i], pts[i + 1], pts[i + 2]);
+                if (a * b >= 0 || hypotf(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z) > 120) continue;
+                for (size_t k = i; k <= i + 1; ++k) {
+                    if (!freeChord(k, k, 25)) continue;
+                    if ((k >= 2 && excess(pts[k - 2], pts[k - 1], pts[k + 1]) > 0.5f) || (k + 2 < pts.size() && excess(pts[k - 1], pts[k + 1], pts[k + 2]) > 0.5f)) continue;
+                    drop(k, k); ++out; again = true; break;
+                }
+            }
+        }
+        if (out || !stuck.empty()) Log("infrastructure: rail straightened, %d points out, %zu tight corners left", out, stuck.size());
+    }
     std::vector<V3> fixPts; g_infTightBanks.clear();
     if (g_infSmooth && !g_infFillets && pts.size() >= 3) {
         auto isLeadP = [&](const V3& p) { for (auto& l : leadIn) if (hypotf(l.x - p.x, l.z - p.z) < 0.5f) return true; return false; };
@@ -1345,7 +1434,7 @@ static void InfMakeRoute() {
                     }
                 };
                 bool twoArcs = false;
-                if (i + 2 < pts.size() && !rigidB && i + 1 < tanAt.size() && cl > 24) {
+                if (i + 2 < pts.size() && !rigidB && i + 1 < tanAt.size() && cl > (railNet ? 14.0f : 24.0f)) {   // (rail: 20 m pieces of a curve lagged and then went straight - a 26 deg elbow)
                     const V3 c{ cx / cl, 0, cz / cl }; const float dd = tA.x * c.x + tA.z * c.z;
                     const V3 te{ 2 * dd * c.x - tA.x, 0, 2 * dd * c.z - tA.z }, tB = tanAt[i + 1];
                     if (acosf(std::clamp(te.x * tB.x + te.z * tB.z, -1.0f, 1.0f)) > 0.026f) {
@@ -1359,7 +1448,7 @@ static void InfMakeRoute() {
                             const float l1 = hypotf(J.x - A.x, J.z - A.z), l2 = hypotf(B.x - J.x, B.z - J.z);
                             const float r1 = l1 > 1 ? l1 * l1 / (2 * std::max(1e-3f, fabsf(tA.x * (J.z - A.z) - tA.z * (J.x - A.x)))) : 1e9f;
                             const float r2 = l2 > 1 ? l2 * l2 / (2 * std::max(1e-3f, fabsf(tJ.x * (B.z - J.z) - tJ.z * (B.x - J.x)))) : 1e9f;
-                            if (J.y >= kInfWater && eng::Occupied(J.x, J.z) != 1 && l1 > 8 && l2 > 8 && r1 >= minArcR && r2 >= minArcR) {
+                            if (J.y >= kInfWater && eng::Occupied(J.x, J.z) != 1 && l1 > (railNet ? 5 : 8) && l2 > (railNet ? 5 : 8) && r1 >= minArcR && r2 >= minArcR) {
                                 arcTo(A, tA, J, 0, 0); arcTo(J, run, B, tunTo[i + 1], skipTo[i + 1]); twoArcs = true; ++biarcs;
                             }
                         }
@@ -1534,7 +1623,12 @@ static void InfMakeRoute() {
             auto wet = [&](const V3& a, const V3& b) { float L = hypotf(b.x - a.x, b.z - a.z); int n = std::max(2, (int)(L / 5));
                 for (int k = 0; k <= n; ++k) if (eng::TerrainHeight(a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n) < kInfWater) return true; return false; };
             std::vector<InfPiece> nr; int bridges2 = 0;
-            for (size_t k = 0; k < g_infRoute2.size();) {
+            // rail tracks a few metres apart cross where the main one does: its bridges are kept (measured again, the parallel
+            // bridge took another bank - 30 m off and 75 deg aside, 2026-12-12) unless an ordinary piece really stands in water
+            bool own = g_infNet != 1 || InfPD() >= 10;
+            for (auto& q : g_infRoute2) if (!own && !q.bridge && !q.tunnel && (eng::TerrainHeight((q.a.x + q.b.x) / 2, (q.a.z + q.b.z) / 2) < 0.2f || eng::TerrainHeight(q.b.x, q.b.z) < 0.2f)) own = true;
+            if (!own) nr = g_infRoute2;
+            for (size_t k = 0; own && k < g_infRoute2.size();) {
                 InfPiece p = g_infRoute2[k];
                 if (p.tunnel || !wet(p.a, p.b)) { if (p.bridge) { p.bridge = false; } nr.push_back(p); ++k; continue; }
                 // from p.a (dry: the end of the last dry piece, or the line's start) on to the first piece ending dry
@@ -1992,6 +2086,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
                 for (int cz = (int)ceilf((P.z - reach - oz) / step); cz <= (int)floorf((P.z + reach - oz) / step); ++cz) {
                     const float d = hypotf(ox + cx * step - P.x, oz + cz * step - P.z);
                     if (d > reach) continue;
+                    if (bridge && j.mgr == 0xf908) continue;   // (digging under a rail bridge lowered the low banks and the game refused the bridge, a gap in the track, 2026-12-12)
                     if (bridge) {   // (clearance grows from 0.3 m at the abutment to 1.5 m 10 m in)
                         const float along = ((ox + cx * step - j.a.x) * (j.b.x - j.a.x) + (oz + cz * step - j.a.z) * (j.b.z - j.a.z)) / std::max(1.0f, L);
                         if (along < 3 || along > L - 3) continue;       // the bank behind an abutment stays
