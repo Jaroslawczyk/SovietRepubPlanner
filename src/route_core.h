@@ -31,6 +31,7 @@ struct Opt {
     float side = 0;                             // the parallel line, m to the left (0: none): it must be free and dry too
     float sep = 40;                             // axis distance to the route's own earlier legs
     bool bridges = true, tunnels = false;
+    bool cross = false;                         // the route may cross itself on one level (only when there is no other way)
     float portal = -4;                           // tunnel ends: metres under the ground
     float wCut = 1.0f, wSlope = 20, wCurv = 0.4f, wDk = 40, roadW = 1.5f, waterW = 6, tunnelW = 3, noise = 0.08f, greed = 2.0f;
     unsigned seed = 1;
@@ -38,8 +39,8 @@ struct Opt {
     float cellK = 14; int headK = 24;          // search states closer than this (and in height) are one
 };
 
-struct Move { float x, z, th, k, len, h0, h1; char type; };   // from (x, z, th), curvature, length; type 0 road, 1 wet (bridge), 2 tunnel
-struct Sample { float x, z, h; };               // points of the legs already routed
+struct Move { float x, z, th, k, len, h0, h1; char type; bool via = false; };   // from (x, z, th), curvature, length; type 0 road, 1 wet (bridge), 2 tunnel; via: passes the point
+struct Sample { float x, z, h, s; };            // points of the legs already routed, s: metres along the route
 
 inline void Advance(float& x, float& z, float& th, float k, float len) {
     if (fabsf(k) < 1e-6f) { x += cosf(th) * len; z += sinf(th) * len; return; }
@@ -50,14 +51,15 @@ inline float Wrap(float a) { return remainderf(a, 2 * kPi); }
 
 struct Past {                                   // spatial hash of earlier legs
     std::unordered_map<uint64_t, std::vector<Sample>> m;
+    float total = 0;                            // length of the route so far
     static uint64_t key(int i, int j) { return ((uint64_t)(uint32_t)i << 32) | (uint32_t)j; }
     void add(const Sample& s) { m[key((int)floorf(s.x / 32), (int)floorf(s.z / 32))].push_back(s); }
-    bool near(float x, float z, float h, float sep, float sx, float sz) const {   // (sx, sz: where this leg starts - exempt)
-        if (m.empty() || hypotf(x - sx, z - sz) < sep * 2) return false;
+    bool near(float x, float z, float h, float sep, float along, float back, bool cross) const {   // (the last 'back' metres are the way itself)
+        if (m.empty()) return false;
         const int i = (int)floorf(x / 32), j = (int)floorf(z / 32), r = (int)(sep / 32) + 1;
         for (int a = i - r; a <= i + r; ++a) for (int b = j - r; b <= j + r; ++b) {
             auto f = m.find(key(a, b)); if (f == m.end()) continue;
-            for (auto& s : f->second) if (hypotf(x - s.x, z - s.z) < sep && fabsf(h - s.h) > 1.5f) return true;
+            for (auto& s : f->second) if (along - s.s >= back && hypotf(x - s.x, z - s.z) < sep && (!cross || fabsf(h - s.h) > 1.5f)) return true;   // (loops and crossroads at waypoints, 2026-12-12)
         }
         return false;
     }
@@ -66,10 +68,11 @@ struct Past {                                   // spatial hash of earlier legs
 // ---------------------------------------------------------------------------------------------------------------- search
 struct Finder {
     const Grid& g; const Opt& o; const Past& past;
-    struct Node { float x, z, th, h, g, s, k; int parent; char type; };
+    struct Node { float x, z, th, h, g, s, k; int parent; char type; char passed = 0; };
     std::vector<Node> N;
     Pose start, goal; float hStart = 0, hGoal = NAN; float ds = 24;
-    std::vector<float> D; int DW = 0, DH = 0; float Dc = 32;   // distance to the goal round obstacles, climbing included
+    bool useVia = false; Pose via{}; float viaTol = 20; bool hit = false;   // a point passed on the way (hit: by the last Walk)
+    std::vector<float> D, Dv; int DW = 0, DH = 0; float Dc = 32;   // distance to the goal round obstacles, climbing included
     std::vector<float> nz; int NW = 0;                          // seeded noise
     int expanded = 0;
     Finder(const Grid& g_, const Opt& o_, const Past& p_) : g(g_), o(o_), past(p_) {}
@@ -84,10 +87,13 @@ struct Finder {
     bool Walk(float x, float z, float th, float k, float len, float h, int parent, float sAt, float toGoal, float hTo,
               float& h1, float& cost, bool& wet) {
         const int n = std::max(2, (int)ceilf(len / 8)); const float dl = len / n;
-        cost = 0; wet = false; float hh = h;
+        cost = 0; wet = false; hit = false; float hh = h;
+        // (the start point counts too: a move ending wet with a dry-looking one after it left a bridge ending in the river)
+        if (g.at(x, z) < o.waterY || (o.side != 0 && g.at(x - sinf(th) * o.side, z + cosf(th) * o.side) < o.waterY)) { if (!o.bridges) return false; wet = true; }
         const bool afterWet = parent >= 0 && N[parent].type == 1;
         for (int i = 1; i <= n; ++i) {
             float px = x, pz = z, pt = th; Advance(px, pz, pt, k, dl * i);
+            if (useVia && hypotf(px - via.x, pz - via.z) < viaTol) hit = true;
             const float lx = px - sinf(pt) * o.side, lz = pz + cosf(pt) * o.side;
             const int c = g.idx(px, pz), c2 = o.side != 0 ? g.idx(lx, lz) : c;
             if (c < 0 || c2 < 0 || (g.f[c] & 1) || (g.f[c2] & 1)) return false;
@@ -114,8 +120,8 @@ struct Finder {
         if (afterWet && !wet && k != 0) return false;
         // own earlier way: the legs before this one, and this leg beyond the last 2.5 R
         float ex = x, ez = z, et = th; Advance(ex, ez, et, k, len);
-        if (past.near(ex, ez, hh, o.sep, start.x, start.z)) return false;
         const float back = std::max(3.2f * o.rMin, o.sep * 2);
+        if (past.near(ex, ez, hh, o.sep, past.total + sAt + len, back, o.cross)) return false;
         for (int j = parent; j >= 0;) {
             const Node& m = N[j]; const float d = hypotf(ex - m.x, ez - m.z);
             if (sAt + len - m.s > back) {
@@ -128,7 +134,7 @@ struct Finder {
         h1 = hh; return true;
     }
 
-    void BuildHeuristic() {
+    void BuildField(const Pose& to, std::vector<float>& D) {
         DW = (int)((g.W - 1) * g.cell / Dc) + 1; DH = (int)((g.H - 1) * g.cell / Dc) + 1;
         D.assign((size_t)DW * DH, 1e30f);
         std::vector<float> hy((size_t)DW * DH); std::vector<char> blk((size_t)DW * DH, 0);
@@ -138,7 +144,7 @@ struct Finder {
             blk[(size_t)j * DW + i] = c < 0 || (g.f[c] & 1) || (!o.bridges && g.at(x, z) < o.waterY);
         }
         typedef std::pair<float, int> QE; std::priority_queue<QE, std::vector<QE>, std::greater<QE>> q;
-        const int gi = std::clamp((int)lroundf((goal.x - g.x0) / Dc), 0, DW - 1), gj = std::clamp((int)lroundf((goal.z - g.z0) / Dc), 0, DH - 1);
+        const int gi = std::clamp((int)lroundf((to.x - g.x0) / Dc), 0, DW - 1), gj = std::clamp((int)lroundf((to.z - g.z0) / Dc), 0, DH - 1);
         D[(size_t)gj * DW + gi] = 0; q.push({ 0.0f, gj * DW + gi });
         static const int di[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }, dj[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
         while (!q.empty()) {
@@ -154,10 +160,14 @@ struct Finder {
             }
         }
     }
-    float H(float x, float z, float h) const {
+    float H(float x, float z, float h, bool passed) const {
+        const bool pre = useVia && !passed; const Pose& to = pre ? via : goal; const std::vector<float>& F = pre ? Dv : D;
         const int i = std::clamp((int)lroundf((x - g.x0) / Dc), 0, DW - 1), j = std::clamp((int)lroundf((z - g.z0) / Dc), 0, DH - 1);
-        float d = D[(size_t)j * DW + i]; if (d > 1e29f) d = hypotf(x - goal.x, z - goal.z);
-        d = std::max(d - Dc, hypotf(x - goal.x, z - goal.z));
+        float d = F[(size_t)j * DW + i]; if (d > 1e29f) d = hypotf(x - to.x, z - to.z);
+        d = std::max(d - Dc, hypotf(x - to.x, z - to.z));
+        if (pre) {   // and on from the point, as far as the goal's field says (water and climbing included, else passing it looked dear)
+            const int vi = std::clamp((int)lroundf((via.x - g.x0) / Dc), 0, DW - 1), vj = std::clamp((int)lroundf((via.z - g.z0) / Dc), 0, DH - 1);
+            const float on = D[(size_t)vj * DW + vi]; d += on > 1e29f ? hypotf(goal.x - via.x, goal.z - via.z) : on; }
         return std::max(d, fabsf(h - hGoal) / o.gMax) * o.greed;
     }
 
@@ -195,7 +205,7 @@ struct Finder {
             return c + (hasNext ? o.wDk * o.rMin * fabsf(next - k) : 0); };
         for (int window : { 24, 14, 8, 4 }) for (size_t i = 0; i + 1 < M.size(); ++i) {
             const size_t j = std::min(M.size(), i + window); if (j - i < 2) continue;
-            bool road = true; for (size_t q = i; q < j; ++q) road = road && M[q].type == 0; if (!road) continue;
+            bool road = true; for (size_t q = i; q < j; ++q) road = road && M[q].type == 0 && !M[q].via; if (!road) continue;   // (the passed point stays)
             N.clear(); N.push_back({ M[0].x, M[0].z, M[0].th, M[0].h0, 0, 0, 0, -1, 0 });
             for (size_t q = 0; q < i; ++q) { float x = M[q].x, z = M[q].z, th = M[q].th; Advance(x, z, th, M[q].k, M[q].len);
                 N.push_back({ x, z, th, M[q].h1, 0, N.back().s + M[q].len, M[q].k, (int)q, (char)M[q].type }); }
@@ -214,7 +224,8 @@ struct Finder {
                     for (auto& sg : c) { if (sg.len < 0.5f || (sg.k != 0 && fabsf(sg.k * sg.len) < 0.035f)) continue;
                         if (sg.len < (sg.k != 0 ? 18.0f : 10.0f) || (sg.k != 0 && fabsf(sg.k * sg.len) > kPi * 1.45f)) { ok = false; break; } segs.push_back(sg); total += sg.len; }
                     float oldLen = 0; for (size_t q = i; q < j; ++q) oldLen += M[q].len;
-                    if (!ok || segs.empty() || total > oldLen * 1.02f + 1) continue;
+                    float turned = 0; for (auto& sg : segs) turned += fabsf(sg.k * sg.len);
+                    if (!ok || segs.empty() || total > oldLen * 1.02f + 1 || turned > kPi * 1.5f) continue;
                     N.resize(root + 1); std::vector<Move> mv; int parent = root; float x = a.x, z = a.z, th = a.th, h = a.h, s0 = a.s, left = total, cost = 0;
                     for (auto& sg : segs) { const int n = std::max(1, (int)ceilf(sg.len / ds));
                         for (int q = 0; q < n && ok; ++q) { const float L = sg.len / n; left -= L; float h1, cc; bool wet;
@@ -246,6 +257,8 @@ struct Finder {
                 if (s.k != 0 && fabsf(s.k * s.len) > kPi * 1.45f) { ok = false; break; }   // (no loops)
                 segs.push_back(s); total += s.len;
             }
+            float turned = 0; for (auto& s : segs) turned += fabsf(s.k * s.len);
+            if (turned > kPi * 1.5f) ok = false;   // (a full circle on the way: 2026-12-12)
             if (!ok || segs.empty() || total > 14 * o.rMin || fabsf(hGoal - a.h) > o.gMax * total + 0.5f) continue;
             const size_t keep = N.size(); int parent = ni; float x = a.x, z = a.z, th = a.th, h = a.h, s = a.s, left = total;
             for (auto& sg : segs) {
@@ -255,7 +268,7 @@ struct Finder {
                     ok = Walk(x, z, th, sg.k, L, h, parent, s, left, hGoal, h1, cost, wet);
                     if (!ok) break;
                     Advance(x, z, th, sg.k, L); h = h1; s += L;
-                    N.push_back({ x, z, th, h, 0, s, sg.k, parent, (char)(wet ? 1 : 0) }); parent = (int)N.size() - 1;
+                    N.push_back({ x, z, th, h, 0, s, sg.k, parent, (char)(wet ? 1 : 0), (char)(N[parent].passed || hit) }); parent = (int)N.size() - 1;
                 }
                 if (!ok) break;
             }
@@ -269,8 +282,8 @@ struct Finder {
         std::reverse(chain.begin(), chain.end());
         for (size_t q = 1; q < chain.size(); ++q) {
             const Node &a = N[chain[q - 1]], &b = N[chain[q]];
-            if (b.type == 2) { out.push_back({ a.x, a.z, a.th, 0, hypotf(b.x - a.x, b.z - a.z), a.h, b.h, 2 }); continue; }
-            out.push_back({ a.x, a.z, a.th, b.k, b.s - a.s, a.h, b.h, b.type });
+            if (b.type == 2) { out.push_back({ a.x, a.z, a.th, 0, hypotf(b.x - a.x, b.z - a.z), a.h, b.h, 2, false }); continue; }
+            out.push_back({ a.x, a.z, a.th, b.k, b.s - a.s, a.h, b.h, b.type, b.passed && !a.passed });
         }
     }
 
@@ -279,7 +292,7 @@ struct Finder {
         NW = (int)((g.W - 1) * g.cell / 80) + 3; nz.resize((size_t)NW * ((int)((g.H - 1) * g.cell / 80) + 3));
         unsigned rs = o.seed * 2654435761u + 17; for (auto& v : nz) { rs = rs * 1664525u + 1013904223u; v = (rs >> 8) / 16777216.0f; }
         if (std::isnan(hGoal)) hGoal = std::max(g.at(goal.x, goal.z), o.waterY + 0.5f);
-        BuildHeuristic();
+        BuildField(goal, D); if (useVia) BuildField(via, Dv);
         const float ks[5] = { 0, 1 / o.rMin, -1 / o.rMin, 0.4f / o.rMin, -0.4f / o.rMin };
         const float cellK = o.cellK; const int headK = o.headK;
         typedef std::pair<float, int> QE; std::priority_queue<QE, std::vector<QE>, std::greater<QE>> q;
@@ -293,25 +306,25 @@ struct Finder {
         };
         for (int i = 0; i < (std::isnan(start.th) ? 24 : 1); ++i) {
             const float th = std::isnan(start.th) ? i * 2 * kPi / 24 : start.th;
-            N.push_back({ start.x, start.z, th, hStart, 0, 0, 0, -1, 0 }); q.push({ H(start.x, start.z, hStart), (int)N.size() - 1 });
+            N.push_back({ start.x, start.z, th, hStart, 0, 0, 0, -1, 0 }); q.push({ H(start.x, start.z, hStart, false), (int)N.size() - 1 });
         }
         int nearTry = 0;
         while (!q.empty() && (int)N.size() < o.maxNodes) {
             const int i = q.top().second; q.pop(); ++expanded;
             const Node a = N[i];
             const float dg = hypotf(a.x - goal.x, a.z - goal.z);
-            if (dg < std::max(150.0f, 5 * o.rMin) || (++nearTry % 4000) == 0) if (Finish(i, out)) return true;
+            if ((!useVia || a.passed) && (dg < std::max(150.0f, 5 * o.rMin) || (++nearTry % 4000) == 0)) if (Finish(i, out)) return true;
             const float L = ds;
             for (float k : ks) {
                 float h1, cost; bool wet;
                 if (!Walk(a.x, a.z, a.th, k, L, a.h, i, a.s, -1, 0, h1, cost, wet)) continue;
                 cost += L * (k != 0 ? o.wCurv * fabsf(k) * o.rMin : 0) + o.wDk * o.rMin * fabsf(k - a.k);
                 float x = a.x, z = a.z, th = a.th; Advance(x, z, th, k, L);
-                const float gn = a.g + cost; const uint64_t id = key(x, z, th, h1) | (wet ? 1ull << 63 : 0);
+                const char passed = a.passed || hit; const float gn = a.g + cost; const uint64_t id = key(x, z, th, h1) | (wet ? 1ull << 63 : 0) | (passed ? 1ull << 62 : 0);
                 auto f = best.find(id); if (f != best.end() && f->second <= gn) continue;
                 best[id] = gn;
-                N.push_back({ x, z, th, h1, gn, a.s + L, k, i, (char)(wet ? 1 : 0) });
-                q.push({ gn + H(x, z, h1), (int)N.size() - 1 });
+                N.push_back({ x, z, th, h1, gn, a.s + L, k, i, (char)(wet ? 1 : 0), passed });
+                q.push({ gn + H(x, z, h1, passed != 0), (int)N.size() - 1 });
             }
             // tunnels (when allowed): straight on into the hill, where the ground covers it
             if (o.tunnels && a.k == 0 && a.type == 0 && g.at(a.x + cosf(a.th) * 60, a.z + sinf(a.th) * 60) - a.h > 8)
@@ -322,8 +335,8 @@ struct Finder {
                     for (float t = 12; t < TL && ok; t += 12) { const float gy = g.at(a.x + cosf(a.th) * t, a.z + sinf(a.th) * t), line = a.h + (ge - a.h) * t / TL;
                         ok = gy >= line - 1 && gy >= o.waterY; if (t > 30 && TL - t > 30) cover = std::max(cover, gy - line); }
                     if (!ok || cover < 10) continue;
-                    N.push_back({ x, z, a.th, ge, a.g + TL * (1 + o.tunnelW), a.s + TL, 0, i, 2 });
-                    q.push({ N.back().g + H(x, z, ge), (int)N.size() - 1 });
+                    N.push_back({ x, z, a.th, ge, a.g + TL * (1 + o.tunnelW), a.s + TL, 0, i, 2, a.passed });
+                    q.push({ N.back().g + H(x, z, ge, a.passed != 0), (int)N.size() - 1 });
                 }
         }
         return false;
@@ -394,5 +407,67 @@ inline std::vector<Piece> Offset(const std::vector<Piece>& P, float d) {
     std::vector<Piece> o = P;
     for (auto& p : o) { p.ax -= sinf(p.ath) * d; p.az += cosf(p.ath) * d; p.bx -= sinf(p.bth) * d; p.bz += cosf(p.bth) * d; }
     return o;
+}
+
+// ---------------------------------------------------------------------------------------------------------------- route
+struct Stop { float x, z, dir = NAN, level = NAN; int kind = 0; };   // kind 0 routed to, 1 a straight piece, 2 through a station
+struct Result { std::vector<Piece> pieces; std::vector<char> skip; int eased = 0, expanded = 0; };   // eased: 2 deeper earthworks, 3 steeper, 4 crosses itself
+
+// The route through its stops. makeGrid(grid, points) fills the map round them; ground(x, z) is the terrain height.
+// A free point (no heading given) is found on the way to the next one - so the turn at it suits where the route goes on -
+// and passed within 20 m (a forced heading made full circles at waypoints, 2026-12-12).
+template <class MakeGrid, class Ground>
+bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Ground ground, Result& r, bool lookAhead) {
+    Past past; Pose from{ S[0].x, S[0].z, S[0].dir };
+    auto onGround = [&](float x, float z) { return std::max(ground(x, z), o.waterY + 0.3f); };
+    float h0 = onGround(from.x, from.z);
+    for (size_t k = 1; k < S.size(); ++k) {
+        const Stop& w = S[k];
+        if (w.kind != 0) {                                  // a straight piece given by the plan
+            const float th = atan2f(w.z - from.z, w.x - from.x), h1 = std::isnan(w.level) ? onGround(w.x, w.z) : w.level;
+            Piece pc{ from.x, from.z, w.x, w.z, th, th, h0, h1, false, false, false };
+            pc.level = w.level;
+            r.pieces.push_back(pc); r.skip.push_back(w.kind == 2);
+            from = { w.x, w.z, std::isnan(w.dir) ? th : w.dir }; h0 = h1; continue;   // (a switch: the bent piece's end, not its chord)
+        }
+        const bool ahead = lookAhead && std::isnan(w.dir) && std::isnan(w.level) && k + 1 < S.size() && S[k + 1].kind == 0;
+        std::vector<Move> part; bool ok = false, via = false; Opt leg = o;
+        for (int relax = 0; relax < 5 && !ok; ++relax) {
+            if (relax == 1 && !ahead) continue;             // (1: without looking ahead)
+            if (relax == 2) { leg.maxCut *= 1.6f; leg.maxFill *= 1.6f; }
+            if (relax == 3) leg.gMax *= 1.35f;
+            if (relax == 4) leg.cross = true;
+            via = ahead && relax == 0;
+            leg.maxNodes = via ? 300000 : o.maxNodes;       // (looking ahead must not cost seconds: then plain)
+            const Pose to = via ? Pose{ S[k + 1].x, S[k + 1].z, S[k + 1].dir } : Pose{ w.x, w.z, w.dir };
+            const float hTo = via ? S[k + 1].level : w.level;
+            Grid grid; std::vector<Pose> pts{ from, to }; if (via) pts.push_back({ w.x, w.z, NAN }); makeGrid(grid, pts);
+            Finder F(grid, leg, past); F.start = from; F.hStart = h0; F.goal = to; F.hGoal = hTo;
+            if (via) { F.useVia = true; F.via = { w.x, w.z, NAN }; }
+            part.clear(); ok = F.Run(part); r.expanded += F.expanded;
+            if (ok && relax >= 2) r.eased = std::max(r.eased, relax);
+        }
+        if (!ok || part.empty()) return false;
+        if (via) { size_t n = 0; while (n < part.size() && !part[n].via) ++n;                  // only up to the point
+            while (n + 1 < part.size() && part[n].type == 1 && part[n + 1].type == 1) ++n;      // (a bridge is kept whole)
+            if (n < part.size()) part.resize(n + 1); }
+        for (auto& m : part) { const int n = (int)(m.len / 8) + 1; for (int q = 0; q <= n; ++q) { float x = m.x, z = m.z, th = m.th; Advance(x, z, th, m.k, m.len * q / n); past.add({ x, z, m.h0 + (m.h1 - m.h0) * q / n, past.total + m.len * q / n }); } past.total += m.len; }
+        std::vector<Piece> pl; Pieces(part, pl);
+        if (!std::isnan(w.level)) pl.back().by = w.level;
+        for (auto& pc : pl) { r.pieces.push_back(pc); r.skip.push_back(0); }
+        const Move& last = part.back(); float x = last.x, z = last.z, th = last.th; Advance(x, z, th, last.k, last.len);
+        from = { x, z, th }; h0 = last.h1;
+        // (a station or switch approach starts exactly where planned)
+        if (!std::isnan(w.level) || !std::isnan(w.dir)) { r.pieces.back().bx = w.x; r.pieces.back().bz = w.z; from.x = w.x; from.z = w.z; }
+    }
+    return true;
+}
+// looking ahead first; where that corners the route so far that it must cross itself (or finds nothing), leg by leg
+template <class MakeGrid, class Ground>
+bool Route(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Ground ground, Result& r) {
+    const bool ok = RouteOnce(S, o, makeGrid, ground, r, true);
+    if (ok && r.eased < 4) return true;
+    Result p; if (!RouteOnce(S, o, makeGrid, ground, p, false) || (ok && p.eased >= r.eased)) return ok;
+    p.expanded += r.expanded; r = p; return true;
 }
 }

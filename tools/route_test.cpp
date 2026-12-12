@@ -32,31 +32,21 @@ int main(int argc, char** argv) {
     if (const char* e = getenv("RT_GREED")) o.greed = (float)atof(e);
     if (const char* e = getenv("RT_CELL")) o.cellK = (float)atof(e);
     if (const char* e = getenv("RT_HEAD")) o.headK = atoi(e);
-    std::vector<rc::Pose> W; for (int i = 5; i + 1 < argc; i += 2) W.push_back({ (float)atof(argv[i]), (float)atof(argv[i + 1]), NAN });
-    std::vector<rc::Move> moves; rc::Past past; rc::Pose from = W[0]; float h0 = std::max(Height(from.x, from.z), 0.8f);
-    double ms = 0; int expanded = 0, fails = 0;
-    for (size_t k = 1; k < W.size(); ++k) {
-        rc::Pose to = W[k];
-        const float margin = std::max(700.0f, 0.6f * hypotf(to.x - from.x, to.z - from.z));
-        rc::Grid g; g.x0 = std::min(from.x, to.x) - margin; g.z0 = std::min(from.z, to.z) - margin;
-        g.W = (int)((std::max(from.x, to.x) + margin - g.x0) / g.cell) + 1; g.H = (int)((std::max(from.z, to.z) + margin - g.z0) / g.cell) + 1;
+    std::vector<rc::Stop> S; for (int i = 5; i + 1 < argc; i += 2) S.push_back({ (float)atof(argv[i]), (float)atof(argv[i + 1]) });
+    o.waterY = getenv("RT_WATER") ? (float)atof(getenv("RT_WATER")) : 1.0f;   // (as the mod: bridge ends on firm ground)
+    rc::Result res;
+    auto makeGrid = [&](rc::Grid& g, const std::vector<rc::Pose>& pts) {
+        float lx = 1e9f, lz = 1e9f, hx = -1e9f, hz = -1e9f; for (auto& p : pts) { lx = std::min(lx, p.x); lz = std::min(lz, p.z); hx = std::max(hx, p.x); hz = std::max(hz, p.z); }
+        const float margin = std::max(700.0f, 0.6f * hypotf(hx - lx, hz - lz));
+        g.x0 = lx - margin; g.z0 = lz - margin; g.W = (int)((hx + margin - g.x0) / g.cell) + 1; g.H = (int)((hz + margin - g.z0) / g.cell) + 1;
         g.h.resize((size_t)g.W * g.H); g.f.assign(g.h.size(), 0);
         for (int j = 0; j < g.H; ++j) for (int i = 0; i < g.W; ++i) { const float x = g.x0 + i * g.cell, z = g.z0 + j * g.cell; g.h[(size_t)j * g.W + i] = Height(x, z); g.f[(size_t)j * g.W + i] = fabsf(x) > 7990 || fabsf(z) > 7990; }
-        rc::Opt leg = o; std::vector<rc::Move> part; bool ok = false;
-        for (int relax = 0; relax < 3 && !ok; ++relax) {
-            if (relax) { leg.maxCut *= 1.6f; leg.maxFill *= 1.6f; if (relax == 2) leg.gMax *= 1.3f; printf("leg %zu: relaxed (%d)\n", k, relax); }
-            const auto t0 = std::chrono::steady_clock::now();
-            rc::Finder F(g, leg, past); F.start = from; F.hStart = h0; F.goal = to; part.clear(); ok = F.Run(part);
-            ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); expanded += F.expanded;
-            if (!ok) { float bd = 1e9f; rc::Finder::Node b{}; for (auto& n : F.N) { const float d = hypotf(n.x - to.x, n.z - to.z) + fabsf(n.h - F.hGoal) * 10; if (d < bd) { bd = d; b = n; } }
-                printf("  no way: %d expanded, %zu nodes, closest (%.0f, %.0f) %.0f m off, height %.1f / goal %.1f\n", F.expanded, F.N.size(), b.x, b.z, hypotf(b.x - to.x, b.z - to.z), b.h, F.hGoal); }
-        }
-        if (!ok) { printf("leg %zu: NO WAY\n", k); return 1; }
-        for (auto& m : part) { const int n = (int)(m.len / 8) + 1; for (int q = 0; q <= n; ++q) { float x = m.x, z = m.z, th = m.th; rc::Advance(x, z, th, m.k, m.len * q / n); past.add({ x, z, m.h0 + (m.h1 - m.h0) * q / n }); } }
-        const rc::Move& last = part.back(); float x = last.x, z = last.z, th = last.th; rc::Advance(x, z, th, last.k, last.len);
-        from = { x, z, th }; h0 = last.h1; moves.insert(moves.end(), part.begin(), part.end());
-    }
-    std::vector<rc::Piece> P; rc::Pieces(moves, P);
+    };
+    const auto t0 = std::chrono::steady_clock::now();
+    if (!rc::Route(S, o, makeGrid, Height, res)) { printf("NO WAY\n"); return 1; }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); const int expanded = res.expanded;
+    if (res.eased) printf("eased %d\n", res.eased);
+    std::vector<rc::Piece>& P = res.pieces; int fails = 0;
     std::vector<float> gy(P.size() + 1); for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(P, i, 0, x, z); gy[i] = Height(x, z); }
     rc::Profile(o, P, gy);
     const std::vector<rc::Piece> P2 = D != 0 ? rc::Offset(P, D) : std::vector<rc::Piece>{};
@@ -95,6 +85,19 @@ int main(int argc, char** argv) {
     printf("%s: %.0f m, %zu pieces (%d arcs, %d bridges), grade %.1f %%, min R %.0f, cut %.1f, fill %.1f m, tangent error %.2f deg, gap %.2f m, short %d, crowded %d; turns back and forth %.1f /km; %d nodes, %.0f ms\n",
         argv[2], len, P.size(), arcs, bridges, grade * 100, minR, cut, fill, g1, gap, shortP, crowd, rev / std::max(0.1f, len / 1000), expanded, ms);
     fails += grade > o.gMax * 1.02f + 0.002f; fails += g1 > 1.5f; fails += gap > 0.5f; fails += minR < (o.rMin - D) * 0.97f; fails += shortP > 0; fails += crowd > 0;
+    // loops and crossings: the line's own pieces may not cross, nor turn more than 300 deg within 400 m; every point passed;
+    // bridge ends on firm ground on both lines
+    int crossings = 0, loops = 0, missed = 0, wetEnds = 0;
+    auto side = [](float ax, float az, float bx, float bz, float px, float pz) { return (bx - ax) * (pz - az) - (bz - az) * (px - ax); };
+    for (size_t i = 0; i < P.size(); ++i) for (size_t j = i + 2; j < P.size(); ++j) {
+        const auto &a = P[i], &b = P[j];
+        if (side(a.ax, a.az, a.bx, a.bz, b.ax, b.az) * side(a.ax, a.az, a.bx, a.bz, b.bx, b.bz) < 0 && side(b.ax, b.az, b.bx, b.bz, a.ax, a.az) * side(b.ax, b.az, b.bx, b.bz, a.bx, a.bz) < 0) ++crossings; }
+    for (size_t i = 0; i < P.size(); ++i) { float turn = 0, run = 0; for (size_t j = i; j < P.size() && run < 400; ++j) { turn += rc::Wrap(P[j].bth - P[j].ath); run += hypotf(P[j].bx - P[j].ax, P[j].bz - P[j].az); if (fabsf(turn) > 5.24f) { ++loops; i = j; break; } } }
+    for (size_t k = 1; k < S.size(); ++k) { float best = 1e9f; for (auto& p : P) for (int q = 0; q <= 10; ++q) best = std::min(best, hypotf(p.ax + (p.bx - p.ax) * q / 10 - S[k].x, p.az + (p.bz - p.az) * q / 10 - S[k].z)); if (best > 25) { ++missed; printf("  point %zu missed by %.0f m\n", k, best); } }
+    for (const std::vector<rc::Piece>* L : { (const std::vector<rc::Piece>*)&P, &P2 }) for (auto& p : *L) if (p.bridge) { wetEnds += (Height(p.ax, p.az) < 0.9f) + (Height(p.bx, p.bz) < 0.9f);
+        if (getenv("RT_GRADE")) printf("  bridge (%.0f,%.0f) %.2f -> (%.0f,%.0f) %.2f\n", p.ax, p.az, Height(p.ax, p.az), p.bx, p.bz, Height(p.bx, p.bz)); }
+    printf("crossings %d, loops %d, points missed %d, bridge ends in water %d\n", crossings, loops, missed, wetEnds);
+    fails += crossings > 0; fails += loops > 0; fails += missed > 0; fails += wetEnds > 0;
     if (fails) printf("FAILED %d checks\n", fails);
     return fails ? 1 : 0;
 }
