@@ -458,8 +458,58 @@ static void InfJoinParallel(bool start, const std::vector<std::vector<V3>>& road
     (start ? p.a : p.b) = hit; (start ? p.ha : p.hb) = 0; p.join = start ? 1 : 2; p.curve = false;
     Log("infrastructure: the parallel line joined at %.0f %.0f", hit.x, hit.z);
 }
-// the map round one leg for route_core.h: ground, buildings (and for rail: road bends) closed, roads marked
-static void InfGrid(rc::Grid& g, const std::vector<rc::Pose>& P, const std::vector<PathSeg>& roads, bool rail) {
+// what already stands on the map, read once per route (user 2026-12-12: "it does not see roads and houses and lays over
+// them"): the footprints of buildings (catalogue size, the game's position and turn) and the lines of every network
+struct InfObstacles {
+    struct House { float x, z, c, s, x0, x1, z0, z1; };          // position, cos / sin of the yaw, rectangle in model axes
+    std::vector<House> houses;
+    std::vector<std::pair<PathSeg, unsigned char>> lines;       // 2: road or track, 4: wires, pipes, paths, conveyors
+    std::vector<V3> poles;                                      // piece ends of wires and pipes: their supports
+};
+static InfObstacles InfReadObstacles() {
+    InfObstacles o;
+    std::vector<eng::WorldBld> world; eng::ListBuildings(world);
+    const auto& all = catalog::All(); std::map<std::string, int> byId; for (size_t t = 0; t < all.size(); ++t) byId[all[t].id] = (int)t;
+    for (auto& w : world) {
+        InfObstacles::House h{ w.pos.x, w.pos.z, cosf(w.yaw), sinf(w.yaw), -14, 14, -14, 14 };   // (unknown kind: 28 m square)
+        auto it = byId.find(w.id);
+        if (it != byId.end() && all[it->second].sx > 1 && all[it->second].sz > 1) { const BuildingType& t = all[it->second]; h.x0 = t.cx - t.sx / 2; h.x1 = t.cx + t.sx / 2; h.z0 = t.cz - t.sz / 2; h.z1 = t.cz + t.sz / 2; }
+        o.houses.push_back(h);
+    }
+    for (int mo : { 0xf7a0, 0xf908, 0xf968, 0xf7a8, 0xf800, 0xf858, 0xf8b0, 0xf9c0, 0xfa18, 0xfa20, 0xfa98, 0xfaf0 }) {
+        std::vector<std::vector<V3>> L; eng::ListNetLines(mo, L);
+        const unsigned char kind = mo == 0xf7a0 || mo == 0xf908 ? 2 : 4;
+        for (auto& l : L) {
+            for (size_t k = 0; k + 1 < l.size(); ++k) {
+                if (fabsf(l[k].x) > 20000 || fabsf(l[k].z) > 20000 || hypotf(l[k + 1].x - l[k].x, l[k + 1].z - l[k].z) > 2000) continue;
+                o.lines.push_back({ { l[k].x, l[k].z, l[k + 1].x, l[k + 1].z }, kind });
+            }
+            if (mo >= 0xfa00 && !l.empty()) { o.poles.push_back(l.front()); o.poles.push_back(l.back()); }
+        }
+    }
+    Log("infrastructure: on the map %d buildings, %d line segments, %d supports", (int)o.houses.size(), (int)o.lines.size(), (int)o.poles.size());
+    return o;
+}
+// metres of the planned lines lying on a building or riding along another line (checked on the exact footprints; 0 is right)
+static void InfOverlaps(const InfObstacles& o, const std::vector<rc::Stop>& stops) {
+    int onHouse = 0, along = 0;
+    for (const auto* L : { &g_infRoute, &g_infRoute2 }) for (const auto& p : *L) {
+        const float dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = hypotf(dx, dz); const int n = std::max(1, (int)(len / 5));
+        for (int k = 0; k < n; ++k) {
+            const float x = p.a.x + dx * (k + 0.5f) / n, z = p.a.z + dz * (k + 0.5f) / n;
+            for (auto& h : o.houses) { const float ex = x - h.x, ez = z - h.z, mx = h.c * ex - h.s * ez, mz = h.s * ex + h.c * ez;
+                if (mx > h.x0 && mx < h.x1 && mz > h.z0 && mz < h.z1) { onHouse += 5; break; } }
+            bool atPoint = false; for (auto& s : stops) atPoint = atPoint || hypotf(x - s.x, z - s.z) < 45;
+            if (atPoint || len < 1) continue;
+            for (auto& l : o.lines) { float u, v; if (SegDist(l.first, x, z, &u, &v) > 6) continue;
+                const float lx = l.first.u2 - l.first.u1, lz = l.first.v2 - l.first.v1, ll = std::max(0.1f, hypotf(lx, lz));
+                if (fabsf(dx * lx + dz * lz) / (len * ll) > 0.87f) { along += 5; break; } }
+        }
+    }
+    Log("infrastructure: overlaps: on buildings %d m, along other lines %d m", onHouse, along);
+}
+// the map round one leg for route_core.h: ground, what stands there closed or marked (and for rail: road bends closed)
+static void InfGrid(rc::Grid& g, const std::vector<rc::Pose>& P, const std::vector<PathSeg>& roads, const InfObstacles& ob, bool rail) {
     float lx = 1e9f, lz = 1e9f, hx = -1e9f, hz = -1e9f; for (auto& p : P) { lx = std::min(lx, p.x); lz = std::min(lz, p.z); hx = std::max(hx, p.x); hz = std::max(hz, p.z); }
     const float margin = std::max(700.0f, 0.6f * hypotf(hx - lx, hz - lz));
     g.x0 = lx - margin; g.z0 = lz - margin;
@@ -471,14 +521,50 @@ static void InfGrid(rc::Grid& g, const std::vector<rc::Pose>& P, const std::vect
         const float x = g.x0 + i * g.cell, z = g.z0 + j * g.cell; const size_t c = (size_t)j * g.W + i;
         g.h[c] = eng::TerrainHeight(x, z);
         // past about 8000 m the game builds nothing (in game 2026-12-12: a track ran out to z 7988 and stopped)
-        if (eng::Occupied(x, z) == 1 || fabsf(x) > 7990 || fabsf(z) > 7990) g.f[c] = 1;
+        if ((eng::Occupied(x, z) & 1) || fabsf(x) > 7990 || fabsf(z) > 7990) g.f[c] = 1;
     }
     auto mark = [&](float x, float z, unsigned char bit, int r) {
         const int ci = (int)lroundf((x - g.x0) / g.cell), cj = (int)lroundf((z - g.z0) / g.cell);
         for (int j = cj - r; j <= cj + r; ++j) for (int i = ci - r; i <= ci + r; ++i) if (i >= 0 && j >= 0 && i < g.W && j < g.H) g.f[(size_t)j * g.W + i] |= bit;
     };
-    for (auto& r : roads) { const float L = hypotf(r.u2 - r.u1, r.v2 - r.v1); const int n = std::max(1, (int)(L / 4));
-        for (int k = 0; k <= n; ++k) mark(r.u1 + (r.u2 - r.u1) * k / n, r.v1 + (r.v2 - r.v1) * k / n, 2, 0); }
+    // buildings, with room for the road's half width and a verge
+    const float room = (rail ? 3.0f : 5.0f) + 4 + 0.5f * g.cell;
+    for (auto& h : ob.houses) {
+        const float R = hypotf(std::max(fabsf(h.x0), fabsf(h.x1)), std::max(fabsf(h.z0), fabsf(h.z1))) + room;
+        if (h.x + R < g.x0 || h.z + R < g.z0 || h.x - R > g.x0 + g.W * g.cell || h.z - R > g.z0 + g.H * g.cell) continue;
+        for (int j = std::max(0, (int)((h.z - R - g.z0) / g.cell)); j <= std::min(g.H - 1, (int)((h.z + R - g.z0) / g.cell) + 1); ++j)
+            for (int i = std::max(0, (int)((h.x - R - g.x0) / g.cell)); i <= std::min(g.W - 1, (int)((h.x + R - g.x0) / g.cell) + 1); ++i) {
+                const float ex = g.x0 + i * g.cell - h.x, ez = g.z0 + j * g.cell - h.z, mx = h.c * ex - h.s * ez, mz = h.s * ex + h.c * ez;
+                if (mx > h.x0 - room && mx < h.x1 + room && mz > h.z0 - room && mz < h.z1 + room) g.f[(size_t)j * g.W + i] |= 1;
+            }
+    }
+    // other lines: crossed square on, never ridden along; a bridge or two ways meeting are closed
+    g.dir.assign(g.h.size(), 0);
+    for (auto& l : ob.lines) {
+        const PathSeg& r = l.first; const float dx = r.u2 - r.u1, dz = r.v2 - r.v1, L = hypotf(dx, dz);
+        if (L < 0.1f || std::max(r.u1, r.u2) < g.x0 - 20 || std::min(r.u1, r.u2) > g.x0 + g.W * g.cell + 20
+            || std::max(r.v1, r.v2) < g.z0 - 20 || std::min(r.v1, r.v2) > g.z0 + g.H * g.cell + 20) continue;
+        float a = atan2f(dz, dx); if (a < 0) a += kPi; if (a >= kPi) a -= kPi;
+        const unsigned char code = (unsigned char)(1 + std::min(179, (int)(a * 180 / kPi)));
+        const int n = std::max(1, (int)(L / 4));
+        for (int k = 0; k <= n; ++k) {
+            const float x = r.u1 + dx * k / n, z = r.v1 + dz * k / n;
+            const bool bridge = l.second == 2 && eng::TerrainHeight(x, z) < kInfWater;
+            const int ci = (int)lroundf((x - g.x0) / g.cell), cj = (int)lroundf((z - g.z0) / g.cell);
+            for (int j = cj - 1; j <= cj + 1; ++j) for (int i = ci - 1; i <= ci + 1; ++i) {
+                if (i < 0 || j < 0 || i >= g.W || j >= g.H) continue;
+                const size_t c = (size_t)j * g.W + i;
+                g.f[c] |= bridge ? 1 : l.second;
+                if (!g.dir[c]) g.dir[c] = code;
+                else if (g.dir[c] != 255) { const int d = abs((int)g.dir[c] - (int)code); if (std::min(d, 180 - d) > 30) g.dir[c] = 255; }
+            }
+        }
+    }
+    for (auto& q : ob.poles) { const int i = (int)lroundf((q.x - g.x0) / g.cell), j = (int)lroundf((q.z - g.z0) / g.cell); if (i >= 0 && j >= 0 && i < g.W && j < g.H) g.f[(size_t)j * g.W + i] |= 1; }
+    // within 40 m of the user's points the lines do not count: there the route is meant to start, end or join
+    for (auto& p : P) { const int ci = (int)lroundf((p.x - g.x0) / g.cell), cj = (int)lroundf((p.z - g.z0) / g.cell), rr = (int)(40 / g.cell) + 1;
+        for (int j = std::max(0, cj - rr); j <= std::min(g.H - 1, cj + rr); ++j) for (int i = std::max(0, ci - rr); i <= std::min(g.W - 1, ci + rr); ++i)
+            if (hypotf(g.x0 + i * g.cell - p.x, g.z0 + j * g.cell - p.z) < 40) { g.dir[(size_t)j * g.W + i] = 0; g.f[(size_t)j * g.W + i] &= 1; } }
     // a track cannot cross a road in its bend: the game refuses the rail pieces there, leaving a gap (2026-12-12). Road
     // points where the road turns over 20 deg within 30 m are closed to the rail (12 m round them)
     if (rail) for (size_t k = 0; k < roads.size(); ++k) {
@@ -588,13 +674,14 @@ static void InfMakeRoute() {
     o.side = g_infParallel ? D : 0.0f;
     o.sep = (railNet ? 24.0f : 28.0f) + (g_infParallel ? D : 0.0f) + 4;
     o.bridges = g_infBridgeOn; o.tunnels = g_infTunnelOn;
-    o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.roadW = M.roadW; o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
+    o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
     if (M.maxGrade > 0.12f) o.maxCut = o.maxFill = 12;
     if (shortest) { o.maxCut = o.maxFill = g_infShortCut; o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; }   // earthworks almost free: length decides
     const DWORD t0 = GetTickCount(); rc::Result res;
-    const bool found = rc::Route(nodes, o, [&](rc::Grid& g, const std::vector<rc::Pose>& pts) { InfGrid(g, pts, roads, railNet); },
+    const InfObstacles ob = InfReadObstacles();
+    const bool found = rc::Route(nodes, o, [&](rc::Grid& g, const std::vector<rc::Pose>& pts) { InfGrid(g, pts, roads, ob, railNet); },
                                  [](float x, float z) { return eng::TerrainHeight(x, z); }, res);
-    if (!found) { g_infNote = T("Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную."); return; }
+    if (!found) { g_infNote = T("Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную."); return; }
     std::vector<rc::Piece>& P = res.pieces; std::vector<char>& skip = res.skip; const int expanded = res.expanded;
     std::string eased = res.eased == 4 ? T("Без перекрёстка пути нет: трасса пересекает сама себя.") : res.eased == 3 ? T("Склон слишком крутой: уклон увеличен.") : res.eased == 2 ? T("Склон крутой: выемки и насыпи глубже обычных.") : "";
     if (P.empty()) return;
@@ -649,7 +736,7 @@ static void InfMakeRoute() {
         for (size_t i = 0; i < P2.size(); ++i) {
             if (own[i]) continue;                      // the station's second track is built with it
             InfPiece pc = toPiece(P2[i]);
-            for (int q = 1; q < 8; ++q) if (eng::Occupied(pc.a.x + (pc.b.x - pc.a.x) * q / 8, pc.a.z + (pc.b.z - pc.a.z) * q / 8) == 1) { ++blocked; break; }
+            for (int q = 1; q < 8; ++q) if (eng::Occupied(pc.a.x + (pc.b.x - pc.a.x) * q / 8, pc.a.z + (pc.b.z - pc.a.z) * q / 8) & 1) { ++blocked; break; }
             g_infRoute2.push_back(pc);
         }
         if (g_infMidRail && g_infNet == 0) for (auto& q : rc::Offset(P, D / 2)) if (!q.bridge && !q.tunnel) {
@@ -661,6 +748,7 @@ static void InfMakeRoute() {
         }
         Log("infrastructure: parallel route %.0f m aside, %d pieces, %d cross a building", D, (int)g_infRoute2.size(), blocked);
     }
+    InfOverlaps(ob, nodes);
     Log("infrastructure: search %d states, %lu ms, radius %.0f m%s%s", expanded, GetTickCount() - t0, o.rMin, eased.empty() ? "" : " - eased: ", eased.c_str());
     char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined);
     g_infNote = b;

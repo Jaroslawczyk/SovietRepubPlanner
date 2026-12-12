@@ -1014,5 +1014,6 @@
  "напролом": "pravo kroz",
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Najkraći put: brda se zasecaju, udoline zatrpavaju; koliko strmo i duboko – klizačima ispod.",
  "уклон до, %": "nagib do, %",
- "выемки и насыпи до, м": "useci i nasipi do, m"
+ "выемки и насыпи до, м": "useci i nasipi do, m",
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa nije nađena: padina je prestrma ili smetaju voda, zgrade ili putevi. Razmaknite tačke ili dodajte jednu između."
 }

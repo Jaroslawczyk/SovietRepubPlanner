@@ -1014,5 +1014,6 @@
  "напролом": "tout droit",
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Le chemin le plus court : les collines sont tranchées, les creux remblayés ; la pente et la profondeur se règlent avec les curseurs ci-dessous.",
  "уклон до, %": "pente jusqu'à, %",
- "выемки и насыпи до, м": "déblais et remblais jusqu'à, m"
+ "выемки и насыпи до, м": "déblais et remblais jusqu'à, m",
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Aucun itinéraire : pente trop raide, eau, bâtiments ou routes. Éloignez les points ou ajoutez-en un entre eux."
 }

@@ -1014,5 +1014,6 @@
  "напролом": "přímo skrz",
  "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.": "Nejkratší cesta: kopce se prořezávají, prohlubně zasypávají; jak strmě a jak hluboko – posuvníky níže.",
  "уклон до, %": "sklon do, %",
- "выемки и насыпи до, м": "zářezy a násypy do, m"
+ "выемки и насыпи до, м": "zářezy a násypy do, m",
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.": "Trasa nenalezena: svah je příliš strmý, nebo vadí voda, budovy či silnice. Dejte body dál od sebe nebo přidejte mezilehlý."
 }

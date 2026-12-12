@@ -2100,16 +2100,20 @@
   "en": "The shortest way: hills are cut, hollows filled; how steep and how deep - with the sliders below."
  },
  {
+  "ru": "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.",
+  "en": "No route found: the slope is too steep, or water, buildings or roads are in the way. Put the points further apart or add one in between."
+ },
+ {
+  "ru": "Без перекрёстка пути нет: трасса пересекает сама себя.",
+  "en": ""
+ },
+ {
   "ru": "Склон слишком крутой: уклон увеличен.",
   "en": "The slope is too steep: the grade has been raised."
  },
  {
   "ru": "Склон крутой: выемки и насыпи глубже обычных.",
   "en": "Steep slope: cuttings and embankments deeper than usual."
- },
- {
-  "ru": "Путь не найден: склон слишком крутой, вода или здания. Поставьте точки дальше друг от друга или добавьте промежуточную.",
-  "en": "No route found: the slope is too steep, or water or buildings are in the way. Put the points further apart or add one in between."
  },
  {
   "ru": "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d",

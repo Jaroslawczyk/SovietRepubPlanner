@@ -41,6 +41,13 @@ int main(int argc, char** argv) {
         g.x0 = lx - margin; g.z0 = lz - margin; g.W = (int)((hx + margin - g.x0) / g.cell) + 1; g.H = (int)((hz + margin - g.z0) / g.cell) + 1;
         g.h.resize((size_t)g.W * g.H); g.f.assign(g.h.size(), 0);
         for (int j = 0; j < g.H; ++j) for (int i = 0; i < g.W; ++i) { const float x = g.x0 + i * g.cell, z = g.z0 + j * g.cell; g.h[(size_t)j * g.W + i] = Height(x, z); g.f[(size_t)j * g.W + i] = fabsf(x) > 7990 || fabsf(z) > 7990; }
+        // RT_TOWN: a block of houses (80 x 80 m) on the middle of every leg, and a north-south road across the first one
+        if (getenv("RT_TOWN")) {
+            g.dir.assign(g.h.size(), 0);
+            for (int j = 0; j < g.H; ++j) for (int i = 0; i < g.W; ++i) { const float x = g.x0 + i * g.cell, z = g.z0 + j * g.cell; const size_t c = (size_t)j * g.W + i;
+                for (size_t k = 1; k < S.size(); ++k) if (fabsf(x - (S[k - 1].x + S[k].x) / 2) < 40 && fabsf(z - (S[k - 1].z + S[k].z) / 2) < 40) g.f[c] = 1;
+                if (fabsf(x - ((S[0].x + S[1].x) / 2 + 150)) < 12 && fabsf(z - S[0].z) < 900) { g.f[c] |= 2; g.dir[c] = 91; } }
+        }
     };
     const auto t0 = std::chrono::steady_clock::now();
     if (!rc::Route(S, o, makeGrid, Height, res)) { printf("NO WAY\n"); return 1; }
@@ -94,6 +101,14 @@ int main(int argc, char** argv) {
         if (side(a.ax, a.az, a.bx, a.bz, b.ax, b.az) * side(a.ax, a.az, a.bx, a.bz, b.bx, b.bz) < 0 && side(b.ax, b.az, b.bx, b.bz, a.ax, a.az) * side(b.ax, b.az, b.bx, b.bz, a.bx, a.bz) < 0) ++crossings; }
     for (size_t i = 0; i < P.size(); ++i) { float turn = 0, run = 0; for (size_t j = i; j < P.size() && run < 400; ++j) { turn += rc::Wrap(P[j].bth - P[j].ath); run += hypotf(P[j].bx - P[j].ax, P[j].bz - P[j].az); if (fabsf(turn) > 5.24f) { ++loops; i = j; break; } } }
     for (size_t k = 1; k < S.size(); ++k) { float best = 1e9f; for (auto& p : P) for (int q = 0; q <= 10; ++q) best = std::min(best, hypotf(p.ax + (p.bx - p.ax) * q / 10 - S[k].x, p.az + (p.bz - p.az) * q / 10 - S[k].z)); if (best > 25) { ++missed; printf("  point %zu missed by %.0f m\n", k, best); } }
+    if (getenv("RT_TOWN")) {        // the synthetic town: no sample in a house block, none riding along the road
+        int inHouse = 0, alongRoad = 0; const float rx = (S[0].x + S[1].x) / 2 + 150;
+        for (const std::vector<rc::Piece>* L : { (const std::vector<rc::Piece>*)&P, &P2 }) for (auto& p : *L) for (int q = 0; q <= 10; ++q) {
+            const float x = p.ax + (p.bx - p.ax) * q / 10, z = p.az + (p.bz - p.az) * q / 10;
+            for (size_t k = 1; k < S.size(); ++k) inHouse += fabsf(x - (S[k - 1].x + S[k].x) / 2) < 38 && fabsf(z - (S[k - 1].z + S[k].z) / 2) < 38;
+            alongRoad += fabsf(x - rx) < 8 && fabsf(z - S[0].z) < 880 && fabsf(sinf(atan2f(p.bz - p.az, p.bx - p.ax))) > 0.75f; }
+        printf("town: %d samples in houses, %d riding along the road\n", inHouse, alongRoad); fails += inHouse > 0; fails += alongRoad > 0;
+    }
     for (const std::vector<rc::Piece>* L : { (const std::vector<rc::Piece>*)&P, &P2 }) for (auto& p : *L) if (p.bridge) { wetEnds += (Height(p.ax, p.az) < 0.9f) + (Height(p.bx, p.bz) < 0.9f);
         if (getenv("RT_GRADE")) printf("  bridge (%.0f,%.0f) %.2f -> (%.0f,%.0f) %.2f\n", p.ax, p.az, Height(p.ax, p.az), p.bx, p.bz, Height(p.bx, p.bz)); }
     printf("crossings %d, loops %d, points missed %d, bridge ends in water %d\n", crossings, loops, missed, wetEnds);
