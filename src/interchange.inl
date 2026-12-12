@@ -1452,7 +1452,7 @@ static void RailArcTest() {
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
     float x0 = 0, z0 = 0; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f", &x0, &z0); fclose(f); } }
     if (!DeleteFileW(fn.c_str())) return;
-    std::vector<eng::InstantJob> jobs; const float Rs[4] = { 40, 60, 80, 120 }, Ls[4] = { 12, 20, 30, 45 };
+    std::vector<eng::InstantJob> jobs; const float Rs[4] = { 20, 25, 30, 35 }, Ls[4] = { 12, 20, 30, 45 };
     for (int ri = 0; ri < 4; ++ri) for (int li = 0; li < 4; ++li) {
         const float R = Rs[ri], Lp = Ls[li], ox = x0 + li * 260.0f, oz = z0 + ri * 260.0f;
         const int n = std::max(1, (int)lroundf(R * kPi / 2 / Lp));
@@ -1462,6 +1462,30 @@ static void RailArcTest() {
         add(prev, first, false); prev = first;
         for (int q = 1; q <= n; ++q) { const float an = -kPi / 2 + (kPi / 2) * q / n; V3 p = pt(ox + 60 + R * cosf(an), oz + R + R * sinf(an)); add(prev, p, true); prev = p; }
         Log("railarc row R %.0f piece %.0f m: %d arc pieces at %.0f %.0f", R, Lp, n, ox, oz);
+    }
+    eng::QueueInstant(jobs);
+}
+// test: DistrictPlanner.railpar "x z" - pairs of parallel rails turning 90 deg to the left (a straight of 60 m, then an arc in
+// pieces of 25 m, the second line on the inside, concentric): rows 0-5 radius 80 m with 3.5 / 4 / 4.5 / 5 / 6 / 8 m between
+// the axes, rows 6-10 5 m apart with the outer radius 25 / 30 / 35 / 40 / 50 m; rows 200 m apart in z. Verdicts in the log.
+static void RailParTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.railpar";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    float x0 = 0, z0 = 0; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f", &x0, &z0); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    const float Ds[11] = { 3.5f, 4, 4.5f, 5, 6, 8, 5, 5, 5, 5, 5 }, Rs[11] = { 80, 80, 80, 80, 80, 80, 25, 30, 35, 40, 50 };
+    std::vector<eng::InstantJob> jobs;
+    auto pt = [&](float x, float z) { V3 p{ x, 0, z }; p.y = eng::TerrainHeight(x, z); return p; };
+    auto add = [&](V3 a, V3 b, bool curve) { eng::InstantJob j; j.kind = 1; j.mgr = 0xf908; const InfKind& k = kInfRails[g_infRailKind]; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = a; j.b = b; j.curve = curve; jobs.push_back(j); };
+    for (int row = 0; row < 11; ++row) {
+        const float D = Ds[row], R = Rs[row], oz = z0 + row * 200.0f; const int n = std::max(2, (int)lroundf(R * kPi / 2 / 25));
+        for (int line = 0; line < 2; ++line) {
+            const float Rl = line ? R - D : R, zl = oz + (line ? D : 0.0f);
+            V3 prev = pt(x0, zl), first = pt(x0 + 60, zl);
+            add(prev, first, false); prev = first;
+            for (int q = 1; q <= n; ++q) { const float an = -kPi / 2 + (kPi / 2) * q / n; V3 p = pt(x0 + 60 + Rl * cosf(an), oz + R + Rl * sinf(an)); add(prev, p, true); prev = p; }
+        }
+        Log("railpar row %d: D %.1f R %.0f, %d arc pieces per line at z %.0f", row, D, R, n, oz);
     }
     eng::QueueInstant(jobs);
 }
@@ -1752,4 +1776,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); RailParTest(); IcFreeTest(); IcTest(); IcPicking(); }

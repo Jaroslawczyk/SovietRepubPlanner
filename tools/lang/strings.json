@@ -2208,6 +2208,10 @@
   "en": "The parallel line is drawn from the far end: on one-way roads and tracks its traffic runs against the main line."
  },
  {
+  "ru": "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.",
+  "en": "Railway: the game takes tracks 3.5 m apart, in bends too; usually 4.5-5 m."
+ },
+ {
   "ru": "Проверено в игре: ближе 22 м игра не даёт ставить вторую дорогу рядом с каждым изгибом и стыком первой — части пути не построятся. 10–14 м работает только для одиночных прямых кусков.",
   "en": "Checked in the game: closer than 22 m the game refuses the second road next to every bend and joint of the first - parts of the route will not be built. 10-14 m works only for lone straight pieces."
  },

@@ -1001,5 +1001,6 @@
  "ровная площадка под район": "plateforme plane pour le quartier",
  "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Avant la construction, le terrain dans le contour est aplani en plateforme (pente 2 % au plus, adaptée au terrain pour moins creuser), les bords rejoignent doucement le relief ; puis le plan est recalculé et construit. Gratuit et irréversible - sauvegardez avant.",
  "Выравниваю площадку… осталось точек: %d": "Aplanissement... points restants : %d",
- "Пересчитываю план на ровной площадке…": "Recalcul du plan sur la plateforme..."
+ "Пересчитываю план на ровной площадке…": "Recalcul du plan sur la plateforme...",
+ "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Voie ferrée : le jeu accepte des voies à 3,5 m l'une de l'autre, aussi en courbe ; en général 4,5-5 m."
 }

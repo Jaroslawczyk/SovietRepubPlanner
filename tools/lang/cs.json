@@ -1001,5 +1001,6 @@
  "ровная площадка под район": "rovná plocha pro čtvrť",
  "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Před stavbou se terén uvnitř obrysu srovná do rovné plochy (sklon nejvýš 2 %, přizpůsobený terénu, aby se méně kopalo), okraje plynule přejdou do terénu; pak se plán přepočítá a postaví. Srovnání je zdarma a nevratné - uložte hru předem.",
  "Выравниваю площадку… осталось точек: %d": "Srovnávám plochu... zbývá bodů: %d",
- "Пересчитываю план на ровной площадке…": "Přepočítávám plán na rovné ploše..."
+ "Пересчитываю план на ровной площадке…": "Přepočítávám plán na rovné ploše...",
+ "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Železnice: hra přijme koleje ve vzdálenosti 3,5 m, i v obloucích; obvykle 4,5-5 m."
 }

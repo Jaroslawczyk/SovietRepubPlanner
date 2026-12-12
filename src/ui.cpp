@@ -78,6 +78,7 @@ int   g_roadKind = 2;               // street surface for instant building: 0 gr
 int   g_pathKind = 1;               // footpath: 0 dirt trail, 1 gravel, 2 asphalt
 // infrastructure tool choices kept in DistrictPlanner.settings.txt (see SettingsSave)
 bool  g_infParallel = false;        // a second road / track beside the route
+float g_infRailParDist = 5.0f;     // a railway's second track: axis to axis, m (separate from the road's, 2026-12-11)
 float g_infParallelDist = 22.0f;    // axis to axis, m. 22 m by default: closer than that the game refuses the second line next to every joint / bend of the first (in game 2026-12-01: 11-18 m refused beside two-piece lines, 22 m+ built 39/40); 10-14 m stands only for lone straight pieces side by side
 bool  g_infSmooth = true;           // corners of the route rounded
 bool  g_infFillets = false;         // roads: false = the line smoothed, then arcs continuing each other through it (2026-12-01); true = straights joined by fillets (corners with no room stayed sharp)
@@ -391,6 +392,7 @@ void SettingsSave() {
     FILE* f = _wfopen((GameDir() + L"DistrictPlanner.settings.txt").c_str(), L"w");
     if (!f) return;
     fprintf(f, "sportMode %d\ninfParallel %d\ninfParallelDist %.1f\ninfSmooth %d\ninfOpposite %d\n", g_sportMode, (int)g_infParallel, g_infParallelDist, (int)g_infSmooth, (int)g_infOpposite);
+    fprintf(f, "infRailParDist %.1f\n", g_infRailParDist);
     for (int i = 0; i < 6; ++i) fprintf(f, "zoneNorm%d %.3f\n", i, g_zoneNorm[i]);
     fprintf(f, "zoneLayers %d\nroadDrawW %.1f\n", g_zoneLayers, g_drawRoadW);
     fprintf(f, "zoneTrees %d\n", (g_zoneLayers >> 11) & 1);   // the trees layer (bit 11) apart: older settings files have no such bit
@@ -408,6 +410,7 @@ void SettingsLoad() {
         if (key == "sportMode") g_sportMode = std::clamp((int)v, 0, 2);
         else if (key == "infParallel") g_infParallel = v != 0;
         else if (key == "infParallelDist") g_infParallelDist = std::clamp(v, 18.0f, 200.0f);
+        else if (key == "infRailParDist") g_infRailParDist = std::clamp(v, 3.5f, 100.0f);
         else if (key == "infSmooth") g_infSmooth = v != 0;
         else if (key == "infOpposite") g_infOpposite = v != 0;
         else if (InfSettingsRead(key, v)) {}

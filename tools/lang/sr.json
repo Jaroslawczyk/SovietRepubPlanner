@@ -1001,5 +1001,6 @@
  "ровная площадка под район": "ravan plato za kvart",
  "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Pre gradnje se teren unutar obrisa poravnava u ravan plato (nagib najviše 2 %, prilagođen terenu da se manje kopa), ivice se blago spajaju sa terenom; zatim se plan ponovo računa i gradi. Poravnanje je besplatno i nepovratno - prvo sačuvajte igru.",
  "Выравниваю площадку… осталось точек: %d": "Poravnavam plato... preostalo tačaka: %d",
- "Пересчитываю план на ровной площадке…": "Ponovo računam plan na ravnom platou..."
+ "Пересчитываю план на ровной площадке…": "Ponovo računam plan na ravnom platou...",
+ "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Železnica: igra prihvata koloseke na 3,5 m razmaka, i u krivinama; obično 4,5-5 m."
 }

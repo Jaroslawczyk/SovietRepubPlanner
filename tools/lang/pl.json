@@ -1001,5 +1001,6 @@
  "ровная площадка под район": "równy plac pod dzielnicę",
  "Перед стройкой земля внутри контура выравнивается в ровную площадку (уклон не больше 2 %, подобран по рельефу, чтобы меньше копать), края плавно сходят к рельефу; потом план пересчитывается и строится. Выравнивание бесплатное и необратимое — сохранитесь заранее.": "Przed budową teren w obrysie jest wyrównywany w równy plac (spadek najwyżej 2 %, dopasowany do terenu, by mniej kopać), krawędzie łagodnie przechodzą w teren; potem plan jest liczony od nowa i budowany. Wyrównanie jest darmowe i nieodwracalne - zapisz grę wcześniej.",
  "Выравниваю площадку… осталось точек: %d": "Wyrównuję plac... zostało punktów: %d",
- "Пересчитываю план на ровной площадке…": "Przeliczam plan na równym placu..."
+ "Пересчитываю план на ровной площадке…": "Przeliczam plan na równym placu...",
+ "Для ж/д: игра принимает пути в 3,5 м друг от друга, в том числе на поворотах; обычно 4,5–5 м.": "Kolej: gra przyjmuje tory w odstępie 3,5 m, także na łukach; zwykle 4,5-5 m."
 }
