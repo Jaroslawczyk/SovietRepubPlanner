@@ -31,11 +31,13 @@ struct Grid {                                   // the map round one leg
 struct Pose { float x, z, th; };                // th: NAN = any heading
 
 struct Opt {
+    float rMinFloor = 0;                        // the radius may be eased down to this when no way is found (0: not eased)
     float rMin = 35, gMax = 0.08f, maxCut = 8, maxFill = 8, waterY = 0.5f;
     float side = 0;                             // the parallel line, m to the left (0: none): it must be free and dry too
     float sep = 40;                             // axis distance to the route's own earlier legs
     bool bridges = true, tunnels = false;
     bool deep = false;                          // any depth (heights told apart by themselves, not by the ground)
+    float arcMaxLen = 90, arcMaxTurn = 1.75f;   // one arc piece at most this long / turning this much (game: one 180 deg piece of 470 m built on both road and rail, in game 2026-12-14)
     float fillCap = 10;                         // no bank higher than this, ever (user 2026-12-13): deeper - a bridge or the way down and up
     float viaductW = 3;                         // what a metre of bridge over dry land costs beside road
     float tDepth = 8;                           // a straight cut deeper than this for 80 m becomes a tunnel
@@ -406,14 +408,15 @@ struct Finder {
 struct Piece { float ax, az, bx, bz, ath, bth, ay, by; bool curve, bridge, tunnel; float level = NAN; bool pin = false; };   // level: both ends at this height (a station); pin: a point of the user's at the far end
 
 // moves -> pieces: equal curvature joined, arcs cut to 60 m, straights to 80 m, a bridge one straight piece
-inline void Pieces(const std::vector<Move>& M, std::vector<Piece>& out) {
+inline void Pieces(const std::vector<Move>& M, std::vector<Piece>& out, const Opt& o) {
     size_t i = 0;
     while (i < M.size()) {
         size_t j = i + 1; float len = M[i].len;
         while (j < M.size() && M[j].type == M[i].type && M[j].type != 2 && fabsf(M[j].k - M[i].k) < 1e-6f && !(M[j].type == 1 && (M[j].len > 40 || M[i].len > 40))) len += M[j++].len;   // (a viaduct stays one)
         const Move& a = M[i];
-        // (arcs of 60 m and 60 deg at most: cut every 30 m a turn showed every joint, user 2026-12-13)
-        const int n = a.type != 0 ? 1 : std::max({ 1, (int)ceilf(len / (a.k != 0 ? 60.0f : 80.0f) - 0.01f), (int)ceilf(fabsf(a.k) * len / 1.05f - 0.01f) });
+        // (a turn is one piece - a joint inside it is a node the game takes for a corner, user 2026-12-14; cut into equal parts
+        // only where it is longer / turns more than one piece may)
+        const int n = a.type != 0 ? 1 : std::max({ 1, (int)ceilf(len / (a.k != 0 ? o.arcMaxLen : 80.0f) - 0.01f), (int)ceilf(fabsf(a.k) * len / o.arcMaxTurn - 0.01f) });
         auto hAt = [&](float t) { float acc = 0; for (size_t m = i; m < j; ++m) { if (t <= acc + M[m].len + 0.01f) return M[m].h0 + (M[m].h1 - M[m].h0) * std::clamp((t - acc) / std::max(0.01f, M[m].len), 0.0f, 1.0f); acc += M[m].len; } return M[j - 1].h1; };
         float x = a.x, z = a.z, th = a.th;
         for (int q = 1; q <= n; ++q) {
@@ -572,7 +575,7 @@ inline std::vector<Piece> Offset(const std::vector<Piece>& P, float d) {
 
 // ---------------------------------------------------------------------------------------------------------------- route
 struct Stop { float x, z, dir = NAN, level = NAN; int kind = 0; };   // kind 0 routed to, 1 a straight piece, 2 through a station
-struct Result { std::vector<Piece> pieces; std::vector<char> skip; int eased = 0, expanded = 0; float gMax = 0, cut = 0; int failed = 0, direct = 0; };   // failed: the stop it did not reach; direct: legs led straight   // eased: 2 deeper earthworks, 3 steeper, 4 much deeper, 5 crosses itself; gMax / cut: the limits used
+struct Result { std::vector<Piece> pieces; std::vector<char> skip; int eased = 0, expanded = 0; float gMax = 0, cut = 0; int failed = 0, direct = 0; float rUsed = 1e9f; };   // failed: the stop it did not reach; direct: legs led straight   // eased: 2 deeper earthworks, 3 steeper, 4 much deeper, 5 crosses itself; gMax / cut: the limits used
 
 // The route through its stops. makeGrid(grid, points) fills the map round them; ground(x, z) is the terrain height.
 // A free point (no heading given) is found on the way to the next one - so the turn at it suits where the route goes on -
@@ -595,7 +598,7 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
             Finder F(grid, o, runPast); F.start = { a.x, a.z, a.th }; F.goal = end; F.ds = std::clamp(o.rMin * 0.6f, 20.0f, 32.0f);
             F.Smooth(run, must);
         }
-        std::vector<Piece> pl; Pieces(run, pl);
+        std::vector<Piece> pl; Pieces(run, pl, o);
         if (!std::isnan(w.level)) pl.back().by = w.level;
         // (a station or switch approach starts exactly where planned)
         if (!std::isnan(w.level) || !std::isnan(w.dir)) { pl.back().bx = w.x; pl.back().bz = w.z; }
@@ -616,12 +619,16 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
         std::vector<Move> part; bool ok = false, via = false; Opt leg = o;
         // steps 3..5 climb in grade (x1.35, x1.8, x2.4, never over 14 %) before the earthworks go deep: one try straight to a
         // 26 % line was all a descent of 200 m in 900 m got (user 2026-12-13); at 8 % it needed no tunnel at all
-        static const int kRelax[10] = { 0, 1, 2, 3, 3, 3, 3, 3, 4, 5 }; static const float kGrade[10] = { 1, 1, 1, 1.35f, 1.8f, 2.4f, 3.2f, 4.2f, 1, 1 };
-        for (int step = 0; step < 10 && !ok; ++step) {
+        // then, for a railway (its radius is large), the radius eases to 0.8 and 0.62 of the wanted one - not below rMinFloor - before the earthworks go deep
+        static const int kRelax[12] = { 0, 1, 2, 3, 3, 3, 3, 3, 3, 3, 4, 5 }; static const float kGrade[12] = { 1, 1, 1, 1.35f, 1.8f, 2.4f, 3.2f, 4.2f, 4.2f, 4.2f, 1, 1 };
+        static const float kRad[12] = { 1, 1, 1, 1, 1, 1, 1, 1, 0.8f, 0.62f, 0.62f, 0.62f };
+        for (int step = 0; step < 12 && !ok; ++step) {
+            if (kRad[step] < 1 && o.rMinFloor <= 0) continue;
             const int relax = kRelax[step];
             if (relax == 1 && !ahead) continue;             // (1: without looking ahead)
             if (relax == 2) { leg.maxCut *= 1.6f; leg.maxFill = o.fillCap; }
             if (relax == 3) leg.gMax = std::max(o.gMax, std::min(o.gMax * kGrade[step], 0.14f));
+            if (o.rMinFloor > 0) leg.rMin = std::max(std::min(o.rMinFloor, o.rMin), o.rMin * kRad[step]);
             // last: cuts as deep as it takes (tunnels where they can be) - the bank stays low: bridges, or down and up
             if (relax >= 4) { leg.deep = true; leg.maxCut = 1000; leg.maxFill = o.fillCap; leg.wCut = std::min(leg.wCut, 0.02f); leg.greed = std::max(leg.greed, 2.5f); }
             if (relax == 5) { leg.cross = true; leg.maxFill = std::max(leg.maxFill, 3 * o.fillCap); }   // (last: a bank the viaducts after the profile may still replace, else the route is refused)
@@ -645,7 +652,7 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
                     if ((f0 > o.fillCap + 3 || f1 > o.fillCap + 3) && bad++ < 4) dbg("  search move type %d k %.4f len %.0f from %.0f %.0f h %.1f (bank %.1f) to %.0f %.0f h %.1f (bank %.1f)", (int)m.type, m.k, m.len, m.x, m.z, m.h0, f0, x, z, m.h1, f1); } }
             if (o.stop && *o.stop) return false;
             if (ok && relax >= 2) r.eased = std::max(r.eased, relax);
-            if (ok) { r.gMax = std::max(r.gMax, leg.gMax); r.cut = std::max(r.cut, leg.maxCut); }
+            if (ok) { r.gMax = std::max(r.gMax, leg.gMax); r.cut = std::max(r.cut, leg.maxCut); r.rUsed = std::min(r.rUsed, leg.rMin); }
         }
         if ((!ok || part.empty()) && !(o.stop && *o.stop)) {
             // the leg led straight (user 2026-12-13: "the railway will not build"): the ground ignored, only houses, turns

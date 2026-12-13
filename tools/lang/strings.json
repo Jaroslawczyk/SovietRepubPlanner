@@ -2212,6 +2212,10 @@
   "en": "The slope is too steep: the grade has been raised."
  },
  {
+  "ru": "Радиус поворота уменьшен до %.0f м: с заданным путь не находится.",
+  "en": "Turning radius lowered to %.0f m: no way is found with the wanted one."
+ },
+ {
   "ru": "Станций не поставлено: %d - там склон, нужна ровная площадка.",
   "en": "Stations not placed: %d - the ground there slopes, a station needs level land."
  },
@@ -2326,6 +2330,14 @@
  {
   "ru": "станция",
   "en": "station"
+ },
+ {
+  "ru": "минимальный радиус поворота, м",
+  "en": "minimum turning radius, m"
+ },
+ {
+  "ru": "Составы длиннее автомобилей: радиус поворота оси пути не меньше этого. У дороги радиус задаёт режим.",
+  "en": "Trains are longer than cars: the turning radius of the track axis is not less than this. For a road the mode sets it."
  },
  {
   "ru": "примыкать к своей сети у концов",

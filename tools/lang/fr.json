@@ -1056,5 +1056,8 @@
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Tronçons menés tout droit : %d - ponts et tunnels au lieu d'un détour.",
  "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Le dénivelé est trop grand pour cette pente : il faudrait un remblai de %.0f m en (%.0f, %.0f). Ajoutez des points pour allonger le tracé ou augmentez la pente.",
  "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Gares non posées : %d - le terrain y est en pente, une gare demande un terrain plat.",
- "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunnels : %d, dont %d construits, à la place de ceux que le jeu a refusés - tranchées ouvertes : %d."
+ "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunnels : %d, dont %d construits, à la place de ceux que le jeu a refusés - tranchées ouvertes : %d.",
+ "Радиус поворота уменьшен до %.0f м: с заданным путь не находится.": "Rayon de virage réduit à %.0f m : aucun chemin trouvé avec le rayon voulu.",
+ "минимальный радиус поворота, м": "rayon de virage minimal, m",
+ "Составы длиннее автомобилей: радиус поворота оси пути не меньше этого. У дороги радиус задаёт режим.": "Les trains sont plus longs que les voitures : le rayon de virage de l'axe de la voie n'est pas inférieur à cette valeur. Pour une route, c'est le mode qui le fixe."
 }

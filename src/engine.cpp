@@ -3896,4 +3896,21 @@ bool PollutionAt(float x, float z, float& a, float& b) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+// test (arcone): the built pieces that start or end at (sx, sz) - how far their curve points are from the circle (cx, cz, R)
+void ArcShapeReport(int mo, float sx, float sz, float cx, float cz, float R, int tag) {
+    BYTE* m = *(BYTE**)(gx::Game() + gx::F(mo)); int found = 0;
+    for (int lo : { 0x260, 0x278, 0x298, 0x2b0, 0x2d0 }) {
+        BYTE* v[2] = {};
+        if (!m || !ReadMem(m + lo, v, 16) || !v[0] || v[1] <= v[0] || v[1] - v[0] > 8 * 20000) continue;
+        for (BYTE* it = v[0]; it < v[1]; it += 8) {
+            BYTE* e; if (!ReadMem(it, &e, 8) || !e) continue;
+            std::vector<V3> P; if (!ReadPiece(e, P) || P.size() < 2) continue;
+            if (hypotf(P.front().x - sx, P.front().z - sz) > 3 && hypotf(P.back().x - sx, P.back().z - sz) > 3) continue;
+            float dev = 0, len = 0; for (size_t i = 0; i < P.size(); ++i) { dev = std::max(dev, fabsf(hypotf(P[i].x - cx, P[i].z - cz) - R)); if (i) len += hypotf(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); }
+            if (len > 61 || dev < 1) Log("arcone %d (list +0x%x): piece %d points, length %.1f m, farthest from the circle %.2f m, from %.0f %.0f to %.0f %.0f", tag, lo, (int)P.size(), len, dev, P.front().x, P.front().z, P.back().x, P.back().z);
+            ++found;
+        }
+    }
+    if (!found) Log("arcone %d: no built piece at %.0f %.0f", tag, sx, sz);
+}
 } // namespace eng

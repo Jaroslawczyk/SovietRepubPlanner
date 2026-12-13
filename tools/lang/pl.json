@@ -1056,5 +1056,8 @@
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Odcinki poprowadzone prosto: %d - mosty i tunele zamiast objazdu.",
  "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Różnica wysokości jest tu za duża dla tego nachylenia: potrzebny byłby nasyp %.0f m przy (%.0f, %.0f). Dodaj punkty, by wydłużyć drogę, lub zwiększ nachylenie.",
  "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nie postawiono stacji: %d - tam jest stok, stacja wymaga płaskiego terenu.",
- "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunele: %d, w tym zbudowane %d, zamiast odrzuconych przez grę - otwarte wykopy: %d."
+ "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunele: %d, w tym zbudowane %d, zamiast odrzuconych przez grę - otwarte wykopy: %d.",
+ "Радиус поворота уменьшен до %.0f м: с заданным путь не находится.": "Promień łuku zmniejszony do %.0f m: z zadanym nie znaleziono drogi.",
+ "минимальный радиус поворота, м": "minimalny promień łuku, m",
+ "Составы длиннее автомобилей: радиус поворота оси пути не меньше этого. У дороги радиус задаёт режим.": "Pociągi są dłuższe niż samochody: promień łuku osi toru nie jest mniejszy od tej wartości. Dla drogi ustala go tryb."
 }

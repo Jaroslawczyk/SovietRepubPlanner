@@ -1668,6 +1668,38 @@ static void RailArcTest() {
     }
     eng::QueueInstant(jobs);
 }
+// test: DistrictPlanner.arcone "x z" - for rail and for asphalt road, R 60 / 100 / 150 m: a straight of 60 m, then ONE arc piece
+// turning 30 / 45 / 70 / 90 / 120 / 150 / 180 deg (user 2026-12-13: whole turns, no joint inside them). The verdict per piece and
+// how near the built piece comes to the true circle go to the log ("arcone"); 420 m apart in x (angles) and z (kind, radius).
+struct ArcOneCase { int kind; float R, ang, ox, oz; size_t job; };
+static std::vector<ArcOneCase> g_arcOne; static bool g_arcOneWait = false;
+static void ArcOneTest() {
+    if (g_arcOneWait && !eng::InstantBusy()) {
+        g_arcOneWait = false; std::vector<int> codes; eng::InstantResults(codes);
+        for (auto& c : g_arcOne) {
+            const int code = c.job < codes.size() ? codes[c.job] : -9;
+            Log("arcone %s R %.0f turn %.0f deg: straight %s, arc piece %s", c.kind ? "rail" : "road", c.R, c.ang, c.job >= 1 && c.job - 1 < codes.size() && codes[c.job - 1] == 1 ? "built" : "refused", code == 1 ? "BUILT" : "refused");
+            const float a = c.ang * kPi / 180; (void)a;
+            eng::ArcShapeReport(c.kind ? 0xf908 : 0xf7a0, c.ox + 60, c.oz, c.ox + 60, c.oz + c.R, c.R, (int)(c.kind * 1000 + c.R + c.ang / 1000));
+        }
+        g_arcOne.clear(); return;
+    }
+    std::wstring fn = GameDir() + L"DistrictPlanner.arcone";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy() || g_arcOneWait) return;
+    float x0 = 0, z0 = 0; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f", &x0, &z0); fclose(f); } }
+    if (!DeleteFileW(fn.c_str())) return;
+    std::vector<eng::InstantJob> jobs; const float Rs[3] = { 60, 100, 150 }, As[7] = { 30, 45, 70, 90, 120, 150, 180 };
+    auto pt = [&](float x, float z) { V3 p{ x, 0, z }; p.y = eng::TerrainHeight(x, z); return p; };
+    for (int kind = 0; kind < 2; ++kind) for (int ri = 0; ri < 3; ++ri) for (int ai = 0; ai < 7; ++ai) {
+        const float R = Rs[ri], ang = As[ai] * kPi / 180, ox = x0 + ai * 420.0f, oz = z0 + (kind * 3 + ri) * 420.0f;
+        const InfKind& k = kind ? kInfRails[g_infRailKind] : kInfRoads[g_infKind];
+        auto add = [&](V3 a, V3 b, bool curve) { eng::InstantJob j; j.kind = 1; j.mgr = kind ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = a; j.b = b; j.curve = curve; jobs.push_back(j); };
+        const V3 first = pt(ox + 60, oz); add(pt(ox, oz), first, false);
+        add(first, pt(ox + 60 + R * sinf(ang), oz + R - R * cosf(ang)), true);
+        g_arcOne.push_back({ kind, R, As[ai], ox, oz, jobs.size() - 1 });
+    }
+    eng::QueueInstant(jobs); g_arcOneWait = true; Log("arcone: %zu cases at %.0f %.0f", g_arcOne.size(), x0, z0);
+}
 // test: DistrictPlanner.railpar "x z" - pairs of parallel rails turning 90 deg to the left (a straight of 60 m, then an arc in
 // pieces of 25 m, the second line on the inside, concentric): rows 0-5 radius 80 m with 3.5 / 4 / 4.5 / 5 / 6 / 8 m between
 // the axes, rows 6-10 5 m apart with the outer radius 25 / 30 / 35 / 40 / 50 m; rows 200 m apart in z. Verdicts in the log.
@@ -2007,4 +2039,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ArcOneTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }

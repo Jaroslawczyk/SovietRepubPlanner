@@ -1056,5 +1056,8 @@
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Úseky vedené přímo: %d - mosty a tunely místo objížďky.",
  "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Převýšení je tu na tento sklon příliš velké: byl by potřeba %.0f m násyp u (%.0f, %.0f). Přidejte body pro delší trasu nebo zvyšte sklon.",
  "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nepostaveno stanic: %d - tam je svah, stanice potřebuje rovný pozemek.",
- "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunelů: %d, z toho postaveno %d, místo těch, které hra odmítla - otevřené zářezy: %d."
+ "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunelů: %d, z toho postaveno %d, místo těch, které hra odmítla - otevřené zářezy: %d.",
+ "Радиус поворота уменьшен до %.0f м: с заданным путь не находится.": "Poloměr zatáčky snížen na %.0f m: se zadaným se cesta nenašla.",
+ "минимальный радиус поворота, м": "minimální poloměr zatáčky, m",
+ "Составы длиннее автомобилей: радиус поворота оси пути не меньше этого. У дороги радиус задаёт режим.": "Vlaky jsou delší než auta: poloměr zatáčky osy trati není menší než toto. U silnice ho určuje režim."
 }

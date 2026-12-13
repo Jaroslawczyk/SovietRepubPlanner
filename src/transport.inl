@@ -423,6 +423,12 @@ static std::vector<InfPiece> g_infMid; static int g_infKind2 = -1; static bool g
 // the lanes 0 refused of 193; 16 m - 9 of 166; 13 m with the rail between - 17 of 76 rail pieces): the two lines of a bend need the room
 static const float kInfParallelMin = 12.0f;   // (the game's own least, user 2026-12-12; with the railway between: 18)
 static const float kInfRailParallelMin = 6.0f;   // rail: the user's least distance (2026-12-12); the game itself took 3.5 m
+// One arc piece (user 2026-12-14: a turn whole, no joint inside it). The game builds a single 180 deg arc of 470 m as a true circle,
+// rail and road alike (arcone test, flat ground), but in routes its pieces of 80 m and more were refused: 0 of 286 under 80 m of chord,
+// 5 of 27 at 80-120 m, 3 of 12 at 120-160, 3 of 8 over 200 (ten-point railway, in game, even on flat ground). So a turn is one piece
+// up to this size, equal parts above it
+static inline float InfArcMaxTurn() { return g_infNet == 1 ? 1.57f : 1.75f; }
+static inline float InfArcMaxLen() { return g_infNet == 1 ? 90.0f : 90.0f; }
 static float g_infForceD = 0;   // railway: the distance the search is run again with, when its first result has bridges or tunnels (set in InfRouteDone)
 static inline float InfPD() { if (g_infNet == 1 && g_infForceD > 0) return std::max(g_infForceD, g_infRailParDist); return g_infNet == 1 ? g_infRailParDist : g_infMidRail ? std::max(g_infParallelDist, 18.0f) : g_infParallelDist; }   // the distance of the network being planned
 static int g_infStationsSkipped = 0;   // stations of the last plan left out for want of level ground
@@ -618,7 +624,7 @@ static size_t InfKey() {        // the points and choices a search was made for:
     size_t h = g_infPts.size(); auto mix = [&](float v) { h = h * 1000003u + (size_t)(long long)(v * 10); };
     for (auto& p : g_infPts) { mix(p.x); mix(p.z); }
     for (float v : { (float)g_infNet, (float)g_infMode, (float)g_infParallel, InfPD(), (float)g_infTunnelOn, (float)g_infBridgeOn, (float)g_infJoin, (float)g_infStations,
-                     (float)g_infStationType, g_infShortGrade, g_infShortRailGrade, g_infShortCut, (float)g_infUnifiedBed, (float)g_infMidRail }) mix(v);
+                     (float)g_infStationType, g_infShortGrade, g_infShortRailGrade, g_infShortCut, (float)g_infUnifiedBed, (float)g_infMidRail, g_infRailMinR }) mix(v);
     return h;
 }
 static void InfSearchRun(std::shared_ptr<InfSearch> s) {
@@ -735,10 +741,13 @@ static void InfMakeRoute(bool wait = false) {
     auto job = std::make_shared<InfSearch>();
     rc::Opt& o = job->o; rc::dbg = Log;
     o.gMax = gradeLim; o.waterY = kInfWater + 0.5f; o.portal = kInfPortal;   // (bridge ends on firm ground: the game refused one 'ending on water')
-    o.rMin = std::max(railNet ? 60.0f : M.rMin, g_infParallel ? D + 35.0f : 0.0f);   // (the inner line of a pair turns D tighter)
+    // a railway: its own radius (trains are longer than lorries); the inner line of a pair turns D tighter and must keep it too
+    o.rMin = railNet ? g_infRailMinR + (g_infParallel ? D : 0.0f) : std::max(M.rMin, g_infParallel ? D + 35.0f : 0.0f);
+    if (railNet) o.rMinFloor = std::min(o.rMin, 60.0f + (g_infParallel ? D : 0.0f));   // (eased towards the old 60 m only when no way is found)
     o.side = g_infParallel ? D : 0.0f;
     o.sep = (railNet ? 24.0f : 28.0f) + (g_infParallel ? D : 0.0f) + 4;
     o.bridges = g_infBridgeOn; o.tunnels = g_infTunnelOn;
+    o.arcMaxLen = InfArcMaxLen(); o.arcMaxTurn = InfArcMaxTurn();
     o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
     o.maxCut = o.maxFill = M.maxCut; o.cellK = 18;
     if (shortest) { o.maxCut = o.maxFill = g_infShortCut; o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; }   // earthworks almost free: length decides
@@ -790,6 +799,7 @@ static void InfRouteDone(InfSearch& s) {
     std::string eased = res.eased >= 4 || res.eased == 2 ? T("Склон крутой: выемки и насыпи глубже обычных.") : "";
     if (res.direct) { if (!eased.empty()) eased += "\n"; char t[200]; snprintf(t, sizeof(t), T("Участков по прямой: %d - там мосты и тоннели вместо обхода."), res.direct); eased += t; }
     if (res.gMax > o.gMax * 1.01f) { if (!eased.empty()) eased += "\n"; eased += T("Склон слишком крутой: уклон увеличен."); }
+    if (railNet && res.rUsed < o.rMin * 0.99f && res.rUsed < 1e8f) { if (!eased.empty()) eased += "\n"; char t[160]; snprintf(t, sizeof(t), T("Радиус поворота уменьшен до %.0f м: с заданным путь не находится."), res.rUsed - (g_infParallel ? D : 0.0f)); eased += t; }
     if (g_infStationsSkipped) { if (!eased.empty()) eased += "\n"; char t[160]; snprintf(t, sizeof(t), T("Станций не поставлено: %d - там склон, нужна ровная площадка."), g_infStationsSkipped); eased += t; }
     if (P.empty()) return;
     o.gMax = res.gMax; o.maxCut = res.cut; o.maxFill = o.fillCap;     // the limits the search used
@@ -1107,18 +1117,19 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         for (size_t k = 0; k < L->size(); ++k) {
             InfPiece& p = (*L)[k]; float cx = p.b.x - p.a.x, cz = p.b.z - p.a.z, cl = std::max(0.01f, hypotf(cx, cz)); V3 ch{ cx / cl, 0, cz / cl };
             if (p.curve && k > 0) { float dev = acosf(std::clamp(t.x * ch.x + t.z * ch.z, -1.0f, 1.0f));   // half the arc's turn
-                if (dev > 0.61f && dev <= 1.2f && !p.rev && !p.bridge && !p.tunnel) {     // two arcs, not a corner (user 2026-12-13)
+                const float lim = InfArcMaxTurn() / 2 + 0.03f;      // (a piece up to the game's measured limit stays whole)
+                if (dev > lim && dev <= 2 * lim && !p.rev && !p.bridge && !p.tunnel) {     // two arcs, not a corner (user 2026-12-13)
                     std::vector<V3> sh; V3 te; PieceShape(p.a, p.b, true, t, 8, sh, te, 0);
                     V3 M = sh[4]; M.y = eng::TerrainHeight(M.x, M.z);
                     InfPiece q = p; const float ym = (p.a.y + p.ha + p.b.y + p.hb) / 2;
                     p.b = M; p.hb = ym - M.y; q.a = M; q.ha = ym - M.y; if (p.join == 2) p.join = 0; if (q.join == 1) q.join = 0;
                     L->insert(L->begin() + k + 1, q); --k; continue;
                 }
-                if (dev > 0.61f) { p.curve = false; ++loops; } }
+                if (dev > lim) { p.curve = false; ++loops; } }
             if (p.curve && k > 0) { float d = t.x * ch.x + t.z * ch.z; t = { 2 * d * ch.x - t.x, 0, 2 * d * ch.z - t.z }; } else t = ch;
         }
     }
-    if (loops) Log("infrastructure: %d arcs turning over 70 deg in one piece built straight (they would loop)", loops);
+    if (loops) Log("infrastructure: %d arcs turning over %.0f deg in one piece built straight (they would loop)", loops, InfArcMaxTurn() * 57.3f);
 }
 // Embankments (user, 2026-12-01: "the joins with the bridges are not smooth but abrupt - raise the ground smoothly and
 // then lay the road; the bridge is entered at 90 deg, everywhere"): the game lays a road piece on the ground whatever
@@ -1863,6 +1874,11 @@ void InfPanel() {
                 ImGui::EndCombo();
             }
         }
+    }
+    if (g_infNet == 1) {
+        ImGui::SetNextItemWidth(std::min(140.0f, ImGui::GetContentRegionAvail().x * 0.45f));
+        if (ImGui::InputFloat(NL(T("минимальный радиус поворота, м")), &g_infRailMinR, 10, 25, "%.0f")) { g_infRailMinR = std::clamp(g_infRailMinR, 40.0f, 400.0f); g_infRoute.clear(); SettingsSave(); }
+        ImGui::SetItemTooltip("%s", T("Составы длиннее автомобилей: радиус поворота оси пути не меньше этого. У дороги радиус задаёт режим."));
     }
     if (ImGui::Checkbox(T("примыкать к своей сети у концов"), &g_infJoin)) g_infRoute.clear();
     ImGui::Checkbox(T("развязки на пересечениях"), &g_infAutoIc);
