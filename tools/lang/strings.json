@@ -2176,16 +2176,44 @@
   "en": "The shortest way: hills are cut, hollows filled; how steep and how deep - with the sliders below."
  },
  {
+  "ru": "за краем карты, там игра не строит",
+  "en": "is off the map, the game builds nothing there"
+ },
+ {
+  "ru": "в воде, а мосты выключены",
+  "en": "is in water and bridges are off"
+ },
+ {
+  "ru": "стоит на здании или вплотную к нему",
+  "en": "stands on a building or right against it"
+ },
+ {
+  "ru": "Точка %d %s. Переставьте её.",
+  "en": "Point %d %s. Move it."
+ },
+ {
   "ru": "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.",
   "en": "No route found: the slope is too steep, or water, buildings or roads are in the way. Turn on bridges and tunnels, or add a point in between."
+ },
+ {
+  "ru": "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).",
+  "en": "The stretch from (%.0f, %.0f) to (%.0f, %.0f) cannot be done."
  },
  {
   "ru": "Склон крутой: выемки и насыпи глубже обычных.",
   "en": "Steep slope: cuttings and embankments deeper than usual."
  },
  {
+  "ru": "Участков по прямой: %d - там мосты и тоннели вместо обхода.",
+  "en": "Stretches led straight: %d - bridges and tunnels there instead of a detour."
+ },
+ {
   "ru": "Склон слишком крутой: уклон увеличен.",
   "en": "The slope is too steep: the grade has been raised."
+ },
+ {
+  "ru": "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.",
+  "en": "The height difference here is too big for this slope: a %.0f m bank would be needed at (%.0f, %.0f). Add points to make the way longer, or allow a steeper slope."
  },
  {
   "ru": "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d",

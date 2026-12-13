@@ -1047,5 +1047,12 @@
  "Ищу путь…": "Recherche d'un tracé…",
  "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.": "Aucun tracé : pente trop forte, ou eau, bâtiments ou routes sur le chemin. Activez les ponts et tunnels ou ajoutez un point intermédiaire.",
  "мосты через воду и лощины": "ponts sur l'eau et les vallons",
- "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Le jeu refuse des ponts et tunnels plus rapprochés : les deux lignes sont écartées à %.0f m."
+ "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Le jeu refuse des ponts et tunnels plus rapprochés : les deux lignes sont écartées à %.0f m.",
+ "Точка %d %s. Переставьте её.": "Le point %d %s. Déplacez-le.",
+ "за краем карты, там игра не строит": "est hors de la carte, le jeu n'y construit rien",
+ "в воде, а мосты выключены": "est dans l'eau et les ponts sont désactivés",
+ "стоит на здании или вплотную к нему": "est sur un bâtiment ou collé à lui",
+ "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Le tronçon de (%.0f, %.0f) à (%.0f, %.0f) est impossible.",
+ "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Tronçons menés tout droit : %d - ponts et tunnels au lieu d'un détour.",
+ "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Le dénivelé est trop grand pour cette pente : il faudrait un remblai de %.0f m en (%.0f, %.0f). Ajoutez des points pour allonger le tracé ou augmentez la pente."
 }

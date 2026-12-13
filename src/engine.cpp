@@ -384,6 +384,7 @@ static std::mutex g_lvlMx;
 static std::vector<V3> g_lvlPts;            // x, target height, z
 static bool g_lvlExact = false;             // the points are heightmap texels themselves: each sets its one texel
 static std::atomic<int> g_lvlLeft{ 0 };
+static std::atomic<bool> g_grassStale{ false };    // the ground was changed: the grass is to be generated again
 static std::atomic<DWORD> g_treeCut{ 0 };     // a tree delete asked for and not yet done (the ground waits, 2 s at most)
 static int g_lvlStage = 0;                  // 0 edit, 1 verify
 static BldVoid_t f_HmOpen, f_HmClose;
@@ -483,6 +484,7 @@ void LevelTick() {
     Log("level: %d heightmap texels set", (int)cells.size());
     Log("level: before close %.2f GB", GameMemGB());
     f_HmClose(g_terrain);
+    g_grassStale = true;
     Log("level: after close %.2f GB", GameMemGB());
     Log("level: edited %d points, height scale %.2f, worst gap before %.2f m", (int)g_lvlPts.size(), scale, worst);
     g_lvlStage = 1;
@@ -581,6 +583,23 @@ void RequestTreeDelete(const std::vector<std::pair<V3, V3>>& boxes) { std::lock_
 bool TreeDeleteDone(int* count) { std::lock_guard<std::mutex> l(g_tsMx); if (!g_tdDone) return false; if (count) *count = g_tdCount; g_tdDone = false; return true; }
 void RequestTreeScan(V3 mn, V3 mx) { std::lock_guard<std::mutex> l(g_tsMx); g_tsMin = mn; g_tsMax = mx; g_tsReq = true; }
 bool TakeTreeScan(std::vector<V3>& out) { std::lock_guard<std::mutex> l(g_tsMx); if (!g_tsDone) return false; out.swap(g_tsOut); g_tsOut.clear(); g_tsDone = false; return true; }
+// Grass is kept in boxes generated from the ground as it was: after levelling it hung in the air (user 2026-12-13). Every
+// box freed (the engine's own call, under the grass's own lock) is generated again from the new ground. C3D_GRASS: boxes
+// of 0x30 bytes at [this, this + 8), its CRITICAL_SECTION at +0x88 (both engines).
+typedef void (*GrassRefresh_t)(void*, void*, unsigned, void*, float);
+typedef void (*GrassFree_t)(void*, void*);
+static GrassRefresh_t o_GrassRefresh;
+static void RegrowGrass(void* g) {
+    auto f = (GrassFree_t)C3D("?FreeGrassBox@C3D_GRASS@@AEAAXPEAUGRASSBOX@1@@Z");
+    BYTE* b = *(BYTE**)g; BYTE* e = *(BYTE**)((BYTE*)g + 8);
+    if (!f || !b || e < b || (e - b) % 0x30 || (e - b) / 0x30 > 100000) { Log("grass: unexpected layout, left as it is"); return; }
+    CRITICAL_SECTION* cs = (CRITICAL_SECTION*)((BYTE*)g + 0x88);
+    EnterCriticalSection(cs);
+    int n = 0; for (; b < e; b += 0x30, ++n) f(g, b);
+    LeaveCriticalSection(cs);
+    Log("grass: %d boxes freed to grow on the new ground", n);
+}
+static void h_GrassRefresh(void* s, void* list, unsigned n, void* cam, float a) { if (g_grassStale.exchange(false)) RegrowGrass(s); o_GrassRefresh(s, list, n, cam, a); }
 static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a, int b, bool c) {
     if (g_forest != s) { g_forest = s; Log("forest = %p", s); }
     {   bool dq; std::vector<std::pair<V3, V3>> bx; { std::lock_guard<std::mutex> l(g_tsMx); dq = g_tdReq; g_tdReq = false; if (dq) bx.swap(g_tdBoxes); }
@@ -2218,7 +2237,7 @@ static void GameThreadTick() {
                     if (i + 1 < g_instN && g_inst[i + 1].retry && g_instRes[i + 1] != 1 && o.kind == 1 && g_inst[i + 1].kind == 1 && o.type == g_inst[i + 1].type
                         && hypotf(o.b.x - g_inst[i + 1].a.x, o.b.z - g_inst[i + 1].a.z) < 0.5f && hypotf(g_inst[i + 1].b.x - o.a.x, g_inst[i + 1].b.z - o.a.z) < 90
                         // (one arc for two arcs; a straight one only for a slight bend - no corners, user 2026-12-13)
-                        && ((o.curve && g_inst[i + 1].curve) || fabsf(remainderf(atan2f(g_inst[i + 1].b.z - g_inst[i + 1].a.z, g_inst[i + 1].b.x - g_inst[i + 1].a.x) - atan2f(o.b.z - o.a.z, o.b.x - o.a.x), 6.2831853f)) < 0.26f)) {
+                        && ((o.curve && g_inst[i + 1].curve) || fabsf(remainderf(atan2f(g_inst[i + 1].b.z - g_inst[i + 1].a.z, g_inst[i + 1].b.x - g_inst[i + 1].a.x) - atan2f(o.b.z - o.a.z, o.b.x - o.a.x), 6.2831853f)) < 0.02f)) {
                         InstantJob m = o; m.b = g_inst[i + 1].b; m.hb = g_inst[i + 1].hb; m.curve = o.curve && g_inst[i + 1].curve; m.noSnap = (o.noSnap & 1) | (g_inst[i + 1].noSnap & 2);
                         g_inst.push_back(m); g_instOrig.push_back(i);
                         Log("instant build: refused pieces %.0f %.0f -> %.0f %.0f -> %.0f %.0f tried again as one piece", o.a.x, o.a.z, o.b.x, o.b.z, m.b.x, m.b.z);
@@ -2531,6 +2550,10 @@ static void GameThreadTick() {
                     std::vector<NetPiece> P; std::vector<NetNode> N; ListNetPieces(j.mgr ? j.mgr : 0xf7a0, P, N);
                     for (auto& n : N) stands = stands || hypotf(n.p.x - a.x, n.p.z - a.z) < 0.5f; }
                 if (j.kind == 1 && j.curve && !stands && (lastAt + 1 != at || lastCode != 1 || hypotf(lastB.x - a.x, lastB.z - a.z) > 0.5f)) {
+                    if (j.retry) {          // a route's arc waits for the piece before it (a later round): never a chord (user 2026-12-13)
+                        lastAt = at; lastCode = 0;
+                        { std::lock_guard<std::mutex> l(g_instMx); if (at < g_instN) g_instRes[at] = 0; }
+                        continue; }
                     j.curve = false; Log("arc piece %.0f %.0f -> %.0f %.0f: the piece before was not built - straight", a.x, a.z, b.x, b.z); }
                 g_lastJobB = &lastB; g_lastJobCode = &lastCode; g_lastJobAt = &lastAt;
             }
@@ -2836,10 +2859,10 @@ static void GameThreadTick() {
                     code = gx::LineRaw(0xf7a0, j.lineType, j.lineType == 10 ? j.sub : 0, -20, tn, a, e);
                     Log("street piece %.0f %.0f -> %.0f %.0f: run on %.0f m %s", a.x, a.z, b.x, b.z, ext, code == 1 ? "built" : "passed the probe, refused");
                 }
-                // a route piece the game would not take (2 of 279 on a mountain, no reason it shows): two pieces over a
-                // point aside of its middle, both asked of the game first - no gap in the road
-                for (float d : { 0.0f, 3.0f, -3.0f, 6.0f, -6.0f, 10.0f, -10.0f }) {
-                    if (code == 1 || !j.onBed) break;
+                // a straight route piece the game would not take (2 of 279 on a mountain, no reason it shows): two pieces
+                // over its middle, both asked of the game first. (Never aside of the line, nor an arc as two chords.)
+                for (float d : { 0.0f }) {
+                    if (code == 1 || !j.onBed || j.curve) break;
                     V3 m{ (a.x + b.x) / 2 - uz * d, 0, (a.z + b.z) / 2 + ux * d }; m.y = TerrainHeight(m.x, m.z);
                     if (hypotf(m.x - a.x, m.z - a.z) < 9.5f) break;
                     gx::g_noSnapA = nsA; gx::g_noSnapB = false;
@@ -3679,6 +3702,7 @@ static IatHook g_hooks[] = {
     { "?RenderSelection@C3D_BUILDING@@QEAAXXZ", h_BldRenderSel, (void**)&o_BldRenderSel },
     { "?Refresh@C3D_PATH@@QEAAXPEAVC3D_CAMERA@@PEAUENDNODEVISIBLE_LIST@@IMM@Z", h_PathRefresh, (void**)&o_PathRefresh },
     { "?Refresh@C3D_FOREST@@QEAAXPEAVC3D_CAMERA@@PEAUENDNODEVISIBLE_LIST@@IMH_N@Z", h_ForestRefresh, (void**)&o_ForestRefresh },
+    { "?Refresh@C3D_GRASS@@QEAAXPEAUENDNODEVISIBLE_LIST@@IPEAVC3D_CAMERA@@M@Z", h_GrassRefresh, (void**)&o_GrassRefresh },
     { "?GetString@C3D_LANGUAGE@@QEAAPEA_WH@Z", h_GetStr, (void**)&o_GetStr },
 };
 

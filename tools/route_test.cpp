@@ -59,9 +59,10 @@ int main(int argc, char** argv) {
         }
     };
     const auto t0 = std::chrono::steady_clock::now();
-    if (!rc::Route(S, o, makeGrid, Height, res)) { printf("NO WAY\n"); return 1; }
+    if (!rc::Route(S, o, makeGrid, Height, res)) { printf("NO WAY at stop %d\n", res.failed); return 1; }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); const int expanded = res.expanded;
     if (res.eased) printf("eased %d\n", res.eased);
+    if (res.direct) printf("direct %d\n", res.direct);
     std::vector<rc::Piece>& P = res.pieces; int fails = 0;
     std::vector<float> gy(P.size() + 1); for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(P, i, 0, x, z); gy[i] = Height(x, z); }
     o.gMax = res.gMax; o.maxCut = res.cut; o.maxFill = o.fillCap;          // (as the mod: the limits the search used)

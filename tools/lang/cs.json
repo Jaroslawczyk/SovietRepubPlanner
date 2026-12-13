@@ -1047,5 +1047,12 @@
  "Ищу путь…": "Hledám trasu…",
  "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.": "Trasa nenalezena: svah je příliš prudký nebo v cestě stojí voda, budovy či silnice. Zapněte mosty a tunely nebo přidejte mezilehlý bod.",
  "мосты через воду и лощины": "mosty přes vodu a údolí",
- "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Bližší mosty a tunely dvou linek hra nepřijme: linky jsou %.0f m od sebe."
+ "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Bližší mosty a tunely dvou linek hra nepřijme: linky jsou %.0f m od sebe.",
+ "Точка %d %s. Переставьте её.": "Bod %d %s. Přesuňte ho.",
+ "за краем карты, там игра не строит": "je mimo mapu, tam hra nestaví",
+ "в воде, а мосты выключены": "je ve vodě a mosty jsou vypnuté",
+ "стоит на здании или вплотную к нему": "stojí na budově nebo těsně u ní",
+ "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Úsek od (%.0f, %.0f) do (%.0f, %.0f) nelze udělat.",
+ "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Úseky vedené přímo: %d - mosty a tunely místo objížďky.",
+ "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Převýšení je tu na tento sklon příliš velké: byl by potřeba %.0f m násyp u (%.0f, %.0f). Přidejte body pro delší trasu nebo zvyšte sklon."
 }

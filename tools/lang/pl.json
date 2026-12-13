@@ -1047,5 +1047,12 @@
  "Ищу путь…": "Szukam trasy…",
  "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.": "Nie znaleziono trasy: zbyt strome zbocze albo woda, budynki lub drogi. Włącz mosty i tunele lub dodaj punkt pośredni.",
  "мосты через воду и лощины": "mosty nad wodą i dolinami",
- "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Gra nie przyjmuje bliższych mostów i tuneli dwóch linii: rozsunięto je na %.0f m."
+ "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Gra nie przyjmuje bliższych mostów i tuneli dwóch linii: rozsunięto je na %.0f m.",
+ "Точка %d %s. Переставьте её.": "Punkt %d %s. Przestaw go.",
+ "за краем карты, там игра не строит": "jest poza mapą, gra tam nie buduje",
+ "в воде, а мосты выключены": "jest w wodzie, a mosty są wyłączone",
+ "стоит на здании или вплотную к нему": "stoi na budynku lub tuż przy nim",
+ "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Nie da się wykonać odcinka od (%.0f, %.0f) do (%.0f, %.0f).",
+ "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Odcinki poprowadzone prosto: %d - mosty i tunele zamiast objazdu.",
+ "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Różnica wysokości jest tu za duża dla tego nachylenia: potrzebny byłby nasyp %.0f m przy (%.0f, %.0f). Dodaj punkty, by wydłużyć drogę, lub zwiększ nachylenie."
 }

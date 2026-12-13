@@ -1047,5 +1047,12 @@
  "Ищу путь…": "Route wird gesucht…",
  "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.": "Keine Route gefunden: Hang zu steil oder Wasser, Gebäude oder Straßen im Weg. Brücken und Tunnel einschalten oder einen Zwischenpunkt setzen.",
  "мосты через воду и лощины": "Brücken über Wasser und Täler",
- "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Näher nimmt das Spiel Brücken und Tunnel zweier Linien nicht an: Abstand auf %.0f m vergrößert."
+ "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Näher nimmt das Spiel Brücken und Tunnel zweier Linien nicht an: Abstand auf %.0f m vergrößert.",
+ "Точка %d %s. Переставьте её.": "Punkt %d %s. Bitte versetzen.",
+ "за краем карты, там игра не строит": "liegt außerhalb der Karte, dort baut das Spiel nicht",
+ "в воде, а мосты выключены": "liegt im Wasser und Brücken sind aus",
+ "стоит на здании или вплотную к нему": "steht auf einem Gebäude oder direkt daran",
+ "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Der Abschnitt von (%.0f, %.0f) nach (%.0f, %.0f) ist nicht möglich.",
+ "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Gerade geführte Abschnitte: %d - dort Brücken und Tunnel statt Umweg.",
+ "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Der Höhenunterschied ist für diese Steigung zu groß: es wäre ein %.0f m hoher Damm bei (%.0f, %.0f) nötig. Mehr Punkte für einen längeren Weg setzen oder die Steigung erhöhen."
 }

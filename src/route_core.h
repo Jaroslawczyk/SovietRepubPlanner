@@ -403,14 +403,15 @@ struct Finder {
 // ---------------------------------------------------------------------------------------------------------------- pieces
 struct Piece { float ax, az, bx, bz, ath, bth, ay, by; bool curve, bridge, tunnel; float level = NAN; bool pin = false; };   // level: both ends at this height (a station); pin: a point of the user's at the far end
 
-// moves -> pieces: equal curvature joined, arcs cut to 30 m, straights to 80 m, a bridge one straight piece
+// moves -> pieces: equal curvature joined, arcs cut to 60 m, straights to 80 m, a bridge one straight piece
 inline void Pieces(const std::vector<Move>& M, std::vector<Piece>& out) {
     size_t i = 0;
     while (i < M.size()) {
         size_t j = i + 1; float len = M[i].len;
         while (j < M.size() && M[j].type == M[i].type && M[j].type != 2 && fabsf(M[j].k - M[i].k) < 1e-6f && !(M[j].type == 1 && (M[j].len > 40 || M[i].len > 40))) len += M[j++].len;   // (a viaduct stays one)
         const Move& a = M[i];
-        const int n = a.type != 0 ? 1 : std::max(1, (int)ceilf(len / (a.k != 0 ? 30.0f : 80.0f) - 0.01f));
+        // (arcs of 60 m and 60 deg at most: cut every 30 m a turn showed every joint, user 2026-12-13)
+        const int n = a.type != 0 ? 1 : std::max({ 1, (int)ceilf(len / (a.k != 0 ? 60.0f : 80.0f) - 0.01f), (int)ceilf(fabsf(a.k) * len / 1.05f - 0.01f) });
         auto hAt = [&](float t) { float acc = 0; for (size_t m = i; m < j; ++m) { if (t <= acc + M[m].len + 0.01f) return M[m].h0 + (M[m].h1 - M[m].h0) * std::clamp((t - acc) / std::max(0.01f, M[m].len), 0.0f, 1.0f); acc += M[m].len; } return M[j - 1].h1; };
         float x = a.x, z = a.z, th = a.th;
         for (int q = 1; q <= n; ++q) {
@@ -532,7 +533,7 @@ inline std::vector<Piece> Offset(const std::vector<Piece>& P, float d) {
 
 // ---------------------------------------------------------------------------------------------------------------- route
 struct Stop { float x, z, dir = NAN, level = NAN; int kind = 0; };   // kind 0 routed to, 1 a straight piece, 2 through a station
-struct Result { std::vector<Piece> pieces; std::vector<char> skip; int eased = 0, expanded = 0; float gMax = 0, cut = 0; };   // eased: 2 deeper earthworks, 3 steeper, 4 much deeper, 5 crosses itself; gMax / cut: the limits used
+struct Result { std::vector<Piece> pieces; std::vector<char> skip; int eased = 0, expanded = 0; float gMax = 0, cut = 0; int failed = 0, direct = 0; };   // failed: the stop it did not reach; direct: legs led straight   // eased: 2 deeper earthworks, 3 steeper, 4 much deeper, 5 crosses itself; gMax / cut: the limits used
 
 // The route through its stops. makeGrid(grid, points) fills the map round them; ground(x, z) is the terrain height.
 // A free point (no heading given) is found on the way to the next one - so the turn at it suits where the route goes on -
@@ -599,7 +600,22 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
             if (ok && relax >= 2) r.eased = std::max(r.eased, relax);
             if (ok) { r.gMax = std::max(r.gMax, leg.gMax); r.cut = std::max(r.cut, leg.maxCut); }
         }
-        if (!ok || part.empty()) return false;
+        if ((!ok || part.empty()) && !(o.stop && *o.stop)) {
+            // the leg led straight (user 2026-12-13: "the railway will not build"): the ground ignored, only houses, turns
+            // and water; an even climb to the point - viaducts and tunnels then keep the earthworks low
+            Grid grid; const std::vector<Pose> pts{ from, { w.x, w.z, w.dir } }; makeGrid(grid, pts);
+            for (auto& v : grid.h) v = v < o.waterY ? o.waterY - 2 : o.waterY + 1;
+            Opt d = o; d.deep = true; d.cross = true; d.tunnels = false; d.bridges = true; d.maxCut = d.maxFill = 1000; d.greed = 2.5f;
+            for (auto& v : grid.dir) v = 0;     // (crossing anything at any angle)
+            const Past none; Finder F(grid, d, none); F.start = from; F.hStart = o.waterY + 1; F.goal = { w.x, w.z, w.dir }; F.hGoal = NAN;
+            via = false; part.clear(); ok = F.Run(part); r.expanded += F.expanded;
+            if (ok && !part.empty()) {
+                const float end = std::isnan(w.level) ? onGround(w.x, w.z) : w.level; float len = 0, at = 0; for (auto& m : part) len += m.len;
+                for (auto& m : part) { m.h0 = h0 + (end - h0) * at / std::max(1.0f, len); at += m.len; m.h1 = h0 + (end - h0) * at / std::max(1.0f, len); }
+                ++r.direct; r.cut = std::max(r.cut, d.maxCut); r.gMax = std::max(r.gMax, fabsf(end - h0) / std::max(1.0f, len) * 1.05f);
+            }
+        }
+        if (!ok || part.empty()) { r.failed = (int)k; return false; }
         if (via) { size_t n = 0; while (n < part.size() && !part[n].via) ++n;                  // only up to the point
             while (n + 1 < part.size() && part[n].type == 1 && part[n + 1].type == 1) ++n;      // (a bridge is kept whole)
             if (n < part.size()) part.resize(n + 1); }
@@ -625,7 +641,7 @@ template <class MakeGrid, class Ground>
 bool Route(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Ground ground, Result& r) {
     const bool ok = RouteOnce(S, o, makeGrid, ground, r, true);
     if (ok && r.eased < 5) return true;
-    Result p; if (!RouteOnce(S, o, makeGrid, ground, p, false) || (ok && p.eased >= r.eased)) return ok;
+    Result p; if (!RouteOnce(S, o, makeGrid, ground, p, false) || (ok && p.eased >= r.eased)) { if (!ok && !r.failed) r.failed = p.failed; return ok; }
     p.expanded += r.expanded; r = p; return true;
 }
 }
