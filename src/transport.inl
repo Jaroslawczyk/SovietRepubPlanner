@@ -727,6 +727,7 @@ static void InfMakeRoute(bool wait = false) {
     o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
     o.maxCut = o.maxFill = M.maxCut; o.cellK = 18;
     if (shortest) { o.maxCut = o.maxFill = g_infShortCut; o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; }   // earthworks almost free: length decides
+    o.fillCap = shortest ? g_infShortCut : 10.0f; o.maxFill = std::min(o.maxFill, o.fillCap);   // (no banks: bridges, user 2026-12-13)
     o.tDepth = std::max(8.0f, o.maxCut); o.stop = &job->stop;
     job->nodes = nodes; job->roads = roads; job->ob = InfReadObstacles(); job->railNet = railNet; job->joinStart = joinStart; job->joinEnd = joinEnd;
     job->D = D; job->t0 = GetTickCount(); job->key = InfKey();
@@ -750,14 +751,14 @@ static void InfRouteTick() {
 }
 static void InfRouteDone(InfSearch& s) {
     rc::Result& res = s.res; rc::Opt o = s.o; o.stop = nullptr;
-    const float D = s.D; const bool railNet = s.railNet, joinStart = s.joinStart, joinEnd = s.joinEnd; const std::vector<rc::Stop>& nodes = s.nodes;
+    float D = s.D; const bool railNet = s.railNet, joinStart = s.joinStart, joinEnd = s.joinEnd; const std::vector<rc::Stop>& nodes = s.nodes;
     const DWORD t0 = s.t0;
-    if (!s.found) { g_infNote = T("Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную."); Log("infrastructure: no way, %lu ms", GetTickCount() - t0); return; }
+    if (!s.found) { g_infNote = T("Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку."); Log("infrastructure: no way, %lu ms", GetTickCount() - t0); return; }
     std::vector<rc::Piece>& P = res.pieces; std::vector<char>& skip = res.skip; const int expanded = res.expanded;
     std::string eased = res.eased >= 4 || res.eased == 2 ? T("Склон крутой: выемки и насыпи глубже обычных.") : "";
     if (res.gMax > o.gMax * 1.01f) { if (!eased.empty()) eased += "\n"; eased += T("Склон слишком крутой: уклон увеличен."); }
     if (P.empty()) return;
-    o.gMax = res.gMax; o.maxCut = o.maxFill = res.cut;     // the limits the search used
+    o.gMax = res.gMax; o.maxCut = res.cut; o.maxFill = o.fillCap;     // the limits the search used
     auto heights = [&](std::vector<rc::Piece>& L, float side, float under) {     // under: a line sharing the tunnel mouths
         std::vector<float> gy(L.size() + 1);
         for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(L, i, side, x, z); gy[i] = eng::TerrainHeight(x, z);
@@ -766,7 +767,16 @@ static void InfRouteDone(InfSearch& s) {
         return gy;
     };
     {   std::vector<float> gy = heights(P, 0, g_infParallel && g_infUnifiedBed ? D : 0.0f);
-        rc::Tunnels(o, P, gy, &skip); }      // a mountain is not dug away
+        rc::Tunnels(o, P, gy, &skip);       // a mountain is not dug away
+        rc::Viaducts(o, P, gy, &skip); }    // and a valley is not filled up
+    // two railway bridges or tunnels side by side need room: 6 m apart one was refused, 12 m all six bridges built (in
+    // game 2026-12-13). Roads: a wider gap did not help - their second bridge is often refused (not solved)
+    bool wider = false;
+    if (g_infParallel) {
+        bool br = false, tn = false; for (auto& q : P) { br = br || q.bridge; tn = tn || q.tunnel; }
+        const float need = railNet && (br || tn) ? 12.0f : 0.0f;
+        if (D < need) { D = need; wider = true; }
+    }
     auto toPiece = [&](const rc::Piece& q) {
         V3 a{ q.ax, eng::TerrainHeight(q.ax, q.az), q.az }, b{ q.bx, eng::TerrainHeight(q.bx, q.bz), q.bz };
         InfPiece pc{ a, b, q.ay - a.y, q.by - b.y, q.bridge, q.tunnel };
@@ -831,6 +841,7 @@ static void InfRouteDone(InfSearch& s) {
         for (auto& p : g_infRoute) if (!p.bridge && !p.tunnel) for (float h : { p.ha, p.hb }) { fill = std::max(fill, h); cut = std::max(cut, -h); }
         char e[160]; snprintf(e, sizeof(e), T("Земляные работы: насыпь до %.1f м, выемка до %.1f м"), fill, cut); g_infNote += "\n"; g_infNote += e; }
     if (!eased.empty()) g_infNote += "\n" + eased;
+    if (wider) { char w[200]; snprintf(w, sizeof(w), T("Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м."), D); g_infNote += "\n"; g_infNote += w; }
     float lo = 1e9f, hi = -1e9f; for (auto& q : P) { lo = std::min(lo, q.ay); hi = std::max(hi, q.ay); }
     Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, stations %d, joins %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined, g_infNet, lo, hi);
 }
@@ -1069,6 +1080,7 @@ static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, s
 // buildings and the game's other lines stay. Route and interchange pieces keep their designed heights.
 static const float kBedSlope = 1.5f;
 static std::vector<eng::InstantJob> g_tunnels, g_tunRest; static bool g_tunWait = false;   // tunnels built first, the rest after
+static std::vector<V3> g_bedExtra;   // platforms the next bed levels too (x, height, z)
 struct BedSample { float x, z, dx, dz, y; }; static std::vector<BedSample> g_bedSamples;   // the grade at piece middles (test DistrictPlanner.bedcheck)
 static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     float ox = 0, oz = 0, step = 0;
@@ -1119,7 +1131,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     // texel targets: the grade of the nearest point inside its bed; beyond it, the natural ground held within the slopes
     // of every point of the grade line near
     struct Cell { float d, y, flat, lo, hi; };
-    std::map<std::pair<int, int>, Cell> cells;
+    std::map<std::pair<int, int>, Cell> cells; std::map<std::pair<int, int>, float> under;   // under: ground poking through a bridge
     V3 tPrev{ 0, 0, 0 }, endPrev{ 1e9f, 0, 1e9f }; int beds = 0;
     g_bedSamples.clear();
     for (size_t i = 0; i < jobs.size(); ++i) {
@@ -1141,7 +1153,12 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
                 for (int cz = (int)ceilf((P.z - reach - oz) / step); cz <= (int)floorf((P.z + reach - oz) / step); ++cz) {
                     const float d = hypotf(ox + cx * step - P.x, oz + cz * step - P.z);
                     if (d > reach) continue;
-                    if (bridge) continue;   // (nothing under a bridge: digging sank the low banks and the game refused it - 'ends on water')
+                    if (bridge) {   // only cut, never fill: digging sank the low banks and the game refused it
+                        // at the ends down to the deck (the second bridge of a pair was refused where its side of the
+                        // slope stood 5..11 m above the deck, 2026-12-13), between them well under it
+                        const bool mid = std::min(t, 1 - t) * L > 15; const float to = mid ? y - 4 : y, g = eng::TerrainHeight(ox + cx * step, oz + cz * step);
+                        if (g > (mid ? y - 3 : y + 0.3f)) { auto u = under.emplace(std::make_pair(cx, cz), to).first; u->second = std::min(u->second, to); }
+                        continue; }
                         auto f = cells.emplace(std::make_pair(cx, cz), Cell{ 1e9f, y, flat, -1e9f, 1e9f }).first; Cell& c = f->second;
                         if (d < c.d) { c.d = d; c.y = y; c.flat = flat; }
                         const float rise = std::max(0.0f, d - flat) / kBedSlope;
@@ -1161,7 +1178,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         for (auto& t : g_tunnels) {     // the cover over a tunnel is not dug away
             const float L = std::max(1.0f, hypotf(t.b.x - t.a.x, t.b.z - t.a.z)), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L;
             const float along = (x - t.a.x) * ux + (z - t.a.z) * uz;
-            if (y < g && along > 8 && along < L - 8 && fabsf((x - t.a.x) * uz - (z - t.a.z) * ux) < 13) return;
+            if (y < g && along > 15 && along < L - 15 && fabsf((x - t.a.x) * uz - (z - t.a.z) * ux) < 13) return;
         }
         fill = std::max(fill, y - g); cut = std::max(cut, g - y);
         lv.push_back({ x, y, z }); };
@@ -1180,10 +1197,10 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     for (auto& t : g_tunnels) for (int e = 0; e < 2; ++e) {
         const V3 &P = e ? t.b : t.a, &Q = e ? t.a : t.b; const float y = (e ? t.hb : t.ha) - 0.2f;
         const float L = std::max(1.0f, hypotf(Q.x - P.x, Q.z - P.z)), ux = (Q.x - P.x) / L, uz = (Q.z - P.z) / L;
-        for (int cx = (int)ceilf((P.x - 20 - ox) / step); cx <= (int)floorf((P.x + 20 - ox) / step); ++cx)
-            for (int cz = (int)ceilf((P.z - 20 - oz) / step); cz <= (int)floorf((P.z + 20 - oz) / step); ++cz) {
+        for (int cx = (int)ceilf((P.x - 28 - ox) / step); cx <= (int)floorf((P.x + 28 - ox) / step); ++cx)
+            for (int cz = (int)ceilf((P.z - 28 - oz) / step); cz <= (int)floorf((P.z + 28 - oz) / step); ++cz) {
                 const float x = ox + cx * step, z = oz + cz * step, along = (x - P.x) * ux + (z - P.z) * uz;
-                if (along < -14 || along > 7 || fabsf((x - P.x) * uz - (z - P.z) * ux) > 11) continue;
+                if (along < -20 || along > 14 || fabsf((x - P.x) * uz - (z - P.z) * ux) > 13) continue;
                 if (eng::TerrainHeight(x, z) > y && !(eng::Occupied(x, z) & 1)) mouth[{ cx, cz }] = y;
             }
     }
@@ -1203,6 +1220,11 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         if (d > 5 && g < 0) continue;                                       // and the water beside
         put(c.first.first, c.first.second, y);
     }
+    for (auto& u : under) { const float x = ox + u.first.first * step, z = oz + u.first.second * step;
+        if (!cells.count(u.first) && !mouth.count(u.first) && !nearLine(x, z, 6)) put(u.first.first, u.first.second, u.second); }
+    for (auto& p : g_bedExtra) { const std::pair<int, int> k{ (int)lroundf((p.x - ox) / step), (int)lroundf((p.z - oz) / step) };
+        if (!cells.count(k) && !mouth.count(k) && !under.count(k) && !nearLine(p.x, p.z, 6)) put(k.first, k.second, p.y); }
+    g_bedExtra.clear();
     Log("bed: %d pieces, %d joints, %d texels (fill up to %.1f m, cut up to %.1f m), %d at tunnel mouths", beds, (int)N.size(), (int)lv.size(), fill, cut, (int)mouth.size());
     // trees on ground that moves go (user 2026-12-13: trees were left hanging in the air)
     std::map<int, std::vector<int>> rows;
@@ -1670,7 +1692,7 @@ void InfPanel() {
             ImGui::EndCombo();
         }
     }
-    if (ImGui::Checkbox(T("мосты через воду"), &g_infBridgeOn)) g_infRoute.clear();
+    if (ImGui::Checkbox(T("мосты через воду и лощины"), &g_infBridgeOn)) g_infRoute.clear();
     if (g_infBridgeOn) { if (g_infNet == 0) kindCombo(T("мост"), g_infBridgeKind, kInfBridgeKinds, INF_N(kInfBridgeKinds)); else {   // only the bridges that suit the track (metro / overhead wire / plain)
         int first, n; InfRailBridgeRange(first, n); const int was = (int)(&InfRailBridge() - kInfRailBridges) - first; int cur = was;
         kindCombo(T("мост"), cur, kInfRailBridges + first, n);

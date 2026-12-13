@@ -36,6 +36,11 @@ int main(int argc, char** argv) {
     if (const char* e = getenv("RT_GREED")) o.greed = (float)atof(e);
     if (const char* e = getenv("RT_CELL")) o.cellK = (float)atof(e);
     if (const char* e = getenv("RT_HEAD")) o.headK = atoi(e);
+    if (const char* e = getenv("RT_FILL")) o.fillCap = (float)atof(e);
+    if (getenv("RT_NOBRIDGE")) o.bridges = false;
+    if (const char* e = getenv("RT_VW")) o.viaductW = (float)atof(e);
+    if (const char* e = getenv("RT_DEEPG")) o.greed = (float)atof(e);
+    o.maxFill = std::min(o.maxFill, o.fillCap);
     std::vector<rc::Stop> S; for (int i = 5; i + 1 < argc; i += 2) S.push_back({ (float)atof(argv[i]), (float)atof(argv[i + 1]) });
     o.waterY = getenv("RT_WATER") ? (float)atof(getenv("RT_WATER")) : 1.0f;   // (as the mod: bridge ends on firm ground)
     rc::Result res;
@@ -59,10 +64,11 @@ int main(int argc, char** argv) {
     if (res.eased) printf("eased %d\n", res.eased);
     std::vector<rc::Piece>& P = res.pieces; int fails = 0;
     std::vector<float> gy(P.size() + 1); for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(P, i, 0, x, z); gy[i] = Height(x, z); }
-    o.gMax = res.gMax; o.maxCut = o.maxFill = res.cut;          // (as the mod: the limits the search used)
+    o.gMax = res.gMax; o.maxCut = res.cut; o.maxFill = o.fillCap;          // (as the mod: the limits the search used)
     rc::Profile(o, P, gy);
     const float low = o.waterY + 0.3f, endA = fabsf(P.front().ay - std::max(gy.front(), low)), endB = fabsf(P.back().by - std::max(gy.back(), low));
     rc::Tunnels(o, P, gy);
+    rc::Viaducts(o, P, gy);
     const std::vector<rc::Piece> P2 = D != 0 ? rc::Offset(P, D) : std::vector<rc::Piece>{};
 
     float len = 0, grade = 0, minR = 1e9f, cut = 0, fill = 0, g1 = 0, gap = 0; int shortP = 0, arcs = 0, bridges = 0, tunnels = 0; float tunnelM = 0, turnM = 0;
@@ -120,6 +126,11 @@ int main(int argc, char** argv) {
         if (getenv("RT_GRADE")) printf("  bridge (%.0f,%.0f) %.2f -> (%.0f,%.0f) %.2f\n", p.ax, p.az, Height(p.ax, p.az), p.bx, p.bz, Height(p.bx, p.bz)); }
     printf("ends off the ground %.2f / %.2f m, limits used: grade %.1f %%, cut %.1f m; tunnels %d (%.0f m), turning %.0f deg/km\n", endA, endB, o.gMax * 100, o.maxCut, tunnels, tunnelM, turnM * 57.3f / std::max(0.1f, len / 1000));
     fails += endA > 0.05f; fails += endB > 0.05f;
+    float bridgeM = 0; int high = 0;
+    for (auto& p : P) { if (p.bridge) bridgeM += hypotf(p.bx - p.ax, p.bz - p.az);
+        else if (!p.tunnel) for (int q = 0; q <= 4; ++q) high += p.ay + (p.by - p.ay) * q / 4 - Height(p.ax + (p.bx - p.ax) * q / 4, p.az + (p.bz - p.az) * q / 4) > o.fillCap + 4; }
+    printf("bridges %.0f m, points on a bank over the limit: %d\n", bridgeM, high);
+    fails += high > 0;
     printf("crossings %d, loops %d, points missed %d, bridge ends in water %d\n", crossings, loops, missed, wetEnds);
     fails += crossings > 0; fails += loops > 0; fails += missed > 0; fails += wetEnds > 0;
     if (fails) printf("FAILED %d checks\n", fails);

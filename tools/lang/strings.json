@@ -2176,8 +2176,8 @@
   "en": "The shortest way: hills are cut, hollows filled; how steep and how deep - with the sliders below."
  },
  {
-  "ru": "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную.",
-  "en": "No route found: the slope is too steep, or water, buildings or roads are in the way. Put the points further apart or add one in between."
+  "ru": "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.",
+  "en": "No route found: the slope is too steep, or water, buildings or roads are in the way. Turn on bridges and tunnels, or add a point in between."
  },
  {
   "ru": "Склон крутой: выемки и насыпи глубже обычных.",
@@ -2190,6 +2190,10 @@
  {
   "ru": "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d",
   "en": "Route: %.0f m, %d pieces, steepest grade %.1f %%, embankments %d, cuttings %d, bridges %d, tunnels %d, stations %d, junctions %d"
+ },
+ {
+  "ru": "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.",
+  "en": "The game refuses bridges and tunnels of two lines any closer: the lines are %.0f m apart."
  },
  {
   "ru": "односторонние дороги, где нужно",
@@ -2248,8 +2252,8 @@
   "en": "Railway"
  },
  {
-  "ru": "мосты через воду",
-  "en": "bridges over water"
+  "ru": "мосты через воду и лощины",
+  "en": "bridges over water and valleys"
  },
  {
   "ru": "мост",

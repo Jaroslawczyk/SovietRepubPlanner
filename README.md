@@ -150,7 +150,8 @@ did not fit.
   as close as 12 m).
   The *straight through* mode takes the shortest way: deep cuts and high fills, with sliders for the grade and depth.
   The route ends at the height of your points. A straight stretch that would need a deep cut becomes a tunnel (if
-  tunnels are on). If there is no way within the mode's limits, the mod still finishes the route and tells the depth.
+  tunnels are on). Banks stay under 10 m: a valley gets a bridge, and without bridges the route goes down and
+  up. If there is no way within the mode's limits, the mod still finishes the route and tells the depth.
   The search does not stall the game. Trees on reshaped ground are removed.
   An interchange can be dragged with the mouse: moved, turned, resized, and reshaped joint by joint.
 - **Infrastructure → Traffic** — junctions and streets of the game's own traffic, by clicks on the map:

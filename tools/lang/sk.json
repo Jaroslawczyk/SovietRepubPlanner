@@ -1044,5 +1044,8 @@
  "Тяните — угол пересечения": "Ťahaním nastavíte uhol kríženia",
  "Тяните — размер": "Ťahaním zmeníte veľkosť",
  "Тяните — изменить форму": "Ťahaním zmeníte tvar",
- "Ищу путь…": "Hľadám trasu…"
+ "Ищу путь…": "Hľadám trasu…",
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.": "Trasa sa nenašla: svah je príliš strmý alebo v ceste stojí voda, budovy či cesty. Zapnite mosty a tunely alebo pridajte medzibod.",
+ "мосты через воду и лощины": "mosty cez vodu a údolia",
+ "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Bližšie mosty a tunely dvoch liniek hra neprijme: linky sú %.0f m od seba."
 }

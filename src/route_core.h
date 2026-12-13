@@ -34,7 +34,8 @@ struct Opt {
     float sep = 40;                             // axis distance to the route's own earlier legs
     bool bridges = true, tunnels = false;
     bool deep = false;                          // any depth (heights told apart by themselves, not by the ground)
-    bool free = false;                          // the hills ignored (the last try): only length, turns, grade, water and houses
+    float fillCap = 10;                         // no bank higher than this, ever (user 2026-12-13): deeper - a bridge or the way down and up
+    float viaductW = 1;                         // what a metre of bridge over dry land costs beside road
     float tDepth = 8;                           // a straight cut deeper than this for 80 m becomes a tunnel
     bool cross = false;                         // the route may cross itself on one level (only when there is no other way)
     float portal = -4;                           // tunnel ends: metres under the ground
@@ -110,17 +111,17 @@ struct Finder {
             const bool w = gy < o.waterY || gy2 < o.waterY;
             if (w) { if (!o.bridges) return false; wet = true; }
             const float remain = toGoal < 0 ? -1.0f : toGoal + len - dl * i;
-            float nh = w ? std::max(hh, o.waterY + 0.5f) : std::clamp(o.free ? hGoal : gy, hh - o.gMax * dl, hh + o.gMax * dl);
+            float nh = w ? std::max(hh, o.waterY + 0.5f) : std::clamp(gy, hh - o.gMax * dl, hh + o.gMax * dl);
             if (remain >= 0) nh = std::clamp(nh, hTo - o.gMax * remain, hTo + o.gMax * remain);
             if (fabsf(nh - hh) > o.gMax * dl * 1.3f + 0.05f) return false;
             const float cut = gy - nh, fill = nh - gy;
             // (at the very ends the road meets the ground as it is)
             const bool nearEnd = hypotf(px - start.x, pz - start.z) < 40 || hypotf(px - goal.x, pz - goal.z) < 40;
-            if (!w && !nearEnd && !o.deep && (cut > (o.tunnels ? std::max(o.maxCut, 1 - o.portal) : o.maxCut) || fill > o.maxFill)) return false;   // (out of a tunnel mouth)
+            if (!w && !nearEnd && ((!o.deep && cut > (o.tunnels ? std::max(o.maxCut, 1 - o.portal) : o.maxCut)) || fill > o.maxFill)) return false;   // (cut: out of a tunnel mouth)
             // the bench across the slope: ground 8 m aside against the road's height (a shelf cut into a steep side)
             float cross = 0;
-            if (!w && !o.free) for (float a : { -8.0f, 8.0f }) cross += fabsf(g.at(px - sinf(pt) * a, pz + cosf(pt) * a) - nh);
-            const float d = w || o.free ? 0 : (fabsf(cut) + 0.25f * cross) / 5, gr = fabsf(nh - hh) / dl;
+            if (!w) for (float a : { -8.0f, 8.0f }) cross += fabsf(g.at(px - sinf(pt) * a, pz + cosf(pt) * a) - nh);
+            const float d = w ? 0 : (fabsf(cut) + 0.25f * cross) / 5, gr = fabsf(nh - hh) / dl;
             cost += dl * (1 + o.wCut * d * d * 0.5f + o.wSlope * gr * gr + ((g.f[c] & 2) ? o.roadW : 0) + ((g.f[c] & 4) ? o.wireW : 0) + (w ? o.waterW : 0) + Noise(px, pz));
             hh = nh;
         }
@@ -133,7 +134,7 @@ struct Finder {
         if (past.near(ex, ez, hh, o.sep, past.total + sAt + len, back, o.cross)) return false;
         for (int j = parent; j >= 0;) {
             const Node& m = N[j]; float d = hypotf(ex - m.x, ez - m.z);
-            if (m.type == 2 && m.parent >= 0) {      // a tunnel is a long stretch with a node at each end only
+            if (m.parent >= 0 && m.s - N[m.parent].s > 40) {      // a tunnel / viaduct is a long stretch with a node at each end only
                 const Node& p = N[m.parent]; const float dx = m.x - p.x, dz = m.z - p.z, t = std::clamp(((ex - p.x) * dx + (ez - p.z) * dz) / std::max(1.0f, dx * dx + dz * dz), 0.0f, 1.0f);
                 d = hypotf(ex - p.x - dx * t, ez - p.z - dz * t);
             }
@@ -142,7 +143,7 @@ struct Finder {
                 if (d < need) return false;
             }
             int skip = std::max(1, (int)((d - o.sep - 30) / ds));    // (the way cannot close in faster than ds a node)
-            while (skip-- && j >= 0) { j = N[j].parent; if (j >= 0 && N[j].type == 2) break; }
+            while (skip-- && j >= 0) { j = N[j].parent; if (j >= 0 && N[j].parent >= 0 && N[j].s - N[N[j].parent].s > 40) break; }
         }
         h1 = hh; return true;
     }
@@ -310,8 +311,8 @@ struct Finder {
 
     // a tunnel from node i: not right after another one (the way could not get from one mouth's depth to the next's) and
     // not over or under the route itself
-    bool TunnelRoom(int i, const Node& a, float TL, float he) const {
-        for (int j = i; j >= 0 && a.s - N[j].s < 10 / o.gMax; j = N[j].parent) if (N[j].type == 2) return false;
+    bool TunnelRoom(int i, const Node& a, float TL, float he, bool mouth = true) const {
+        for (int j = i; mouth && j >= 0 && a.s - N[j].s < 10 / o.gMax; j = N[j].parent) if (N[j].type == 2) return false;
         const float back = std::max(3.2f * o.rMin, o.sep * 2);
         for (float t = 24; t < TL + 24; t += 24) {
             const float u = std::min(t, TL), x = a.x + cosf(a.th) * u, z = a.z + sinf(a.th) * u;
@@ -378,6 +379,22 @@ struct Finder {
                     N.push_back({ x, z, a.th, he, a.g + TL * (1 + o.tunnelW), a.s + TL, 0, i, 2, a.passed });
                     q.push({ N.back().g + H(x, z, he, a.passed != 0), (int)N.size() - 1 });
                 }
+            // viaducts (user 2026-12-13: "a bridge, or down and up by serpentines - not a 100 m bank"): straight on over a
+            // valley the road cannot follow, from the ground to the ground
+            if (o.bridges && a.k == 0 && a.type == 0 && fabsf(a.h - g.at(a.x, a.z)) < 3 && (a.h - g.at(a.x + cosf(a.th) * 60, a.z + sinf(a.th) * 60) > o.maxFill || a.h - g.at(a.x + cosf(a.th) * 120, a.z + sinf(a.th) * 120) > o.maxFill))
+                for (float TL = 96; TL <= 900; TL += TL < 300 ? 48.0f : 96.0f) {
+                    const float x = a.x + cosf(a.th) * TL, z = a.z + sinf(a.th) * TL; const int c = g.idx(x, z); if (c < 0 || (g.f[c] & 1)) continue;
+                    const float ge = g.at(x, z), he = std::clamp(ge, a.h - o.gMax * TL, a.h + o.gMax * TL); if (ge < o.waterY || fabsf(ge - he) > 2) continue;       // (both ends on the ground)
+                    bool ok = TunnelRoom(i, a, TL, he, false); float depth = 0;
+                    for (float t = 12; t < TL && ok; t += 12) {
+                        const float px = a.x + cosf(a.th) * t, pz = a.z + sinf(a.th) * t, under = a.h + (he - a.h) * t / TL - g.at(px, pz); const int cu = g.idx(px, pz);
+                        ok = cu >= 0 && !(g.f[cu] & 1) && under > -2 && (g.dir.empty() || !g.dir[cu] || under >= 10);     // (10 m over a road under it)
+                        depth = std::max(depth, under);
+                    }
+                    if (!ok || depth < o.maxFill) continue;
+                    N.push_back({ x, z, a.th, he, a.g + TL * (1 + o.viaductW), a.s + TL, 0, i, 1, a.passed });
+                    q.push({ N.back().g + H(x, z, he, a.passed != 0), (int)N.size() - 1 });
+                }
         }
         return false;
     }
@@ -391,7 +408,7 @@ inline void Pieces(const std::vector<Move>& M, std::vector<Piece>& out) {
     size_t i = 0;
     while (i < M.size()) {
         size_t j = i + 1; float len = M[i].len;
-        while (j < M.size() && M[j].type == M[i].type && M[j].type != 2 && fabsf(M[j].k - M[i].k) < 1e-6f) len += M[j++].len;
+        while (j < M.size() && M[j].type == M[i].type && M[j].type != 2 && fabsf(M[j].k - M[i].k) < 1e-6f && !(M[j].type == 1 && (M[j].len > 40 || M[i].len > 40))) len += M[j++].len;   // (a viaduct stays one)
         const Move& a = M[i];
         const int n = a.type != 0 ? 1 : std::max(1, (int)ceilf(len / (a.k != 0 ? 30.0f : 80.0f) - 0.01f));
         auto hAt = [&](float t) { float acc = 0; for (size_t m = i; m < j; ++m) { if (t <= acc + M[m].len + 0.01f) return M[m].h0 + (M[m].h1 - M[m].h0) * std::clamp((t - acc) / std::max(0.01f, M[m].len), 0.0f, 1.0f); acc += M[m].len; } return M[j - 1].h1; };
@@ -426,7 +443,9 @@ inline void Profile(const Opt& o, std::vector<Piece>& P, const std::vector<float
     auto hold = [&](size_t i, float v) { fix[i] = 1; h[i] = v; };
     hold(0, std::max(gy[0], low)); hold(n - 1, std::max(gy[n - 1], low));   // the ends where the user put them: on the ground
     for (size_t i = 0; i < P.size(); ++i) {
-        if (P[i].bridge) { hold(i, std::max(gy[i], low)); hold(i + 1, std::max(gy[i + 1], low)); }
+        // (an end on dry land within 2 m of the ground stays at the way's own height: two viaducts 28 m apart, each held
+        // to its own bank, made a 16 % step between them)
+        if (P[i].bridge) for (size_t e = 0; e < 2; ++e) { const float g = gy[i + e], y = e ? P[i].by : P[i].ay; hold(i + e, g > low + 1 ? std::clamp(y, g - 2, g + 2) : std::max(g, low)); }
     }
     for (size_t i = 0; i < P.size(); ++i) if (!std::isnan(P[i].level)) { hold(i, P[i].level); hold(i + 1, P[i].level); }
     // the room the held joints leave the others: within the grade of each of them
@@ -483,6 +502,27 @@ inline void Tunnels(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy,
         if (skip) skip->erase(skip->begin() + i + 1, skip->begin() + j);
     }
 }
+// a straight stretch on a bank higher than fillCap becomes one bridge, from where the road is on the ground to where it is
+// again (900 m at most). Call after Profile, as Tunnels
+inline void Viaducts(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy, std::vector<char>* skip = nullptr) {
+    if (!o.bridges) return;
+    auto fill = [&](size_t j) { return (j < P.size() ? P[j].ay : P.back().by) - gy[j]; };
+    auto straight = [&](size_t i) { return !P[i].curve && !P[i].tunnel && std::isnan(P[i].level) && (!skip || !(*skip)[i]); };
+    for (size_t i = 0; i < P.size(); ++i) {
+        if (!straight(i) || fill(i) > 2) continue;
+        size_t j = i, end = i; float len = 0; bool high = false;
+        while (j < P.size() && straight(j) && fabsf(Wrap(P[j].ath - P[i].ath)) < 0.02f) {
+            len += hypotf(P[j].bx - P[j].ax, P[j].bz - P[j].az); if (len > 900) break;
+            ++j; high = high || fill(j) > o.fillCap;
+            if (fill(j) <= 2) { if (high) end = j; break; }
+        }
+        if (end <= i) continue;
+        Piece t = P[i]; const Piece& z = P[end - 1];
+        t.bx = z.bx; t.bz = z.bz; t.bth = z.bth; t.by = z.by; t.bridge = true; t.pin = false;
+        P[i] = t; P.erase(P.begin() + i + 1, P.begin() + end); gy.erase(gy.begin() + i + 1, gy.begin() + end);
+        if (skip) skip->erase(skip->begin() + i + 1, skip->begin() + end);
+    }
+}
 // the line d metres to the left: arcs stay arcs round the same centres
 inline std::vector<Piece> Offset(const std::vector<Piece>& P, float d) {
     std::vector<Piece> o = P;
@@ -536,21 +576,19 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
         std::vector<Move> part; bool ok = false, via = false; Opt leg = o;
         for (int relax = 0; relax < 6 && !ok; ++relax) {
             if (relax == 1 && !ahead) continue;             // (1: without looking ahead)
-            if (relax == 2) { leg.maxCut *= 1.6f; leg.maxFill *= 1.6f; }
+            if (relax == 2) { leg.maxCut *= 1.6f; leg.maxFill = o.fillCap; }
             if (relax == 3) leg.gMax *= 1.35f;
-            // the point is always reached: any depth along the ground first, then the hills ignored - a smooth line round
-            // houses and water, as long as the climb needs; the depth becomes cuts, or tunnels where allowed
-            if (relax >= 4) { leg.deep = true; leg.maxCut = leg.maxFill = 1000; leg.wCut = std::min(leg.wCut, 0.02f); leg.greed = std::max(leg.greed, 2.5f); }
-            if (relax == 5) leg.free = true;
+            // last: cuts as deep as it takes (tunnels where they can be) - the bank stays low: bridges, or down and up
+            if (relax >= 4) { leg.deep = true; leg.maxCut = 1000; leg.maxFill = o.fillCap; leg.wCut = std::min(leg.wCut, 0.02f); leg.greed = std::max(leg.greed, 2.5f); }
             if (relax == 5) leg.cross = true;
-            float hFree = w.level;      // free: a point on the way too high to climb to is passed below; the last resort is a steeper line
-            if (leg.deep && std::isnan(w.level)) {
+            float hFree = w.level;
+            if (leg.deep && std::isnan(w.level)) {      // a point too high to climb to is passed below; the last resort is a steeper line
                 const float d = std::max(50.0f, hypotf(w.x - from.x, w.z - from.z)), end = onGround(w.x, w.z);
                 if (k + 1 < S.size()) hFree = std::clamp(end, h0 - o.gMax * d, h0 + o.gMax * d);
                 else if (relax == 5) leg.gMax = std::max(leg.gMax, 1.1f * fabsf(end - h0) / d);
             }
             via = ahead && relax == 0;
-            leg.maxNodes = via ? 150000 : relax < 2 ? std::min(o.maxNodes, 350000) : relax < 4 ? std::min(o.maxNodes, 120000) : relax == 4 ? std::min(o.maxNodes, 1000000) : o.maxNodes;   // (a hopeless try must not cost many seconds)
+            leg.maxNodes = via ? 150000 : relax < 2 ? std::min(o.maxNodes, 350000) : relax < 4 ? std::min(o.maxNodes, 120000) : relax == 4 ? std::min(o.maxNodes, 500000) : std::min(o.maxNodes, 900000);   // (a hopeless try must not cost many seconds)
             const Pose to = via ? Pose{ S[k + 1].x, S[k + 1].z, S[k + 1].dir } : Pose{ w.x, w.z, w.dir };
             const float hTo = via ? S[k + 1].level : w.level;
             Grid grid; std::vector<Pose> pts{ from, to }; if (via) pts.push_back({ w.x, w.z, NAN }); makeGrid(grid, pts);

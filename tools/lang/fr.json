@@ -1044,5 +1044,8 @@
  "Тяните — угол пересечения": "Glisser pour régler l'angle de croisement",
  "Тяните — размер": "Glisser pour redimensionner",
  "Тяните — изменить форму": "Glisser pour changer la forme",
- "Ищу путь…": "Recherche d'un tracé…"
+ "Ищу путь…": "Recherche d'un tracé…",
+ "Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Включите мосты и тоннели или добавьте промежуточную точку.": "Aucun tracé : pente trop forte, ou eau, bâtiments ou routes sur le chemin. Activez les ponts et tunnels ou ajoutez un point intermédiaire.",
+ "мосты через воду и лощины": "ponts sur l'eau et les vallons",
+ "Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м.": "Le jeu refuse des ponts et tunnels plus rapprochés : les deux lignes sont écartées à %.0f m."
 }

@@ -823,8 +823,10 @@ static void IcApplyEdits() {
         if (p.flow.x != 0 || p.flow.z != 0) { const float k = icDot(p.flow, ab0) >= 0 ? 1.0f : -1.0f; p.flow = { (p.b.x - p.a.x) * k, (p.b.z - p.a.z) * k }; }
     }
 }
-// neighbouring heights of the grid differ by lim at most (diagonals by lim * 1.41); pinned cells stay
-static void IcSmooth(std::vector<float>& y, const std::vector<char>& pin, int nx, int nz, float lim) {
+static const float kIcFill = 10, kIcCut = 12;     // the deepest bank / cutting under an interchange (user 2026-12-13)
+// neighbouring heights of the grid differ by lim at most (diagonals by lim * 1.41); pinned cells stay, and no cell goes
+// further from its ground h than the bank / cutting allows (that wins over the slope)
+static void IcSmooth(std::vector<float>& y, const std::vector<char>& pin, const std::vector<float>& h, int nx, int nz, float lim, float fill = kIcFill, float cut = kIcCut) {
     static const int kN[4][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 1 } };
     for (int it = 0; it < 600; ++it) {
         float worst = 0;
@@ -835,8 +837,11 @@ static void IcSmooth(std::vector<float>& y, const std::vector<char>& pin, int nx
                 const int o = b * nx + a; const float e = fabsf(y[o] - y[c]) - lim * (d[0] && d[1] ? 1.414f : 1.0f);
                 if (e <= 0.01f || (pin[c] && pin[o])) continue;
                 const float s = y[o] > y[c] ? e : -e;
+                const float wc = y[c], wo = y[o];
                 if (pin[c]) y[o] -= s; else if (pin[o]) y[c] += s; else { y[c] += s / 2; y[o] -= s / 2; }
-                worst = std::max(worst, e);
+                if (!pin[c]) y[c] = std::clamp(y[c], h[c] - cut, h[c] + fill);
+                if (!pin[o]) y[o] = std::clamp(y[o], h[o] - cut, h[o] + fill);
+                worst = std::max({ worst, fabsf(y[c] - wc), fabsf(y[o] - wo) });
             }
         }
         if (worst < 0.05f) break;
@@ -868,8 +873,10 @@ static void IcGround() {
     }
     if (g_icGrade < 0.05f) {                    // 0 %: one level platform
         double sum = 0; int n = 0; for (size_t k = 0; k < S.y.size(); ++k) if (!pin[k]) { sum += S.y[k]; ++n; }
-        for (size_t k = 0; k < S.y.size(); ++k) if (!pin[k] && n) S.y[k] = (float)(sum / n);
-    } else IcSmooth(S.y, pin, S.nx, S.nz, (g_icRail ? std::min(g_icGrade, 1.0f) : g_icGrade) / 100 * S.step);
+        for (size_t k = 0; k < S.y.size(); ++k) if (!pin[k] && n) S.y[k] = std::clamp((float)(sum / n), S.y[k] - kIcCut, S.y[k] + kIcFill);
+    } else { const std::vector<float> h = S.y; IcSmooth(S.y, pin, h, S.nx, S.nz, (g_icRail ? std::min(g_icGrade, 1.0f) : g_icGrade) / 100 * S.step);
+        // but never steeper than 8 % (rail 3 %), whatever it digs: a bridge at 20 % was refused (2026-12-13)
+        IcSmooth(S.y, pin, h, S.nx, S.nz, (g_icRail ? 0.03f : 0.08f) * S.step, 1e9f, 1e9f); }
     g_icSurf = std::move(S);
 }
 // the design with the user's changes, on its ground
@@ -894,6 +901,15 @@ static void IcBuild() {
     if (g_icPieces.empty() || eng::InstantBusy()) return;
     std::vector<eng::InstantJob> jobs;
     IcJobs(g_icPieces, g_icC, jobs);
+    // inside a ring the ground is made level too: a hump there stood through the bridge's deck (user 2026-12-13)
+    float R = 0; for (auto& p : g_icPieces) if (p.road == 3) R = std::max(R, hypotf(p.a.x - g_icC.x, p.a.z - g_icC.z));
+    g_bedExtra.clear();
+    float ox = 0, oz = 0, step = 0;
+    if (R > 0 && !g_icSurf.y.empty() && eng::TerrainGrid(ox, oz, step))
+        for (int cx = (int)ceilf((g_icC.x - R - ox) / step); cx <= (int)floorf((g_icC.x + R - ox) / step); ++cx)
+            for (int cz = (int)ceilf((g_icC.z - R - oz) / step); cz <= (int)floorf((g_icC.z + R - oz) / step); ++cz) {
+                const float x = ox + cx * step, z = oz + cz * step;
+                if (hypotf(x - g_icC.x, z - g_icC.z) < R - 6) g_bedExtra.push_back({ x, g_icSurf.At(x, z), z }); }
     BuildWithEmbankments(jobs);
     g_icBuilt = true;
     Log("interchange build: %d pieces queued", (int)jobs.size());
