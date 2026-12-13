@@ -1035,5 +1035,14 @@
  "блок-участок, м": "odstęp blokowy, m",
  "Размер интерфейса": "Rozmiar interfejsu",
  "по разрешению экрана": "według rozdzielczości ekranu",
- "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Ta wersja gry nie jest obsługiwana: budowanie jest wyłączone, planowanie działa. Zaktualizuj moda lub grę."
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Ta wersja gry nie jest obsługiwana: budowanie jest wyłączone, planowanie działa. Zaktualizuj moda lub grę.",
+ "макс. уклон местности, %": "maks. nachylenie terenu, %",
+ "Сбросить форму": "Przywróć kształt",
+ "Земляные работы: насыпь до %.1f м, выемка до %.1f м": "Roboty ziemne: nasyp do %.1f m, wykop do %.1f m",
+ "Тяните — перенести развязку": "Przeciągnij, aby przenieść węzeł",
+ "Тяните — повернуть главную дорогу": "Przeciągnij, aby obrócić drogę główną",
+ "Тяните — угол пересечения": "Przeciągnij, aby ustawić kąt skrzyżowania",
+ "Тяните — размер": "Przeciągnij, aby zmienić rozmiar",
+ "Тяните — изменить форму": "Przeciągnij, aby zmienić kształt",
+ "Ищу путь…": "Szukam trasy…"
 }

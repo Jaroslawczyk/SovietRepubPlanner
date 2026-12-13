@@ -384,6 +384,7 @@ static std::mutex g_lvlMx;
 static std::vector<V3> g_lvlPts;            // x, target height, z
 static bool g_lvlExact = false;             // the points are heightmap texels themselves: each sets its one texel
 static std::atomic<int> g_lvlLeft{ 0 };
+static std::atomic<DWORD> g_treeCut{ 0 };     // a tree delete asked for and not yet done (the ground waits, 2 s at most)
 static int g_lvlStage = 0;                  // 0 edit, 1 verify
 static BldVoid_t f_HmOpen, f_HmClose;
 typedef float (*TerrScale_t)(void*);
@@ -411,6 +412,7 @@ int LevelPending() { return g_lvlLeft; }
 
 void LevelTick() {
     if (!g_lvlLeft || !g_terrain || !o_EdRL || !o_TerrHeight) return;
+    if (g_treeCut && GetTickCount() - g_treeCut < 2000) return;
     std::lock_guard<std::mutex> l(g_lvlMx);
     if (!f_HmOpen) {
         HMODULE c3d = EngineModule();
@@ -575,7 +577,7 @@ static int TreeDeleteNow(void* f, const std::vector<std::pair<V3, V3>>& boxes) {
     SafeUnsel(unsel, f);
     return n;
 }
-void RequestTreeDelete(const std::vector<std::pair<V3, V3>>& boxes) { std::lock_guard<std::mutex> l(g_tsMx); g_tdBoxes = boxes; g_tdReq = true; g_tdDone = false; }
+void RequestTreeDelete(const std::vector<std::pair<V3, V3>>& boxes) { std::lock_guard<std::mutex> l(g_tsMx); g_tdBoxes = boxes; g_tdReq = true; g_tdDone = false; g_treeCut = GetTickCount() | 1; }
 bool TreeDeleteDone(int* count) { std::lock_guard<std::mutex> l(g_tsMx); if (!g_tdDone) return false; if (count) *count = g_tdCount; g_tdDone = false; return true; }
 void RequestTreeScan(V3 mn, V3 mx) { std::lock_guard<std::mutex> l(g_tsMx); g_tsMin = mn; g_tsMax = mx; g_tsReq = true; }
 bool TakeTreeScan(std::vector<V3>& out) { std::lock_guard<std::mutex> l(g_tsMx); if (!g_tsDone) return false; out.swap(g_tsOut); g_tsOut.clear(); g_tsDone = false; return true; }
@@ -583,6 +585,7 @@ static void h_ForestRefresh(void* s, void* cam, void* list, unsigned n, float a,
     if (g_forest != s) { g_forest = s; Log("forest = %p", s); }
     {   bool dq; std::vector<std::pair<V3, V3>> bx; { std::lock_guard<std::mutex> l(g_tsMx); dq = g_tdReq; g_tdReq = false; if (dq) bx.swap(g_tdBoxes); }
         if (dq) { DWORD t0 = GetTickCount(); int n = TreeDeleteNow(s, bx);
+            g_treeCut = 0;
             Log("tree delete: %d boxes, %d trees removed, %u ms", (int)bx.size(), n, GetTickCount() - t0);
             std::lock_guard<std::mutex> l(g_tsMx); g_tdCount = n; g_tdDone = true; } }
     {   bool rq; V3 mn, mx; { std::lock_guard<std::mutex> l(g_tsMx); rq = g_tsReq; g_tsReq = false; mn = g_tsMin; mx = g_tsMax; }
@@ -2213,10 +2216,12 @@ static void GameThreadTick() {
                     // two refused pieces in a row: one straight piece from the joint before them to the joint after
                     // them instead (a 17 m arc and the piece after it on the parallel line, replay 2026-12-01)
                     if (i + 1 < g_instN && g_inst[i + 1].retry && g_instRes[i + 1] != 1 && o.kind == 1 && g_inst[i + 1].kind == 1 && o.type == g_inst[i + 1].type
-                        && hypotf(o.b.x - g_inst[i + 1].a.x, o.b.z - g_inst[i + 1].a.z) < 0.5f && hypotf(g_inst[i + 1].b.x - o.a.x, g_inst[i + 1].b.z - o.a.z) < 90) {
-                        InstantJob m = o; m.b = g_inst[i + 1].b; m.hb = g_inst[i + 1].hb; m.curve = false; m.noSnap = (o.noSnap & 1) | (g_inst[i + 1].noSnap & 2);
+                        && hypotf(o.b.x - g_inst[i + 1].a.x, o.b.z - g_inst[i + 1].a.z) < 0.5f && hypotf(g_inst[i + 1].b.x - o.a.x, g_inst[i + 1].b.z - o.a.z) < 90
+                        // (one arc for two arcs; a straight one only for a slight bend - no corners, user 2026-12-13)
+                        && ((o.curve && g_inst[i + 1].curve) || fabsf(remainderf(atan2f(g_inst[i + 1].b.z - g_inst[i + 1].a.z, g_inst[i + 1].b.x - g_inst[i + 1].a.x) - atan2f(o.b.z - o.a.z, o.b.x - o.a.x), 6.2831853f)) < 0.26f)) {
+                        InstantJob m = o; m.b = g_inst[i + 1].b; m.hb = g_inst[i + 1].hb; m.curve = o.curve && g_inst[i + 1].curve; m.noSnap = (o.noSnap & 1) | (g_inst[i + 1].noSnap & 2);
                         g_inst.push_back(m); g_instOrig.push_back(i);
-                        Log("instant build: refused pieces %.0f %.0f -> %.0f %.0f -> %.0f %.0f tried again as one straight piece", o.a.x, o.a.z, o.b.x, o.b.z, m.b.x, m.b.z);
+                        Log("instant build: refused pieces %.0f %.0f -> %.0f %.0f -> %.0f %.0f tried again as one piece", o.a.x, o.a.z, o.b.x, o.b.z, m.b.x, m.b.z);
                         ++i; continue;
                     }
                     g_inst.push_back(o); g_instOrig.push_back(i);
@@ -2521,7 +2526,11 @@ static void GameThreadTick() {
             // elsewhere) there is none - the game took a stale direction and drew a ring (replay 2026-12-01); then it
             // is built straight
             {   static V3 lastB{}; static int lastCode = 0; static size_t lastAt = (size_t)-1;
+                bool stands = false;       // a built piece ends at the arc's start: it continues that one (retries, user 2026-12-13)
                 if (j.kind == 1 && j.curve && (lastAt + 1 != at || lastCode != 1 || hypotf(lastB.x - a.x, lastB.z - a.z) > 0.5f)) {
+                    std::vector<NetPiece> P; std::vector<NetNode> N; ListNetPieces(j.mgr ? j.mgr : 0xf7a0, P, N);
+                    for (auto& n : N) stands = stands || hypotf(n.p.x - a.x, n.p.z - a.z) < 0.5f; }
+                if (j.kind == 1 && j.curve && !stands && (lastAt + 1 != at || lastCode != 1 || hypotf(lastB.x - a.x, lastB.z - a.z) > 0.5f)) {
                     j.curve = false; Log("arc piece %.0f %.0f -> %.0f %.0f: the piece before was not built - straight", a.x, a.z, b.x, b.z); }
                 g_lastJobB = &lastB; g_lastJobCode = &lastCode; g_lastJobAt = &lastAt;
             }

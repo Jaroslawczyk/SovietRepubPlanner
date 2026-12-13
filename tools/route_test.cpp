@@ -23,9 +23,13 @@ int main(int argc, char** argv) {
     for (auto& v : g_hm) v = v * 1300 - 32;
     const bool rail = !strcmp(argv[2], "rail");
     rc::Opt o; o.gMax = (float)atof(argv[3]) / 100; const float D = (float)atof(argv[4]);
-    o.rMin = rail ? 60.0f : std::max(35.0f, D + 20); o.side = D; o.sep = (rail ? 24.0f : 28.0f) + D + 4; o.greed = 2; o.cellK = 14;
+    o.rMin = rail ? 60.0f : std::max(35.0f, D + 20); o.side = D; o.sep = (rail ? 24.0f : 28.0f) + D + 4; o.greed = 2; o.cellK = 18;
     if (rail) { o.wDk = 10; }
     if (const char* e = getenv("RT_DK")) o.wDk = (float)atof(e);
+    if (const char* e = getenv("RT_CUT")) o.maxCut = o.maxFill = (float)atof(e);
+    if (const char* e = getenv("RT_R")) o.rMin = (float)atof(e);
+    if (const char* e = getenv("RT_NOISE")) o.noise = (float)atof(e);
+    if (getenv("RT_TUNNEL")) { o.tunnels = true; o.tunnelW = (float)atof(getenv("RT_TUNNEL")); o.tDepth = std::max(8.0f, o.maxCut); }
     // RT_SHORT=cut: the mod's shortest-way mode (earthworks almost free) with that depth
     if (const char* e = getenv("RT_SHORT")) { o.maxCut = o.maxFill = (float)atof(e); o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; o.noise = 0; o.waterW = 1; }
     if (const char* e = getenv("RT_CURV")) o.wCurv = (float)atof(e);
@@ -55,10 +59,13 @@ int main(int argc, char** argv) {
     if (res.eased) printf("eased %d\n", res.eased);
     std::vector<rc::Piece>& P = res.pieces; int fails = 0;
     std::vector<float> gy(P.size() + 1); for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(P, i, 0, x, z); gy[i] = Height(x, z); }
+    o.gMax = res.gMax; o.maxCut = o.maxFill = res.cut;          // (as the mod: the limits the search used)
     rc::Profile(o, P, gy);
+    const float low = o.waterY + 0.3f, endA = fabsf(P.front().ay - std::max(gy.front(), low)), endB = fabsf(P.back().by - std::max(gy.back(), low));
+    rc::Tunnels(o, P, gy);
     const std::vector<rc::Piece> P2 = D != 0 ? rc::Offset(P, D) : std::vector<rc::Piece>{};
 
-    float len = 0, grade = 0, minR = 1e9f, cut = 0, fill = 0, g1 = 0, gap = 0; int shortP = 0, arcs = 0, bridges = 0;
+    float len = 0, grade = 0, minR = 1e9f, cut = 0, fill = 0, g1 = 0, gap = 0; int shortP = 0, arcs = 0, bridges = 0, tunnels = 0; float tunnelM = 0, turnM = 0;
     FILE* out = fopen("build/rt.route.txt", "w");
     for (int line = 0; line < 2; ++line) {
         const auto& L = line ? P2 : P;
@@ -67,7 +74,7 @@ int main(int argc, char** argv) {
             const float k = p.curve ? 2 * sinf(turn / 2) / std::max(0.01f, cl) : 0, al = p.curve && fabsf(turn) > 1e-4f ? turn / k : cl;
             if (!line) { len += al; if (!p.bridge && !p.tunnel) { const float gr = fabsf(p.by - p.ay) / std::max(1.0f, al);
                     if (gr > o.gMax * 1.05f && getenv("RT_GRADE")) printf("  steep %zu/%zu: %.1f%% over %.0f m at (%.0f, %.0f) h %.1f -> %.1f, ground %.1f -> %.1f, neighbours bridge %d %d\n", i, L.size(), gr * 100, al, p.ax, p.az, p.ay, p.by, Height(p.ax, p.az), Height(p.bx, p.bz), i ? (int)L[i - 1].bridge : -1, i + 1 < L.size() ? (int)L[i + 1].bridge : -1);
-                    grade = std::max(grade, gr); } if (p.bridge) ++bridges; }
+                    grade = std::max(grade, gr); } if (p.bridge) ++bridges; if (p.tunnel) { ++tunnels; tunnelM += al; } turnM += fabsf(turn); }
             if (p.curve) { ++arcs; minR = std::min(minR, fabsf(cl / (2 * sinf(turn / 2)))); }
             if (cl < 9.5f) ++shortP;
             if (i) { g1 = std::max(g1, fabsf(rc::Wrap(p.ath - L[i - 1].bth)) * 57.3f); gap = std::max(gap, hypotf(p.ax - L[i - 1].bx, p.az - L[i - 1].bz)); }
@@ -111,6 +118,8 @@ int main(int argc, char** argv) {
     }
     for (const std::vector<rc::Piece>* L : { (const std::vector<rc::Piece>*)&P, &P2 }) for (auto& p : *L) if (p.bridge) { wetEnds += (Height(p.ax, p.az) < 0.9f) + (Height(p.bx, p.bz) < 0.9f);
         if (getenv("RT_GRADE")) printf("  bridge (%.0f,%.0f) %.2f -> (%.0f,%.0f) %.2f\n", p.ax, p.az, Height(p.ax, p.az), p.bx, p.bz, Height(p.bx, p.bz)); }
+    printf("ends off the ground %.2f / %.2f m, limits used: grade %.1f %%, cut %.1f m; tunnels %d (%.0f m), turning %.0f deg/km\n", endA, endB, o.gMax * 100, o.maxCut, tunnels, tunnelM, turnM * 57.3f / std::max(0.1f, len / 1000));
+    fails += endA > 0.05f; fails += endB > 0.05f;
     printf("crossings %d, loops %d, points missed %d, bridge ends in water %d\n", crossings, loops, missed, wetEnds);
     fails += crossings > 0; fails += loops > 0; fails += missed > 0; fails += wetEnds > 0;
     if (fails) printf("FAILED %d checks\n", fails);

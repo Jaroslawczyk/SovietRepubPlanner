@@ -2,6 +2,8 @@
 // (slopes, levelling, street, stops, footpaths, buildings) drawn over the terrain.
 #include "version.h"
 #include "route_core.h"
+#include <memory>
+#include <thread>
 #include <map>
 #include <set>
 #include <queue>
@@ -3532,7 +3534,7 @@ void ApplyStyle() {
     c[ImGuiCol_NavCursor] = red;
 }
 
-bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0 || g_infPick || g_trPick || g_icPick || (g_tfPick && g_infOpen && g_trafficTab); }
+bool WantsGameMouse() { return g_pick || g_dragStop >= 0 || g_hoverStop >= 0 || g_infPick || g_trPick || g_icPick || g_icHover >= 0 || g_icDrag >= 0 || (g_tfPick && g_infOpen && g_trafficTab); }
 // Esc: cancels a pick, else closes the mod window in front (user, 2026-11-30); returns whether Esc is the mod's now
 static bool* EscFlag(const std::string& n) {
     if (n.find("dp_zone") != std::string::npos) return &g_zoneOpen;

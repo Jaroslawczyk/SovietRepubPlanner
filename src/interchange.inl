@@ -283,7 +283,28 @@ static void IcGenerateRail() {
         g_icRType, C.x, C.z, g_icDir, g_icAngle, R, (int)g_icPieces.size(), nArcs, nBridge);
 }
 
-static void IcGenerate() {
+// ---- the ground under an interchange (user 2026-12-13: "adapt to the landscape, level only where there is no other way")
+// A smooth surface over the design: the terrain itself where it is gentle, cut / filled where it is steeper than
+// g_icGrade. The pieces' heights are above this surface and BuildBed levels the ground to them. Empty: the terrain
+// itself (the route's own interchanges, which keep the route's grade).
+static float g_icGrade = 3;                     // steepest ground under the interchange, %
+struct IcSurface { float ox = 0, oz = 0, step = 10; int nx = 0, nz = 0; std::vector<float> y;
+    float At(float x, float z) const {
+        if (y.empty()) return eng::TerrainHeight(x, z);
+        const float fx = std::clamp((x - ox) / step, 0.0f, nx - 1.001f), fz = std::clamp((z - oz) / step, 0.0f, nz - 1.001f);
+        const int i = (int)fx, k = (int)fz; const float u = fx - i, v = fz - k;
+        auto h = [&](int a, int b) { return y[b * nx + a]; };
+        return (h(i, k) * (1 - u) + h(i + 1, k) * u) * (1 - v) + (h(i, k + 1) * (1 - u) + h(i + 1, k + 1) * u) * v; } };
+static IcSurface g_icSurf;
+// the user's own changes of the shape: joint of the design -> offset along / across the main road (kept through moves
+// and turns, dropped when the kind or the size changes)
+static std::map<int, IcV> g_icEdit; static std::string g_icEditKey;
+static std::vector<IcV> g_icNodes, g_icNodesBase;   // the joints with / without the changes: the map handles
+static bool g_icBuilt = false;                      // built as shown: only the frame handles stay
+static int g_icHover = -1, g_icDrag = -1;           // handle: 0 centre, 1 main road, 2 second road, 3 size, 100 + joint
+
+static void IcShape() {
+    g_icSurf = IcSurface{};
     g_icPieces.clear();
     if (!g_icPlaced) return;
     if (g_icRail) { IcGenerateRail(); return; }
@@ -773,6 +794,100 @@ static void IcGenerate() {
         g_icType, C.x, C.z, g_icDir, g_icAngle, g_icStretch, g_icRadius, D, (int)g_icPieces.size(), nRamps, nBridge, u1 - u0, v1 - v0);
 }
 
+static void IcApplyEdits() {
+    std::vector<IcV> base; std::vector<int> id(g_icPieces.size() * 2);
+    size_t side = 0;                             // joints off the main road first: their numbers stay with or without it
+    for (int pass = 0; pass < 2; ++pass) {
+        for (size_t i = 0; i < g_icPieces.size(); ++i) {
+            if ((g_icPieces[i].road == 0) != (pass == 1)) continue;
+            for (int e = 0; e < 2; ++e) {
+                const V3& w = e ? g_icPieces[i].b : g_icPieces[i].a;
+                size_t k = 0; while (k < base.size() && hypotf(base[k].x - w.x, base[k].z - w.z) > 0.5f) ++k;
+                if (k == base.size()) base.push_back({ w.x, w.z });
+                id[i * 2 + e] = (int)k;
+            }
+        }
+        if (pass == 0) side = base.size();
+    }
+    char key[96]; snprintf(key, sizeof(key), "%d %d %.2f %.0f %.0f %d", (int)g_icRail, g_icRail ? g_icRType : g_icType, g_icStretch, g_icRadius, g_icRRadius, (int)side);
+    if (g_icEditKey != key) { g_icEdit.clear(); g_icEditKey = key; }
+    g_icNodesBase = base; g_icNodes = base;
+    if (g_icEdit.empty()) return;
+    const float a = g_icDir * kPi / 180; const IcV m{ cosf(a), sinf(a) }, n{ -m.z, m.x };
+    for (auto& e : g_icEdit) if (e.first < (int)base.size()) g_icNodes[e.first] = icAdd(icAdd(base[e.first], m, e.second.x), n, e.second.z);
+    for (size_t i = 0; i < g_icPieces.size(); ++i) {
+        IcPiece& p = g_icPieces[i];
+        if (!g_icEdit.count(id[i * 2]) && !g_icEdit.count(id[i * 2 + 1])) continue;
+        const IcV ab0{ p.b.x - p.a.x, p.b.z - p.a.z };
+        p.a = icW(g_icNodes[id[i * 2]]); p.b = icW(g_icNodes[id[i * 2 + 1]]);
+        if (p.flow.x != 0 || p.flow.z != 0) { const float k = icDot(p.flow, ab0) >= 0 ? 1.0f : -1.0f; p.flow = { (p.b.x - p.a.x) * k, (p.b.z - p.a.z) * k }; }
+    }
+}
+// neighbouring heights of the grid differ by lim at most (diagonals by lim * 1.41); pinned cells stay
+static void IcSmooth(std::vector<float>& y, const std::vector<char>& pin, int nx, int nz, float lim) {
+    static const int kN[4][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 1 } };
+    for (int it = 0; it < 600; ++it) {
+        float worst = 0;
+        for (int q = 0; q < nx * nz; ++q) {
+            const int c = it & 1 ? nx * nz - 1 - q : q, i = c % nx, k = c / nx;
+            for (auto& d : kN) {
+                const int a = i + d[0], b = k + d[1]; if (a < 0 || a >= nx || b >= nz) continue;
+                const int o = b * nx + a; const float e = fabsf(y[o] - y[c]) - lim * (d[0] && d[1] ? 1.414f : 1.0f);
+                if (e <= 0.01f || (pin[c] && pin[o])) continue;
+                const float s = y[o] > y[c] ? e : -e;
+                if (pin[c]) y[o] -= s; else if (pin[o]) y[c] += s; else { y[c] += s / 2; y[o] -= s / 2; }
+                worst = std::max(worst, e);
+            }
+        }
+        if (worst < 0.05f) break;
+    }
+}
+static void IcGround() {
+    if (g_icPieces.empty()) return;
+    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    for (auto& p : g_icPieces) for (const V3* w : { &p.a, &p.b }) { x0 = std::min(x0, w->x); x1 = std::max(x1, w->x); z0 = std::min(z0, w->z); z1 = std::max(z1, w->z); }
+    x0 -= 40; z0 -= 40; x1 += 40; z1 += 40;
+    IcSurface S; S.step = std::max(10.0f, sqrtf((x1 - x0) * (z1 - z0) / 30000)); S.ox = x0; S.oz = z0;
+    S.nx = (int)ceilf((x1 - x0) / S.step) + 1; S.nz = (int)ceilf((z1 - z0) / S.step) + 1;
+    S.y.resize((size_t)S.nx * S.nz); std::vector<char> pin(S.y.size(), 0);
+    for (int k = 0; k < S.nz; ++k) for (int i = 0; i < S.nx; ++i) { const float h = eng::TerrainHeight(x0 + i * S.step, z0 + k * S.step); S.y[k * S.nx + i] = h < 0 ? 1.0f : h; }   // (under water: a bank)
+    // the ground of the roads and tracks already there stays
+    for (int mo : { 0xf7a0, 0xf968, 0xf908 }) {
+        std::vector<std::vector<V3>> L; eng::ListNetLines(mo, L);
+        for (auto& l : L) for (size_t q = 0; q + 1 < l.size(); ++q) {
+            const int n = std::max(1, (int)(hypotf(l[q + 1].x - l[q].x, l[q + 1].z - l[q].z) / 5));
+            for (int t = 0; t <= n; ++t) {
+                const float x = l[q].x + (l[q + 1].x - l[q].x) * t / n, z = l[q].z + (l[q + 1].z - l[q].z) * t / n;
+                if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+                for (int i = (int)((x - x0 - 15) / S.step); i <= (int)((x - x0 + 15) / S.step); ++i) for (int k = (int)((z - z0 - 15) / S.step); k <= (int)((z - z0 + 15) / S.step); ++k) {
+                    if (i < 0 || k < 0 || i >= S.nx || k >= S.nz || hypotf(x0 + i * S.step - x, z0 + k * S.step - z) > 15) continue;
+                    pin[k * S.nx + i] = 1; S.y[k * S.nx + i] = eng::TerrainHeight(x0 + i * S.step, z0 + k * S.step);
+                }
+            }
+        }
+    }
+    if (g_icGrade < 0.05f) {                    // 0 %: one level platform
+        double sum = 0; int n = 0; for (size_t k = 0; k < S.y.size(); ++k) if (!pin[k]) { sum += S.y[k]; ++n; }
+        for (size_t k = 0; k < S.y.size(); ++k) if (!pin[k] && n) S.y[k] = (float)(sum / n);
+    } else IcSmooth(S.y, pin, S.nx, S.nz, (g_icRail ? std::min(g_icGrade, 1.0f) : g_icGrade) / 100 * S.step);
+    g_icSurf = std::move(S);
+}
+// the design with the user's changes, on its ground
+static void IcGenerate() {
+    g_icBuilt = false;
+    IcShape();
+    if (g_icPieces.empty()) return;
+    IcApplyEdits();
+    IcGround();
+    float fill = 0, cut = 0;
+    for (auto& p : g_icPieces) if (!p.bridge) for (int q = 0; q <= 4; ++q) {
+        const float x = p.a.x + (p.b.x - p.a.x) * q / 4, z = p.a.z + (p.b.z - p.a.z) * q / 4, d = g_icSurf.At(x, z) - eng::TerrainHeight(x, z);
+        fill = std::max(fill, d); cut = std::max(cut, -d);
+    }
+    char b[160]; snprintf(b, sizeof(b), T("Земляные работы: насыпь до %.1f м, выемка до %.1f м"), fill, cut);
+    g_icNote += "\n"; g_icNote += b;
+}
+
 static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<eng::InstantJob>& jobs);
 static void IcBuild() {
     PlanMarkBuilt();
@@ -780,6 +895,7 @@ static void IcBuild() {
     std::vector<eng::InstantJob> jobs;
     IcJobs(g_icPieces, g_icC, jobs);
     BuildWithEmbankments(jobs);
+    g_icBuilt = true;
     Log("interchange build: %d pieces queued", (int)jobs.size());
 }
 static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<eng::InstantJob>& jobs) {
@@ -826,6 +942,7 @@ static void IcJobs(const std::vector<IcPiece>& pieces, V3 centre, std::vector<en
         const InfKind& k = p.bridge ? bk : (ow && g_icOneWayKind == 0) || olJoin ? kInfRoads[7] : rk;
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub;
         j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.curve = p.curve; j.design = true;
+        if (!g_icSurf.y.empty()) { j.ha += g_icSurf.At(p.a.x, p.a.z) - eng::TerrainHeight(p.a.x, p.a.z); j.hb += g_icSurf.At(p.b.x, p.b.z) - eng::TerrainHeight(p.b.x, p.b.z); }
         if (ow || (olJoin && (p.flow.x != 0 || p.flow.z != 0))) j.oneWay = (p.b.x - p.a.x) * p.flow.x + (p.b.z - p.a.z) * p.flow.z > 0 ? 1 : 2;
         jobs.push_back(j);
     }
@@ -925,7 +1042,7 @@ static void IcAutoForRoute(std::vector<InfPiece>& route, std::vector<InfPiece>* 
                     Log("interchange auto: road nodes along the main road:%s", nl.c_str()); }
                 if (g_icDmOv[0] > 0 || g_icDmOv[1] > 0) Log("interchange auto: ramps from road nodes at %.0f / %.0f m", g_icDmOv[0], g_icDmOv[1]);
             }
-            IcGenerate(); g_icDmOv[0] = g_icDmOv[1] = -1;
+            IcShape(); g_icDmOv[0] = g_icDmOv[1] = -1;
             float E = 0;
             for (auto& p : g_icPieces) if (p.road == 1) for (V3* e : { &p.a, &p.b }) E = std::max(E, fabsf((e->x - X.x) * dr.x + (e->z - X.z) * dr.z));
             V3 Sm{ X.x - dr.x * E, 0, X.z - dr.z * E }, Sp{ X.x + dr.x * E, 0, X.z + dr.z * E }; Sm.y = eng::TerrainHeight(Sm.x, Sm.z); Sp.y = eng::TerrainHeight(Sp.x, Sp.z);
@@ -1103,7 +1220,7 @@ static void IcAutoSelf(std::vector<InfPiece>& route, std::vector<InfPiece>* rout
                 g_icType = variant < 2 ? IC_CLOVER : IC_DIAMOND; IcSetSize(variant == 0 ? 1 : 0);   // (sizes: 0 small, 1 medium = the former small)
                 g_icMainDual = g_icDual = par; g_icDualD = D; g_icExisting = false; g_icPlaced = true;
                 g_icC = { C.x, 0, C.z }; g_icDir = atan2f(m.z, m.x) * 180 / kPi; g_icAngle = th * 180 / kPi;
-                IcGenerate();
+                IcShape();
                 // the through lines' ends: (road, side) -> min / max along it
                 struct LineEnd { float lo = 1e9f, hi = -1e9f; };
                 std::map<std::pair<int, int>, LineEnd> ends;
@@ -1189,8 +1306,65 @@ static void IcAlignToRoad() {
     g_icExisting = true;
 }
 
+// the handles on the map (user 2026-12-13: "drag it and move it where needed, not as it came"): the frame of the whole
+// interchange and every joint of its pieces
+static std::vector<std::pair<int, V3>> IcHandles() {
+    std::vector<std::pair<int, V3>> H;
+    const float a = g_icDir * kPi / 180, th = g_icAngle * kPi / 180;
+    const IcV C{ g_icC.x, g_icC.z }, m{ cosf(a), sinf(a) }, n{ -m.z, m.x }, s{ cosf(a + th), sinf(a + th) };
+    float rm = 30, rn = 30, rs = 30;
+    for (auto& p : g_icPieces) if (!p.arm) for (const V3* w : { &p.a, &p.b }) {
+        const IcV d{ w->x - C.x, w->z - C.z }; rm = std::max(rm, fabsf(icDot(d, m))); rn = std::max(rn, fabsf(icDot(d, n))); rs = std::max(rs, fabsf(icDot(d, s))); }
+    H.push_back({ 0, icW(C) });
+    H.push_back({ 1, icW(icAdd(C, m, rm + 20)) });
+    H.push_back({ 2, icW(icAdd(C, s, rs + 20)) });
+    H.push_back({ 3, icW(icAdd(icAdd(C, m, -rm * 0.7f), n, -rn - 20)) });
+    if (!g_icBuilt) for (size_t k = 0; k < g_icNodes.size(); ++k) if (icLen(icAdd(g_icNodes[k], C, -1)) > 8) H.push_back({ 100 + (int)k, icW(g_icNodes[k]) });
+    for (auto& h : H) h.second.y = g_icSurf.At(h.second.x, h.second.z) + 0.5f;
+    return H;
+}
+static void IcHandlesTick() {
+    static ImVec2 from; static bool moved; static V3 last; static float grab, st0, r0, rr0;
+    if (!g_icOpen || !g_icPlaced || g_icPieces.empty()) { g_icHover = g_icDrag = -1; return; }
+    ImGuiIO& io = ImGui::GetIO();
+    if (g_icDrag < 0) {
+        g_icHover = -1;
+        if (io.WantCaptureMouse) return;
+        for (auto& h : IcHandles()) { ImVec2 s; if (Proj(h.second, s) && hypotf(s.x - io.MousePos.x, s.y - io.MousePos.y) < (h.first < 100 ? 14.0f : 10.0f)) { g_icHover = h.first; break; } }
+        if (g_icHover < 0) return;
+        static const char* kTip[] = { "Тяните — перенести развязку", "Тяните — повернуть главную дорогу", "Тяните — угол пересечения", "Тяните — размер" };
+        ImGui::SetTooltip("%s", T(g_icHover < 4 ? kTip[g_icHover] : "Тяните — изменить форму"));
+        V3 hit;
+        if (!ImGui::IsMouseClicked(0) || !eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit)) return;
+        g_icDrag = g_icHover; from = io.MousePos; moved = false; last = hit;
+        grab = std::max(5.0f, hypotf(hit.x - g_icC.x, hit.z - g_icC.z)); st0 = g_icStretch; r0 = g_icRadius; rr0 = g_icRRadius;
+        return;
+    }
+    if (!ImGui::IsMouseDown(0)) {
+        if (g_icDrag == 0 && moved) { IcAlignToRoad(); IcGenerate(); }      // dropped by a road: set on it
+        g_icDrag = -1; return;
+    }
+    V3 hit;
+    if (!moved && hypotf(io.MousePos.x - from.x, io.MousePos.y - from.y) < 4) return;   // (a click moves nothing)
+    if (!eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit) || (moved && hypotf(hit.x - last.x, hit.z - last.z) < 0.5f)) return;
+    moved = true; last = hit;
+    const IcV d{ hit.x - g_icC.x, hit.z - g_icC.z };
+    const float a = g_icDir * kPi / 180; const IcV m{ cosf(a), sinf(a) }, n{ -m.z, m.x };
+    if (g_icDrag == 0) { g_icC = hit; g_icExisting = false; g_icAxis.clear(); g_icAxisS.clear(); }
+    else if (g_icDrag == 1) g_icDir = atan2f(d.z, d.x) * 180 / kPi;
+    else if (g_icDrag == 2) { float th = fabsf(atan2f(icDot(d, n), icDot(d, m))) * 180 / kPi; g_icAngle = std::clamp(th > 90 ? 180 - th : th, 30.0f, 90.0f); }
+    else if (g_icDrag == 3) { const float f = icLen(d) / grab; g_icStretch = std::clamp(st0 * f, 0.45f, 2.0f); g_icRadius = std::clamp(r0 * f, 20.0f, 90.0f); g_icRRadius = std::clamp(rr0 * f, 120.0f, 600.0f); }
+    else if (g_icDrag - 100 < (int)g_icNodesBase.size()) {
+        IcV o = icAdd({ hit.x, hit.z }, g_icNodesBase[g_icDrag - 100], -1);
+        const float l = icLen(o); if (l > 150) o = { o.x * 150 / l, o.z * 150 / l };
+        g_icEdit[g_icDrag - 100] = { icDot(o, m), icDot(o, n) };
+    }
+    IcGenerate();
+}
+
 void IcPicking() {
-    if (!g_icPick) return;
+    if (!g_icPick) { IcHandlesTick(); return; }
+    g_icHover = g_icDrag = -1;
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsMouseClicked(1)) { g_icPick = false; return; }
     V3 hit; if (io.WantCaptureMouse || !eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit)) return;
@@ -1225,12 +1399,20 @@ void IcDraw() {
         const bool cont = hypotf(p.a.x - endPrev.x, p.a.z - endPrev.z) < 0.5f;
         std::vector<V3> shape; V3 tEnd; PieceShape(p.a, p.b, p.curve && cont, tPrev, 6, shape, tEnd); tPrev = tEnd; endPrev = p.b;   // arcs as built
         std::vector<V3> seg;
-        for (int k = 0; k <= 6; ++k) { V3 w = shape[k]; w.y = eng::TerrainHeight(w.x, w.z) + p.ha + (p.hb - p.ha) * k / 6 + 0.5f; seg.push_back(w); }
+        for (int k = 0; k <= 6; ++k) { V3 w = shape[k]; w.y = g_icSurf.At(w.x, w.z) + p.ha + (p.hb - p.ha) * k / 6 + 0.5f; seg.push_back(w); }
         ImU32 col = p.bridge ? IM_COL32(70, 140, 230, 220) : p.road == 2 ? IM_COL32(255, 200, 60, 200) : p.ha > 1 || p.hb > 1 ? IM_COL32(240, 150, 40, 200) : IM_COL32(255, 140, 30, 175);
         const bool refused = PlanBad(p.a, p.b); if (refused) col = IM_COL32(255, 20, 20, 255);   // the game would not take it
         DrawBand(dl, seg, g_icRail ? 5.0f : RoadDrawW(kInfRoads[g_infKind].type) * (p.road == 2 ? 0.75f : 1.0f), col);
-        if (refused) { V3 mw = shape[3]; mw.y = eng::TerrainHeight(mw.x, mw.z) + 2; ImVec2 c; if (Proj(mw, c)) {
+        if (refused) { V3 mw = shape[3]; mw.y = g_icSurf.At(mw.x, mw.z) + 2; ImVec2 c; if (Proj(mw, c)) {
             dl->AddCircleFilled(c, 9, IM_COL32(255, 255, 255, 230)); dl->AddLine({ c.x - 5, c.y - 5 }, { c.x + 5, c.y + 5 }, IM_COL32(220, 0, 0, 255), 3); dl->AddLine({ c.x - 5, c.y + 5 }, { c.x + 5, c.y - 5 }, IM_COL32(220, 0, 0, 255), 3); } }
+    }
+    static const ImU32 kCol[] = { IM_COL32(40, 110, 220, 255), IM_COL32(240, 130, 20, 255), IM_COL32(240, 210, 30, 255), IM_COL32(50, 170, 80, 255) };
+    for (auto& h : IcHandles()) {
+        ImVec2 c; if (!Proj(h.second, c)) continue;
+        const bool hot = h.first == g_icHover || h.first == g_icDrag;
+        const float r = h.first < 4 ? (hot ? 13.0f : 10.0f) : (hot ? 7.0f : 4.5f);
+        dl->AddCircleFilled(c, r, h.first < 4 ? kCol[h.first] : IM_COL32(255, 255, 255, 235));
+        dl->AddCircle(c, r, h.first < 4 ? IM_COL32(255, 255, 255, 255) : IM_COL32(30, 30, 30, 255), 0, 1.5f);
     }
 }
 // the interchange's pieces for the plan check (transport.inl): as they would be built, raised ones left untested
@@ -1239,6 +1421,7 @@ static void PlanJobsIc(std::vector<eng::InstantJob>& out) {
     std::vector<eng::InstantJob> js; IcJobs(g_icPieces, g_icC, js);
     for (auto& j : js) { if (j.kind != 1) continue; eng::InstantJob q = j; q.kind = 18; q.oneWay = 0;
         if (q.lineType == 10 || fabsf(j.ha) > 0.5f || fabsf(j.hb) > 0.5f) q.kind = 0;   // (bridges not tested: false refusals)
+        else if (!GroundReady(j.a, j.b, eng::TerrainHeight(j.a.x, j.a.z) + j.ha, eng::TerrainHeight(j.b.x, j.b.z) + j.hb)) q.kind = 0;
         if (q.lineType == 10) { q.ha = j.ha; q.hb = j.hb; } else { q.ha = q.hb = 0; }
         out.push_back(q); }
 }
@@ -1363,6 +1546,8 @@ void IcBody() {
     } else { ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("радиус дуг, м")), &g_icRRadius, 120, 600, "%.0f"); }
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("направление главной дороги, °")), &g_icDir, -180, 180, "%.0f");
     ImGui::SetNextItemWidth(FitW(200)); re |= ImGui::SliderFloat(NL(T("высота моста, м")), &g_icHeight, 10, 14, "%.1f");
+    ImGui::SetNextItemWidth(FitW(200)); if (ImGui::SliderFloat(NL(T("макс. уклон местности, %")), &g_icGrade, 0, 6, "%.0f")) { re = true; g_planHashDone = 0; }
+    if (!g_icEdit.empty() && ImGui::Button(T("Сбросить форму"), ImVec2(200, 0))) { g_icEdit.clear(); re = true; }
     re |= ImGui::Checkbox(T("главная дорога уже построена (не строить её)"), &g_icExisting);
     if (!g_icRail) re |= ImGui::Checkbox(T("главная дорога двойная (две параллельные)"), &g_icMainDual);
     if (!g_icRail) re |= ImGui::Checkbox(T("вторая дорога двойная (две параллельные)"), &g_icDual);
@@ -1395,6 +1580,8 @@ void IcBody() {
     if (g_planState == 1) ImGui::TextDisabled("%s", T("Проверка плана в игре…"));
     else if (g_planChecked > 0 && !g_icPieces.empty()) { char t[160]; snprintf(t, sizeof(t), T("Проверено в игре: %d кусков, не построит: %d"), g_planChecked, (int)g_planBad.size());
         if (g_planBad.empty()) ImGui::TextDisabled("%s", t); else ImGui::TextColored(ImVec4(0.85f, 0.1f, 0.1f, 1), "%s", t); }
+    else if (g_icBuilt && !g_planBad.empty()) { char t[200]; snprintf(t, sizeof(t), T("Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную."), (int)g_planBad.size());
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.1f, 0.1f, 1)); ImGui::TextWrapped("%s", t); ImGui::PopStyleColor(); }
 }
 
 // Experiment (flag DistrictPlanner.overtest "height"): can a road cross over a built road? Variant A: ramps up to the
@@ -1593,7 +1780,7 @@ static void AutoIcTest() {
         for (float dz : { -800.0f, 800.0f }) { V3 p{ c.x + 3, 0, c.z + dz }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
         g_infNet = 0; g_infOpen = true; g_infAutoIc = true;
         bool par = g_infParallel; g_infParallel = s_par;
-        InfMakeRoute();
+        InfMakeRoute(true);
         Log("autoictest: route %d pieces, building with interchanges", (int)g_infRoute.size());
         if (!g_infRoute.empty()) InfBuild();
         g_infParallel = par; stage = 0;

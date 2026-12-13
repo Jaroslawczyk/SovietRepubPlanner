@@ -1035,5 +1035,14 @@
  "блок-участок, м": "dĺžka oddielu, m",
  "Размер интерфейса": "Veľkosť rozhrania",
  "по разрешению экрана": "podľa rozlíšenia obrazovky",
- "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Táto verzia hry nie je podporovaná: stavanie je vypnuté, plánovanie funguje. Aktualizujte mod alebo hru."
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Táto verzia hry nie je podporovaná: stavanie je vypnuté, plánovanie funguje. Aktualizujte mod alebo hru.",
+ "макс. уклон местности, %": "max. sklon terénu, %",
+ "Сбросить форму": "Obnoviť tvar",
+ "Земляные работы: насыпь до %.1f м, выемка до %.1f м": "Zemné práce: násyp do %.1f m, výkop do %.1f m",
+ "Тяните — перенести развязку": "Ťahaním presuniete križovatku",
+ "Тяните — повернуть главную дорогу": "Ťahaním otočíte hlavnú cestu",
+ "Тяните — угол пересечения": "Ťahaním nastavíte uhol kríženia",
+ "Тяните — размер": "Ťahaním zmeníte veľkosť",
+ "Тяните — изменить форму": "Ťahaním zmeníte tvar",
+ "Ищу путь…": "Hľadám trasu…"
 }

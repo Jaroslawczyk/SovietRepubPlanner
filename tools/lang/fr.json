@@ -1035,5 +1035,14 @@
  "блок-участок, м": "longueur de canton, m",
  "Размер интерфейса": "Taille de l'interface",
  "по разрешению экрана": "selon la résolution de l'écran",
- "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Cette version du jeu n'est pas prise en charge : la construction est désactivée, la planification fonctionne. Mettez à jour le mod ou le jeu."
+ "Эта версия игры не поддерживается: постройка выключена, планирование работает. Обновите мод или игру.": "Cette version du jeu n'est pas prise en charge : la construction est désactivée, la planification fonctionne. Mettez à jour le mod ou le jeu.",
+ "макс. уклон местности, %": "pente max. du terrain, %",
+ "Сбросить форму": "Réinitialiser la forme",
+ "Земляные работы: насыпь до %.1f м, выемка до %.1f м": "Terrassement : remblai jusqu'à %.1f m, déblai jusqu'à %.1f m",
+ "Тяните — перенести развязку": "Glisser pour déplacer l'échangeur",
+ "Тяните — повернуть главную дорогу": "Glisser pour tourner la route principale",
+ "Тяните — угол пересечения": "Glisser pour régler l'angle de croisement",
+ "Тяните — размер": "Glisser pour redimensionner",
+ "Тяните — изменить форму": "Glisser pour changer la forme",
+ "Ищу путь…": "Recherche d'un tracé…"
 }

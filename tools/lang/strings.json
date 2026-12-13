@@ -416,6 +416,30 @@
   "en": "%s: %d pieces, %d ramps, %d bridges, takes %.0f x %.0f m"
  },
  {
+  "ru": "Земляные работы: насыпь до %.1f м, выемка до %.1f м",
+  "en": "Earthworks: fill up to %.1f m, cut up to %.1f m"
+ },
+ {
+  "ru": "Тяните — перенести развязку",
+  "en": "Drag to move the interchange"
+ },
+ {
+  "ru": "Тяните — повернуть главную дорогу",
+  "en": "Drag to turn the main road"
+ },
+ {
+  "ru": "Тяните — угол пересечения",
+  "en": "Drag to set the crossing angle"
+ },
+ {
+  "ru": "Тяните — размер",
+  "en": "Drag to resize"
+ },
+ {
+  "ru": "Тяните — изменить форму",
+  "en": "Drag to reshape"
+ },
+ {
   "ru": "Клик — центр развязки (на дороге — по ней)   ПКМ — отмена",
   "en": "Click - the interchange centre (on a road - along it)   RMB - cancel"
  },
@@ -458,6 +482,14 @@
  {
   "ru": "высота моста, м",
   "en": "bridge height, m"
+ },
+ {
+  "ru": "макс. уклон местности, %",
+  "en": "max ground slope, %"
+ },
+ {
+  "ru": "Сбросить форму",
+  "en": "Reset shape"
  },
  {
   "ru": "главная дорога уже построена (не строить её)",
@@ -518,6 +550,10 @@
  {
   "ru": "Проверено в игре: %d кусков, не построит: %d",
   "en": "Checked in the game: %d pieces, will not be built: %d"
+ },
+ {
+  "ru": "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.",
+  "en": "The game did not take %d pieces - they are crossed on the map; finish them by hand."
  },
  {
   "ru": "регулярный",
@@ -2144,16 +2180,12 @@
   "en": "No route found: the slope is too steep, or water, buildings or roads are in the way. Put the points further apart or add one in between."
  },
  {
-  "ru": "Без перекрёстка пути нет: трасса пересекает сама себя.",
-  "en": "No path without a junction: the route crosses itself."
+  "ru": "Склон крутой: выемки и насыпи глубже обычных.",
+  "en": "Steep slope: cuttings and embankments deeper than usual."
  },
  {
   "ru": "Склон слишком крутой: уклон увеличен.",
   "en": "The slope is too steep: the grade has been raised."
- },
- {
-  "ru": "Склон крутой: выемки и насыпи глубже обычных.",
-  "en": "Steep slope: cuttings and embankments deeper than usual."
  },
  {
   "ru": "Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d",
@@ -2174,10 +2206,6 @@
  {
   "ru": "Двухполосная односторонняя — только асфальт: на гравии игра направление не показывает (проверено).",
   "en": "Two-lane one-way - asphalt only: on gravel the game shows no direction (checked)."
- },
- {
-  "ru": "Игра не приняла кусков: %d — они отмечены крестиком, достройте их вручную.",
-  "en": "The game did not take %d pieces - they are crossed on the map; finish them by hand."
  },
  {
   "ru": "В очереди %d кусков дороги",
@@ -2338,6 +2366,10 @@
  {
   "ru": "Другой вариант",
   "en": "Another variant"
+ },
+ {
+  "ru": "Ищу путь…",
+  "en": "Searching for a route…"
  },
  {
   "ru": "Цвет: зелёный — ровно, жёлтый — до 8 %, рыжий — круче, оранжевый — насыпь, коричневый — выемка, синий — мост, фиолетовый — тоннель, ярко-красный с крестиком — игра на этой земле не построит.",

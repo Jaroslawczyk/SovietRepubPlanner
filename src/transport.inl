@@ -428,15 +428,17 @@ static std::vector<InfPiece> g_infRoute, g_infRoute2; static float g_infLen = 0,
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
 // the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge piece from bank to bank.
 const float kInfWater = 0.5f;
-struct InfModeDef { const char* name; const char* tip; float maxGrade, slopeW, turnW, roadW, noise, waterW, tunnelW; };
+struct InfModeDef { const char* name; const char* tip; float maxGrade, slopeW, turnW, roadW, noise, waterW, tunnelW, maxCut, rMin; };   // maxCut: cut and fill, m
 static const InfModeDef kInfModes[] = {
-    { "баланс", "Уклон до 8 %, умеренные повороты, мосты там, где обход намного длиннее.", 0.08f, 25, 4, 1.5f, 0.10f, 6, 3 },
-    { "экономия", "Меньше насыпей и мостов: держится рельефа, уклон до 10 %, обходит воду, даже если дорога выходит длиннее.", 0.10f, 60, 2, 1.2f, 0.08f, 25, 8 },
-    { "кратчайший", "Почти прямо: уклон до 15 %, мосты через воду без обходов, обходы только вокруг зданий.", 0.15f, 4, 1, 1.0f, 0.04f, 1.5f, 1 },
-    { "по ландшафту", "Уклон до 5 %, вдоль склонов и серпантином, плавные изгибы — для гор и живописных дорог.", 0.05f, 120, 0.5f, 2.0f, 0.15f, 10, 5 },
-    { "напролом", "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.", 0.15f, 2, 1, 0.5f, 0.0f, 1, 0.5f },
+    { "баланс", "Уклон до 8 %, умеренные повороты, мосты там, где обход намного длиннее.", 0.08f, 25, 4, 1.5f, 0.05f, 6, 2, 6, 45 },
+    { "экономия", "Меньше насыпей и мостов: держится рельефа, уклон до 10 %, обходит воду, даже если дорога выходит длиннее.", 0.10f, 60, 2, 1.2f, 0.04f, 25, 5, 4, 35 },
+    { "кратчайший", "Почти прямо: уклон до 15 %, мосты через воду без обходов, обходы только вокруг зданий.", 0.15f, 4, 1, 1.0f, 0.03f, 1.5f, 1, 10, 40 },
+    { "по ландшафту", "Уклон до 5 %, вдоль склонов и серпантином, плавные изгибы — для гор и живописных дорог.", 0.05f, 120, 0.5f, 2.0f, 0.06f, 10, 4, 3, 50 },
+    { "напролом", "Самый короткий путь: холмы срезаются, низины засыпаются; насколько круто и глубоко — ползунками ниже.", 0.15f, 2, 1, 0.5f, 0.0f, 1, 0.5f, 12, 30 },
 };
+static void InfRouteTick();
 void InfPicking() {
+    InfRouteTick();
     if (!g_infPick) return;
     ImGuiIO& io = ImGui::GetIO();
     V3 hit; bool ok = !io.WantCaptureMouse && eng::ScreenToTerrain(io.MousePos.x, io.MousePos.y, io.DisplaySize.x, io.DisplaySize.y, hit);
@@ -532,7 +534,7 @@ static void InfOverlaps(const InfObstacles& o, const std::vector<rc::Stop>& stop
     Log("infrastructure: overlaps: on buildings %d m, along other lines %d m", onHouse, along);
 }
 // the map round one leg for route_core.h: ground, what stands there closed or marked (and for rail: road bends closed)
-static void InfGrid(rc::Grid& g, const std::vector<rc::Pose>& P, const std::vector<PathSeg>& roads, const InfObstacles& ob, bool rail) {
+static void InfGrid(rc::Grid& g, const std::vector<rc::Pose>& P, const std::vector<PathSeg>& roads, const InfObstacles& ob, bool rail, const rc::Grid& map) {
     float lx = 1e9f, lz = 1e9f, hx = -1e9f, hz = -1e9f; for (auto& p : P) { lx = std::min(lx, p.x); lz = std::min(lz, p.z); hx = std::max(hx, p.x); hz = std::max(hz, p.z); }
     const float margin = std::max(700.0f, 0.6f * hypotf(hx - lx, hz - lz));
     g.x0 = lx - margin; g.z0 = lz - margin;
@@ -542,9 +544,9 @@ static void InfGrid(rc::Grid& g, const std::vector<rc::Pose>& P, const std::vect
     g.h.resize((size_t)g.W * g.H); g.f.assign(g.h.size(), 0);
     for (int j = 0; j < g.H; ++j) for (int i = 0; i < g.W; ++i) {
         const float x = g.x0 + i * g.cell, z = g.z0 + j * g.cell; const size_t c = (size_t)j * g.W + i;
-        g.h[c] = eng::TerrainHeight(x, z);
+        g.h[c] = map.at(x, z);
         // past about 8000 m the game builds nothing (in game 2026-12-12: a track ran out to z 7988 and stopped)
-        if ((eng::Occupied(x, z) & 1) || fabsf(x) > 7990 || fabsf(z) > 7990) g.f[c] = 1;
+        if (fabsf(x) > 7990 || fabsf(z) > 7990) g.f[c] = 1;   // (the buildings: from the list below)
     }
     auto mark = [&](float x, float z, unsigned char bit, int r) {
         const int ci = (int)lroundf((x - g.x0) / g.cell), cj = (int)lroundf((z - g.z0) / g.cell);
@@ -600,7 +602,32 @@ static void InfGrid(rc::Grid& g, const std::vector<rc::Pose>& P, const std::vect
         }
     }
 }
-static void InfMakeRoute() {
+// The search runs on its own thread (user 2026-12-13: "faster, and without the game freezing"): the ground and what
+// stands on it are taken from the game once, route_core works on that copy, InfPicking picks the result up.
+struct InfSearch {
+    std::vector<rc::Stop> nodes; rc::Opt o; std::vector<PathSeg> roads; InfObstacles ob; rc::Grid map; rc::Result res;
+    std::atomic<bool> stop{ false }, done{ false }; bool found = false, railNet = false, joinStart = false, joinEnd = false;
+    float D = 0; DWORD t0 = 0; size_t key = 0;
+};
+static std::shared_ptr<InfSearch> g_infSearch;
+static void InfCancel() { if (g_infSearch) g_infSearch->stop = true; g_infSearch.reset(); }
+static size_t InfKey() {        // the points and choices a search was made for: changed since - its result is dropped
+    size_t h = g_infPts.size(); auto mix = [&](float v) { h = h * 1000003u + (size_t)(long long)(v * 10); };
+    for (auto& p : g_infPts) { mix(p.x); mix(p.z); }
+    for (float v : { (float)g_infNet, (float)g_infMode, (float)g_infParallel, InfPD(), (float)g_infTunnelOn, (float)g_infBridgeOn, (float)g_infJoin, (float)g_infStations,
+                     (float)g_infStationType, g_infShortGrade, g_infShortRailGrade, g_infShortCut, (float)g_infUnifiedBed, (float)g_infMidRail }) mix(v);
+    return h;
+}
+static void InfSearchRun(std::shared_ptr<InfSearch> s) {
+    try {
+        s->found = rc::Route(s->nodes, s->o, [&](rc::Grid& g, const std::vector<rc::Pose>& pts) { InfGrid(g, pts, s->roads, s->ob, s->railNet, s->map); },
+                             [&](float x, float z) { return s->map.at(x, z); }, s->res);
+    } catch (...) { s->found = false; }     // (out of memory on a huge leg)
+    s->done = true;
+}
+static void InfRouteDone(InfSearch& s);
+static void InfMakeRoute(bool wait = false) {
+    InfCancel();
     g_infRoute.clear(); g_infRoute2.clear(); g_infMid.clear(); g_infLen = 0; g_infMaxGrade = 0; g_infRaised = 0; g_infBridges = 0; g_infTunnels = 0; g_infCuts = 0;
     if (g_infPts.size() < 2) return;
     const InfModeDef& M = kInfModes[g_infMode];
@@ -690,35 +717,61 @@ static void InfMakeRoute() {
         else add(U[i], 0, NAN, NAN);        // a waypoint: the route turns there as suits where it goes on
     }
     // the route itself: route_core.h - straights and arcs with the road's own height, serpentines up slopes (2026-12-12)
-    rc::Opt o;
+    auto job = std::make_shared<InfSearch>();
+    rc::Opt& o = job->o;
     o.gMax = gradeLim; o.waterY = kInfWater + 0.5f; o.portal = kInfPortal;   // (bridge ends on firm ground: the game refused one 'ending on water')
-    o.rMin = railNet ? 60.0f : std::max(30.0f, g_infParallel ? D + 23.0f : 0.0f);
+    o.rMin = std::max(railNet ? 60.0f : M.rMin, g_infParallel ? D + 35.0f : 0.0f);   // (the inner line of a pair turns D tighter)
     o.side = g_infParallel ? D : 0.0f;
     o.sep = (railNet ? 24.0f : 28.0f) + (g_infParallel ? D : 0.0f) + 4;
     o.bridges = g_infBridgeOn; o.tunnels = g_infTunnelOn;
     o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
-    if (M.maxGrade > 0.12f) o.maxCut = o.maxFill = 12;
+    o.maxCut = o.maxFill = M.maxCut; o.cellK = 18;
     if (shortest) { o.maxCut = o.maxFill = g_infShortCut; o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; }   // earthworks almost free: length decides
-    const DWORD t0 = GetTickCount(); rc::Result res;
-    const InfObstacles ob = InfReadObstacles();
-    const bool found = rc::Route(nodes, o, [&](rc::Grid& g, const std::vector<rc::Pose>& pts) { InfGrid(g, pts, roads, ob, railNet); },
-                                 [](float x, float z) { return eng::TerrainHeight(x, z); }, res);
-    if (!found) { g_infNote = T("Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную."); return; }
+    o.tDepth = std::max(8.0f, o.maxCut); o.stop = &job->stop;
+    job->nodes = nodes; job->roads = roads; job->ob = InfReadObstacles(); job->railNet = railNet; job->joinStart = joinStart; job->joinEnd = joinEnd;
+    job->D = D; job->t0 = GetTickCount(); job->key = InfKey();
+    {   rc::Grid& m = job->map; float lx = 1e9f, lz = 1e9f, hx = -1e9f, hz = -1e9f;     // the ground round all the legs
+        for (auto& p : nodes) { lx = std::min(lx, p.x); lz = std::min(lz, p.z); hx = std::max(hx, p.x); hz = std::max(hz, p.z); }
+        const float margin = std::max(700.0f, 0.6f * hypotf(hx - lx, hz - lz)) + 100;
+        m.x0 = lx - margin; m.z0 = lz - margin; const float wx = hx + margin - m.x0, wz = hz + margin - m.z0;
+        m.cell = std::max(10.0f, sqrtf(wx * wz / 2500000.0f)); m.W = (int)(wx / m.cell) + 2; m.H = (int)(wz / m.cell) + 2;
+        m.h.resize((size_t)m.W * m.H);
+        for (int j = 0; j < m.H; ++j) for (int i = 0; i < m.W; ++i) m.h[(size_t)j * m.W + i] = eng::TerrainHeight(m.x0 + i * m.cell, m.z0 + j * m.cell);
+    }
+    Log("infrastructure: ground taken in %lu ms, searching", GetTickCount() - job->t0);
+    g_infNote.clear(); g_infSearch = job;
+    if (wait) { InfSearchRun(job); g_infSearch.reset(); InfRouteDone(*job); }
+    else std::thread(InfSearchRun, job).detach();
+}
+static void InfRouteTick() {
+    if (!g_infSearch || !g_infSearch->done) return;
+    auto s = g_infSearch; g_infSearch.reset();
+    if (s->key == InfKey() && eng::Ready()) InfRouteDone(*s);
+}
+static void InfRouteDone(InfSearch& s) {
+    rc::Result& res = s.res; rc::Opt o = s.o; o.stop = nullptr;
+    const float D = s.D; const bool railNet = s.railNet, joinStart = s.joinStart, joinEnd = s.joinEnd; const std::vector<rc::Stop>& nodes = s.nodes;
+    const DWORD t0 = s.t0;
+    if (!s.found) { g_infNote = T("Путь не найден: склон слишком крутой, вода, здания или дороги вокруг. Поставьте точки дальше друг от друга или добавьте промежуточную."); Log("infrastructure: no way, %lu ms", GetTickCount() - t0); return; }
     std::vector<rc::Piece>& P = res.pieces; std::vector<char>& skip = res.skip; const int expanded = res.expanded;
-    std::string eased = res.eased == 4 ? T("Без перекрёстка пути нет: трасса пересекает сама себя.") : res.eased == 3 ? T("Склон слишком крутой: уклон увеличен.") : res.eased == 2 ? T("Склон крутой: выемки и насыпи глубже обычных.") : "";
+    std::string eased = res.eased >= 4 || res.eased == 2 ? T("Склон крутой: выемки и насыпи глубже обычных.") : "";
+    if (res.gMax > o.gMax * 1.01f) { if (!eased.empty()) eased += "\n"; eased += T("Склон слишком крутой: уклон увеличен."); }
     if (P.empty()) return;
-    auto heights = [&](std::vector<rc::Piece>& L, float side) {
+    o.gMax = res.gMax; o.maxCut = o.maxFill = res.cut;     // the limits the search used
+    auto heights = [&](std::vector<rc::Piece>& L, float side, float under) {     // under: a line sharing the tunnel mouths
         std::vector<float> gy(L.size() + 1);
-        for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(L, i, side, x, z); gy[i] = eng::TerrainHeight(x, z); }
+        for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(L, i, side, x, z); gy[i] = eng::TerrainHeight(x, z);
+            if (under != 0 && ((i < L.size() && L[i].tunnel) || (i > 0 && L[i - 1].tunnel))) { rc::Joint(L, i, under, x, z); gy[i] = std::min(gy[i], eng::TerrainHeight(x, z)); } }
         rc::Profile(o, L, gy);
+        return gy;
     };
-    heights(P, 0);
+    {   std::vector<float> gy = heights(P, 0, g_infParallel && g_infUnifiedBed ? D : 0.0f);
+        rc::Tunnels(o, P, gy, &skip); }      // a mountain is not dug away
     auto toPiece = [&](const rc::Piece& q) {
         V3 a{ q.ax, eng::TerrainHeight(q.ax, q.az), q.az }, b{ q.bx, eng::TerrainHeight(q.bx, q.bz), q.bz };
         InfPiece pc{ a, b, q.ay - a.y, q.by - b.y, q.bridge, q.tunnel };
         pc.curve = q.curve;
         if (pc.bridge) pc.ha = pc.hb = 0;
-        if (pc.tunnel) pc.ha = pc.hb = kInfPortal;
         return pc;
     };
     size_t firstReal = 0, lastReal = P.size() - 1;
@@ -753,7 +806,7 @@ static void InfMakeRoute() {
                 if (skip[i] && st.two && hypotf(P[i].ax - st.e1.x, P[i].az - st.e1.z) < 3) own[i] = 1;
             }
         }
-        if (!g_infUnifiedBed) heights(P2, 0); else for (size_t i = 0; i < P2.size(); ++i) { P2[i].ay = P[i].ay; P2[i].by = P[i].by; }
+        if (!g_infUnifiedBed) heights(P2, 0, 0); else for (size_t i = 0; i < P2.size(); ++i) { P2[i].ay = P[i].ay; P2[i].by = P[i].by; }
         int blocked = 0;
         for (size_t i = 0; i < P2.size(); ++i) {
             if (own[i]) continue;                      // the station's second track is built with it
@@ -770,10 +823,13 @@ static void InfMakeRoute() {
         }
         Log("infrastructure: parallel route %.0f m aside, %d pieces, %d cross a building", D, (int)g_infRoute2.size(), blocked);
     }
-    InfOverlaps(ob, nodes);
+    InfOverlaps(s.ob, nodes);
     Log("infrastructure: search %d states, %lu ms, radius %.0f m%s%s", expanded, GetTickCount() - t0, o.rMin, eased.empty() ? "" : " - eased: ", eased.c_str());
     char b[220]; snprintf(b, sizeof(b), T("Путь: %.0f м, %d кусков, наибольший уклон %.1f %%, насыпей %d, выемок %d, мостов %d, тоннелей %d, станций %d, примыканий %d"), g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined);
     g_infNote = b;
+    {   float fill = 0, cut = 0;
+        for (auto& p : g_infRoute) if (!p.bridge && !p.tunnel) for (float h : { p.ha, p.hb }) { fill = std::max(fill, h); cut = std::max(cut, -h); }
+        char e[160]; snprintf(e, sizeof(e), T("Земляные работы: насыпь до %.1f м, выемка до %.1f м"), fill, cut); g_infNote += "\n"; g_infNote += e; }
     if (!eased.empty()) g_infNote += "\n" + eased;
     float lo = 1e9f, hi = -1e9f; for (auto& q : P) { lo = std::min(lo, q.ay); hi = std::max(hi, q.ay); }
     Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, stations %d, joins %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined, g_infNet, lo, hi);
@@ -874,6 +930,7 @@ static int InfSnapMask(const V3& a, const V3& b, const V3& prevEnd, const std::v
     bool snapA = hypotf(prevEnd.x - a.x, prevEnd.z - a.z) < 0.5f || onJoint(a) || ownNode(a, false), snapB = onJoint(b) || ownNode(b, true);
     return (snapA ? 0 : 1) | (snapB ? 0 : 2);
 }
+static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, std::vector<V3>& out, V3& tEnd, float bendR);
 static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& r2) {
     std::vector<std::vector<InfPiece>*> lists{ &r1, &r2 };
     int splits = 0, game = 0;
@@ -963,6 +1020,13 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
         for (size_t k = 0; k < L->size(); ++k) {
             InfPiece& p = (*L)[k]; float cx = p.b.x - p.a.x, cz = p.b.z - p.a.z, cl = std::max(0.01f, hypotf(cx, cz)); V3 ch{ cx / cl, 0, cz / cl };
             if (p.curve && k > 0) { float dev = acosf(std::clamp(t.x * ch.x + t.z * ch.z, -1.0f, 1.0f));   // half the arc's turn
+                if (dev > 0.61f && dev <= 1.2f && !p.rev && !p.bridge && !p.tunnel) {     // two arcs, not a corner (user 2026-12-13)
+                    std::vector<V3> sh; V3 te; PieceShape(p.a, p.b, true, t, 8, sh, te, 0);
+                    V3 M = sh[4]; M.y = eng::TerrainHeight(M.x, M.z);
+                    InfPiece q = p; const float ym = (p.a.y + p.ha + p.b.y + p.hb) / 2;
+                    p.b = M; p.hb = ym - M.y; q.a = M; q.ha = ym - M.y; if (p.join == 2) p.join = 0; if (q.join == 1) q.join = 0;
+                    L->insert(L->begin() + k + 1, q); --k; continue;
+                }
                 if (dev > 0.61f) { p.curve = false; ++loops; } }
             if (p.curve && k > 0) { float d = t.x * ch.x + t.z * ch.z; t = { 2 * d * ch.x - t.x, 0, 2 * d * ch.z - t.z }; } else t = ch;
         }
@@ -1097,7 +1161,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         for (auto& t : g_tunnels) {     // the cover over a tunnel is not dug away
             const float L = std::max(1.0f, hypotf(t.b.x - t.a.x, t.b.z - t.a.z)), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L;
             const float along = (x - t.a.x) * ux + (z - t.a.z) * uz;
-            if (y < g && along > 2 && along < L - 2 && fabsf((x - t.a.x) * uz - (z - t.a.z) * ux) < 13) return;
+            if (y < g && along > 8 && along < L - 8 && fabsf((x - t.a.x) * uz - (z - t.a.z) * ux) < 13) return;
         }
         fill = std::max(fill, y - g); cut = std::max(cut, g - y);
         lv.push_back({ x, y, z }); };
@@ -1109,7 +1173,23 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         if (q.d > q.flat) { const float rise = (q.d - q.flat) / kBedSlope; y = q.lo <= q.hi ? std::clamp(g, q.lo, q.hi) : std::clamp(g, q.y - rise, q.y + rise); }
         want[c.first] = y;
     }
+    // the tunnel mouths dug open (user 2026-12-13: "the entrances are buried, not to be seen"): the ground in front of
+    // a mouth and a few metres in, down to the road - the cover starts behind it. (The built tunnel is itself one of
+    // the "other lines" whose ground stays below, so the approach never reached its mouth.)
+    std::map<std::pair<int, int>, float> mouth;
+    for (auto& t : g_tunnels) for (int e = 0; e < 2; ++e) {
+        const V3 &P = e ? t.b : t.a, &Q = e ? t.a : t.b; const float y = (e ? t.hb : t.ha) - 0.2f;
+        const float L = std::max(1.0f, hypotf(Q.x - P.x, Q.z - P.z)), ux = (Q.x - P.x) / L, uz = (Q.z - P.z) / L;
+        for (int cx = (int)ceilf((P.x - 20 - ox) / step); cx <= (int)floorf((P.x + 20 - ox) / step); ++cx)
+            for (int cz = (int)ceilf((P.z - 20 - oz) / step); cz <= (int)floorf((P.z + 20 - oz) / step); ++cz) {
+                const float x = ox + cx * step, z = oz + cz * step, along = (x - P.x) * ux + (z - P.z) * uz;
+                if (along < -14 || along > 7 || fabsf((x - P.x) * uz - (z - P.z) * ux) > 11) continue;
+                if (eng::TerrainHeight(x, z) > y && !(eng::Occupied(x, z) & 1)) mouth[{ cx, cz }] = y;
+            }
+    }
+    for (auto& m : mouth) lv.push_back({ ox + m.first.first * step, m.second, oz + m.first.second * step });
     for (auto& c : cells) {
+        if (mouth.count(c.first)) continue;
         const float x = ox + c.first.first * step, z = oz + c.first.second * step, g = eng::TerrainHeight(x, z), d = c.second.d;
         float y = want[c.first];
         if (d > c.second.flat) {                            // the slopes evened once with their neighbours
@@ -1123,7 +1203,19 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         if (d > 5 && g < 0) continue;                                       // and the water beside
         put(c.first.first, c.first.second, y);
     }
-    Log("bed: %d pieces, %d joints, %d texels (fill up to %.1f m, cut up to %.1f m)", beds, (int)N.size(), (int)lv.size(), fill, cut);
+    Log("bed: %d pieces, %d joints, %d texels (fill up to %.1f m, cut up to %.1f m), %d at tunnel mouths", beds, (int)N.size(), (int)lv.size(), fill, cut, (int)mouth.size());
+    // trees on ground that moves go (user 2026-12-13: trees were left hanging in the air)
+    std::map<int, std::vector<int>> rows;
+    for (auto& p : lv) if (fabsf(p.y - eng::TerrainHeight(p.x, p.z)) > 0.3f) rows[(int)lroundf((p.z - oz) / step)].push_back((int)lroundf((p.x - ox) / step));
+    std::vector<std::pair<V3, V3>> boxes;
+    for (auto& r : rows) {
+        std::vector<int>& v = r.second; std::sort(v.begin(), v.end()); const float z = oz + r.first * step;
+        for (size_t i = 0, j = 0; i < v.size(); i = j + 1) {
+            for (j = i; j + 1 < v.size() && v[j + 1] <= v[j] + 1 && v[j + 1] - v[i] < 6; ++j) {}
+            boxes.push_back({ { ox + v[i] * step - step / 2, 0, z - step / 2 }, { ox + v[j] * step + step / 2, 0, z + step / 2 } });
+        }
+    }
+    if (!boxes.empty()) eng::RequestTreeDelete(boxes);      // (the ground waits for it: LevelTick)
     if (!lv.empty()) eng::QueueLevel(lv, true);
 }
 // test (every inftest): the planned route as drawn (arcs as built) in DistrictPlanner.route.txt, "line bridge x z x z ..."
@@ -1229,6 +1321,14 @@ static bool PlanBad(const V3& a, const V3& b) {
     return false; }
 struct IcPiece;
 static void PlanJobsIc(std::vector<eng::InstantJob>& out);   // (interchange.inl)
+// the ground already is what a piece will lie on (heights ya -> yb), 5 m either side: elsewhere the bed is levelled
+// first and the game's test on the raw ground means nothing (on a slope it put hundreds of false crosses, 2026-12-12)
+static bool GroundReady(const V3& a, const V3& b, float ya, float yb) {
+    const float ex = b.x - a.x, ez = b.z - a.z, el = std::max(0.1f, hypotf(ex, ez));
+    for (int q = 0; q <= 2; ++q) for (float w : { -5.0f, 5.0f })
+        if (fabsf(eng::TerrainHeight(a.x + ex * q / 2 - ez / el * w, a.z + ez * q / 2 + ex / el * w) - (ya + (yb - ya) * q / 2)) > 0.6f) return false;
+    return true;
+}
 static size_t PlanJobs(std::vector<eng::InstantJob>& jobs) {
     if (g_infOpen && !g_infRoute.empty() && g_infNet == 0) {
         const float sg = InfOwSign();
@@ -1244,11 +1344,7 @@ static size_t PlanJobs(std::vector<eng::InstantJob>& jobs) {
                 // (not tested: tunnels, raised beds, and bridges - a bridge failed the test at the bank and then built
                 // fine: crosses at every bridge end, user 2026-12-05)
                 if (p.tunnel || p.bridge || fabsf(p.ha) > 0.5f || fabsf(p.hb) > 0.5f) j.kind = 0;
-                // (and only where the ground already is what the road will lie on, 5 m either side: elsewhere the bed is
-                // levelled first - on a slope the test on raw ground put hundreds of false crosses, user 2026-12-12)
-                const float ex = p.b.x - p.a.x, ez = p.b.z - p.a.z, el = std::max(0.1f, hypotf(ex, ez)), ya = p.a.y + p.ha, yb = p.b.y + p.hb;
-                for (int q = 0; q <= 2 && j.kind == 18; ++q) for (float w : { -5.0f, 5.0f })
-                    if (fabsf(eng::TerrainHeight(p.a.x + ex * q / 2 - ez / el * w, p.a.z + ez * q / 2 + ex / el * w) - (ya + (yb - ya) * q / 2)) > 0.6f) j.kind = 0;
+                if (j.kind == 18 && !GroundReady(p.a, p.b, p.a.y + p.ha, p.b.y + p.hb)) j.kind = 0;
                 jobs.push_back(j);
             }
         }
@@ -1662,6 +1758,7 @@ void InfPanel() {
     if (ImGui::Button(T("Проложить путь"))) InfMakeRoute();
     FlowSameLine(BtnW(T("Другой вариант"), false));
     if (ImGui::Button(T("Другой вариант"))) { g_infSeed = g_infSeed * 1103515245u + 12345u; InfMakeRoute(); }
+    if (g_infSearch) { ImGui::TextUnformatted(T("Ищу путь…")); FlowSameLine(BtnW(T("Отмена"), false)); ImGui::PushID("route"); if (ImGui::Button(T("Отмена"))) InfCancel(); ImGui::PopID(); }
     ImGui::EndDisabled();
     FlowSameLine(BtnW(T("Построить"), false));
     ImGui::BeginDisabled(g_infRoute.empty() || eng::InstantBusy() || !eng::InstantSupported());
@@ -1790,7 +1887,7 @@ static void UiTestTick() {
                 for (size_t k = 0; k + 1 < v.size(); k += 2) { V3 p{ (absPts ? 0 : c.x) + v[k], 0, (absPts ? 0 : c.z) + v[k + 1] }; p.y = eng::TerrainHeight(p.x, p.z); g_infPts.push_back(p); }
                 SettingsLoad();                                   // test: the parallel / smoothing choices from the file
                 if (g_infStationsCfg >= 0) g_infStations = g_infStationsCfg != 0;
-                InfMakeRoute(); RouteDump("planned");
+                InfMakeRoute(true); RouteDump("planned");
                 if (build && !g_infRoute.empty()) InfBuild();
             }
         }
