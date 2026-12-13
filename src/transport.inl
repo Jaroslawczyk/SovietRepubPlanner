@@ -424,6 +424,7 @@ static std::vector<InfPiece> g_infMid; static int g_infKind2 = -1; static bool g
 static const float kInfParallelMin = 12.0f;   // (the game's own least, user 2026-12-12; with the railway between: 18)
 static const float kInfRailParallelMin = 6.0f;   // rail: the user's least distance (2026-12-12); the game itself took 3.5 m
 static inline float InfPD() { return g_infNet == 1 ? g_infRailParDist : g_infMidRail ? std::max(g_infParallelDist, 18.0f) : g_infParallelDist; }   // the distance of the network being planned
+static int g_infStationsSkipped = 0;   // stations of the last plan left out for want of level ground
 static std::vector<InfPiece> g_infRoute, g_infRoute2; static float g_infLen = 0, g_infMaxGrade = 0; static int g_infRaised = 0, g_infBridges = 0, g_infTunnels = 0, g_infCuts = 0;
 // Water (without bridges the route goes round it): the game has one water level for the whole map at height 0 (measured across a river: banks 3.8 m, bed -6 m,
 // the shore line at 0..0.3 m); ground under 0.5 m is water, crossed by a bridge piece from bank to bank.
@@ -705,11 +706,20 @@ static void InfMakeRoute(bool wait = false) {
     add(U[0], 0, NAN, NAN);
     if (joinStart && railNet) add(joinStartA, 1, joinStartDir, NAN);
     const float D = InfPD();
-    InfPickStation();
+    InfPickStation(); g_infStationsSkipped = 0;
+    // a station is a level pad with the track straight 80 m on each side: on a slope its ends stood 20-35 m off the ground and
+    // the route to the next point found nothing (in game 2026-12-13, 8 stations on a hill zigzag) - there the point stays a waypoint
+    auto flatEnough = [](const InfStation& st) {
+        const float ux = st.e2.x - st.e1.x, uz = st.e2.z - st.e1.z, ul = std::max(1.0f, hypotf(ux, uz)), dx = ux / ul, dz = uz / ul;
+        const float level = std::max(eng::TerrainHeight(st.origin.x, st.origin.z), kInfWater + 0.3f);
+        for (const V3& p : { V3{ st.e1.x - dx * 80, 0, st.e1.z - dz * 80 }, st.e1, st.e2, V3{ st.e2.x + dx * 80, 0, st.e2.z + dz * 80 } })
+            if (fabsf(eng::TerrainHeight(p.x, p.z) - level) > 7.0f) return false;
+        return true;
+    };
     for (size_t i = 1; i < U.size(); ++i) {
         InfStation st;
-        if (railNet && g_infStations && g_infStationType >= 0 && i + 1 < U.size() &&
-            InfPlaceStation(g_infStationType, U[i], atan2f(U[i + 1].z - U[i - 1].z, U[i + 1].x - U[i - 1].x), st, g_infParallel)) {
+        const bool wantStation = railNet && g_infStations && g_infStationType >= 0 && i + 1 < U.size();
+        if (wantStation && InfPlaceStation(g_infStationType, U[i], atan2f(U[i + 1].z - U[i - 1].z, U[i + 1].x - U[i - 1].x), st, g_infParallel) && !(!flatEnough(st) && ++g_infStationsSkipped)) {
             float dx = st.e2.x - st.e1.x, dz = st.e2.z - st.e1.z, dl = std::max(1.0f, hypotf(dx, dz)); dx /= dl; dz /= dl;
             const float th = atan2f(dz, dx), lead = 80, level = std::max(eng::TerrainHeight(st.origin.x, st.origin.z), kInfWater + 0.3f);
             st.two = st.two && g_infParallel;
@@ -722,7 +732,7 @@ static void InfMakeRoute(bool wait = false) {
     }
     // the route itself: route_core.h - straights and arcs with the road's own height, serpentines up slopes (2026-12-12)
     auto job = std::make_shared<InfSearch>();
-    rc::Opt& o = job->o;
+    rc::Opt& o = job->o; rc::dbg = Log;
     o.gMax = gradeLim; o.waterY = kInfWater + 0.5f; o.portal = kInfPortal;   // (bridge ends on firm ground: the game refused one 'ending on water')
     o.rMin = std::max(railNet ? 60.0f : M.rMin, g_infParallel ? D + 35.0f : 0.0f);   // (the inner line of a pair turns D tighter)
     o.side = g_infParallel ? D : 0.0f;
@@ -777,6 +787,7 @@ static void InfRouteDone(InfSearch& s) {
     std::string eased = res.eased >= 4 || res.eased == 2 ? T("Склон крутой: выемки и насыпи глубже обычных.") : "";
     if (res.direct) { if (!eased.empty()) eased += "\n"; char t[200]; snprintf(t, sizeof(t), T("Участков по прямой: %d - там мосты и тоннели вместо обхода."), res.direct); eased += t; }
     if (res.gMax > o.gMax * 1.01f) { if (!eased.empty()) eased += "\n"; eased += T("Склон слишком крутой: уклон увеличен."); }
+    if (g_infStationsSkipped) { if (!eased.empty()) eased += "\n"; char t[160]; snprintf(t, sizeof(t), T("Станций не поставлено: %d - там склон, нужна ровная площадка."), g_infStationsSkipped); eased += t; }
     if (P.empty()) return;
     o.gMax = res.gMax; o.maxCut = res.cut; o.maxFill = o.fillCap;     // the limits the search used
     auto heights = [&](std::vector<rc::Piece>& L, float side, float under) {     // under: a line sharing the tunnel mouths
@@ -874,9 +885,18 @@ static void InfRouteDone(InfSearch& s) {
     g_infNote = b;
     {   float fill = 0, cut = 0;
         for (auto& p : g_infRoute) if (!p.bridge && !p.tunnel) for (float h : { p.ha, p.hb }) { fill = std::max(fill, h); cut = std::max(cut, -h); }
-        char e[160]; snprintf(e, sizeof(e), T("Земляные работы: насыпь до %.1f м, выемка до %.1f м"), fill, cut); g_infNote += "\n"; g_infNote += e; }
+        char e[160]; snprintf(e, sizeof(e), T("Земляные работы: насыпь до %.1f м, выемка до %.1f м"), fill, cut); g_infNote += "\n"; g_infNote += e; Log("infrastructure: earthworks: bank up to %.1f m, cut up to %.1f m", fill, cut);
+        if (fill > o.fillCap + 5) {            // (diagnostics: the piece with the tallest bank and the ones around it)
+            size_t w = 0; float wf = -1e9f; for (size_t i = 0; i < g_infRoute.size(); ++i) { const auto& p = g_infRoute[i]; if (!p.bridge && !p.tunnel) { const float f = std::max(p.ha, p.hb); if (f > wf) { wf = f; w = i; } } }
+            for (size_t i = w >= 3 ? w - 3 : 0; i < std::min(g_infRoute.size(), w + 4); ++i) { const auto& p = g_infRoute[i];
+                Log("  piece %d%s%s%s %.0f %.0f -> %.0f %.0f: y %.1f -> %.1f, ground %.1f -> %.1f, middle ground %.1f", (int)i, p.bridge ? " bridge" : "", p.tunnel ? " tunnel" : "", p.curve ? " arc" : "", p.a.x, p.a.z, p.b.x, p.b.z,
+                    p.a.y + p.ha, p.b.y + p.hb, p.a.y, p.b.y, eng::TerrainHeight((p.a.x + p.b.x) / 2, (p.a.z + p.b.z) / 2)); } } }
     if (!eased.empty()) g_infNote += "\n" + eased;
     if (wider) { char w[200]; snprintf(w, sizeof(w), T("Мосты и тоннели двух линий ближе игра не принимает: линии раздвинуты до %.0f м."), D); g_infNote += "\n"; g_infNote += w; }
+    {   int steep = 0; for (auto* L : { &g_infRoute, &g_infRoute2 }) for (auto& p : *L) if (!p.bridge && !p.tunnel) {      // (diagnostics: a piece steeper than the limit)
+            const float len = std::max(1.0f, hypotf(p.b.x - p.a.x, p.b.z - p.a.z)), gr = fabsf((p.b.y + p.hb) - (p.a.y + p.ha)) / len;
+            if (gr > std::max(o.gMax, 0.001f) * 1.5f && steep++ < 6) Log("infrastructure: steep piece %.0f %%: %.0f %.0f y %.1f -> %.0f %.0f y %.1f (limit %.1f %%)", gr * 100, p.a.x, p.a.z, p.a.y + p.ha, p.b.x, p.b.z, p.b.y + p.hb, o.gMax * 100); }
+        if (steep) Log("infrastructure: %d pieces steeper than 1.5 x the limit", steep); }
     float lo = 1e9f, hi = -1e9f; for (auto& q : P) { lo = std::min(lo, q.ay); hi = std::max(hi, q.ay); }
     Log("infrastructure: route mode %d seed %u: %.0f m, %d pieces, max grade %.1f %%, raised %d, cuts %d, bridges %d, tunnels %d, stations %d, joins %d, net %d, ground %.0f..%.0f m", g_infMode, g_infSeed, g_infLen, (int)g_infRoute.size(), g_infMaxGrade * 100, g_infRaised, g_infCuts, g_infBridges, g_infTunnels, (int)g_infStationList.size(), g_infJoined, g_infNet, lo, hi);
 }

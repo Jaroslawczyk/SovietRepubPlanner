@@ -1054,5 +1054,6 @@
  "стоит на здании или вплотную к нему": "est sur un bâtiment ou collé à lui",
  "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Le tronçon de (%.0f, %.0f) à (%.0f, %.0f) est impossible.",
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Tronçons menés tout droit : %d - ponts et tunnels au lieu d'un détour.",
- "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Le dénivelé est trop grand pour cette pente : il faudrait un remblai de %.0f m en (%.0f, %.0f). Ajoutez des points pour allonger le tracé ou augmentez la pente."
+ "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Le dénivelé est trop grand pour cette pente : il faudrait un remblai de %.0f m en (%.0f, %.0f). Ajoutez des points pour allonger le tracé ou augmentez la pente.",
+ "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Gares non posées : %d - le terrain y est en pente, une gare demande un terrain plat."
 }

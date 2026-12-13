@@ -1054,5 +1054,6 @@
  "стоит на здании или вплотную к нему": "stojí na budově nebo těsně u ní",
  "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Úsek od (%.0f, %.0f) do (%.0f, %.0f) nelze udělat.",
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Úseky vedené přímo: %d - mosty a tunely místo objížďky.",
- "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Převýšení je tu na tento sklon příliš velké: byl by potřeba %.0f m násyp u (%.0f, %.0f). Přidejte body pro delší trasu nebo zvyšte sklon."
+ "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Převýšení je tu na tento sklon příliš velké: byl by potřeba %.0f m násyp u (%.0f, %.0f). Přidejte body pro delší trasu nebo zvyšte sklon.",
+ "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nepostaveno stanic: %d - tam je svah, stanice potřebuje rovný pozemek."
 }

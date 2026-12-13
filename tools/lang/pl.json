@@ -1054,5 +1054,6 @@
  "стоит на здании или вплотную к нему": "stoi na budynku lub tuż przy nim",
  "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Nie da się wykonać odcinka od (%.0f, %.0f) do (%.0f, %.0f).",
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Odcinki poprowadzone prosto: %d - mosty i tunele zamiast objazdu.",
- "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Różnica wysokości jest tu za duża dla tego nachylenia: potrzebny byłby nasyp %.0f m przy (%.0f, %.0f). Dodaj punkty, by wydłużyć drogę, lub zwiększ nachylenie."
+ "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Różnica wysokości jest tu za duża dla tego nachylenia: potrzebny byłby nasyp %.0f m przy (%.0f, %.0f). Dodaj punkty, by wydłużyć drogę, lub zwiększ nachylenie.",
+ "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nie postawiono stacji: %d - tam jest stok, stacja wymaga płaskiego terenu."
 }

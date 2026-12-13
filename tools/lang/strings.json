@@ -2212,6 +2212,10 @@
   "en": "The slope is too steep: the grade has been raised."
  },
  {
+  "ru": "Станций не поставлено: %d - там склон, нужна ровная площадка.",
+  "en": "Stations not placed: %d - the ground there slopes, a station needs level land."
+ },
+ {
   "ru": "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.",
   "en": "The height difference here is too big for this slope: a %.0f m bank would be needed at (%.0f, %.0f). Add points to make the way longer, or allow a steeper slope."
  },

@@ -11,6 +11,7 @@
 #include <vector>
 
 namespace rc {
+inline void (*dbg)(const char*, ...) = nullptr;     // the mod sets its log here (steps tried, by leg)
 constexpr float kPi = 3.14159265f;
 
 struct Grid {                                   // the map round one leg
@@ -81,7 +82,7 @@ struct Finder {
     bool useVia = false; Pose via{}; float viaTol = 20; bool hit = false;   // a point passed on the way (hit: by the last Walk)
     std::vector<float> D, Dv; int DW = 0, DH = 0; float Dc = 32;   // distance to the goal round obstacles, climbing included
     std::vector<float> nz; int NW = 0;                          // seeded noise
-    int expanded = 0;
+    int expanded = 0; int why[10] = {};            // why Walk refused, counted (diagnostics): 1 off the grid / house, 2 along a line, 3 water, 4 steep, 5 cut or fill, 6 bridge shape, 7 own way
     Finder(const Grid& g_, const Opt& o_, const Past& p_) : g(g_), o(o_), past(p_) {}
 
     float Noise(float x, float z) const {
@@ -97,27 +98,27 @@ struct Finder {
         const int n = std::max(2, (int)ceilf(len / 8)); const float dl = len / n;
         cost = 0; wet = false; hit = false; float hh = h;
         // (the start point counts too: a move ending wet with a dry-looking one after it left a bridge ending in the river)
-        if (g.at(x, z) < o.waterY || (o.side != 0 && g.at(x - sinf(th) * o.side, z + cosf(th) * o.side) < o.waterY)) { if (!o.bridges) return false; wet = true; }
+        if (g.at(x, z) < o.waterY || (o.side != 0 && g.at(x - sinf(th) * o.side, z + cosf(th) * o.side) < o.waterY)) { if (!o.bridges) { ++why[3]; return false; } wet = true; }
         const bool afterWet = parent >= 0 && N[parent].type == 1;
         for (int i = 1; i <= n; ++i) {
             float px = x, pz = z, pt = th; Advance(px, pz, pt, k, dl * i);
             if (useVia && hypotf(px - via.x, pz - via.z) < viaTol) hit = true;
             const float lx = px - sinf(pt) * o.side, lz = pz + cosf(pt) * o.side;
             const int c = g.idx(px, pz), c2 = o.side != 0 ? g.idx(lx, lz) : c;
-            if (c < 0 || c2 < 0 || (g.f[c] & 1) || (g.f[c2] & 1)) return false;
+            if (c < 0 || c2 < 0 || (g.f[c] & 1) || (g.f[c2] & 1)) { ++why[1]; return false; }
             // another line is crossed, never ridden along (under 45 deg to it) nor entered where two of them meet
-            if (!g.dir.empty()) for (int q : { c, c2 }) { const int ld = g.dir[q]; if (ld == 255 || (ld && fabsf(cosf(pt - (ld - 1) * kPi / 180)) > 0.707f)) return false; }
+            if (!g.dir.empty()) for (int q : { c, c2 }) { const int ld = g.dir[q]; if (ld == 255 || (ld && fabsf(cosf(pt - (ld - 1) * kPi / 180)) > 0.707f)) { ++why[2]; return false; } }
             const float gy = g.at(px, pz), gy2 = o.side != 0 ? g.at(lx, lz) : gy;
             const bool w = gy < o.waterY || gy2 < o.waterY;
-            if (w) { if (!o.bridges) return false; wet = true; }
+            if (w) { if (!o.bridges) { ++why[3]; return false; } wet = true; }
             const float remain = toGoal < 0 ? -1.0f : toGoal + len - dl * i;
             float nh = w ? std::max(hh, o.waterY + 0.5f) : std::clamp(gy, hh - o.gMax * dl, hh + o.gMax * dl);
             if (remain >= 0) nh = std::clamp(nh, hTo - o.gMax * remain, hTo + o.gMax * remain);
-            if (fabsf(nh - hh) > o.gMax * dl * 1.3f + 0.05f) return false;
+            if (fabsf(nh - hh) > o.gMax * dl * 1.3f + 0.05f) { ++why[4]; return false; }
             const float cut = gy - nh, fill = nh - gy;
             // (at the very ends the road meets the ground as it is)
             const bool nearEnd = hypotf(px - start.x, pz - start.z) < 40 || hypotf(px - goal.x, pz - goal.z) < 40;
-            if (!w && !nearEnd && ((!o.deep && cut > (o.tunnels ? std::max(o.maxCut, 1 - o.portal) : o.maxCut)) || fill > o.maxFill)) return false;   // (cut: out of a tunnel mouth)
+            if (!w && !nearEnd && ((!o.deep && cut > (o.tunnels ? std::max(o.maxCut, 1 - o.portal) : o.maxCut)) || fill > o.maxFill)) { ++why[5]; return false; }   // (cut: out of a tunnel mouth)
             // the bench across the slope: ground 8 m aside against the road's height (a shelf cut into a steep side)
             float cross = 0;
             if (!w) for (float a : { -8.0f, 8.0f }) cross += fabsf(g.at(px - sinf(pt) * a, pz + cosf(pt) * a) - nh);
@@ -126,12 +127,12 @@ struct Finder {
             hh = nh;
         }
         // a bridge is straight, and so is the way onto and off it
-        if (wet && (k != 0 || (parent >= 0 && N[parent].k != 0))) return false;
-        if (afterWet && !wet && k != 0) return false;
+        if (wet && (k != 0 || (parent >= 0 && N[parent].k != 0))) { ++why[6]; return false; }
+        if (afterWet && !wet && k != 0) { ++why[6]; return false; }
         // own earlier way: the legs before this one, and this leg beyond the last 2.5 R
         float ex = x, ez = z, et = th; Advance(ex, ez, et, k, len);
         const float back = std::max(3.2f * o.rMin, o.sep * 2);
-        if (past.near(ex, ez, hh, o.sep, past.total + sAt + len, back, o.cross)) return false;
+        if (past.near(ex, ez, hh, o.sep, past.total + sAt + len, back, o.cross)) { ++why[7]; return false; }
         for (int j = parent; j >= 0;) {
             const Node& m = N[j]; float d = hypotf(ex - m.x, ez - m.z);
             if (m.parent >= 0 && m.s - N[m.parent].s > 40) {      // a tunnel / viaduct is a long stretch with a node at each end only
@@ -140,7 +141,7 @@ struct Finder {
             }
             if (sAt + len - m.s > back) {
                 const float need = o.sep + std::min(30.0f, 1.5f * fabsf(hh - m.h));
-                if (d < need) return false;
+                if (d < need) { ++why[7]; return false; }
             }
             int skip = std::max(1, (int)((d - o.sep - 30) / ds));    // (the way cannot close in faster than ds a node)
             while (skip-- && j >= 0) { j = N[j].parent; if (j >= 0 && N[j].parent >= 0 && N[j].s - N[N[j].parent].s > 40) break; }
@@ -472,6 +473,15 @@ inline void Profile(const Opt& o, std::vector<Piece>& P, const std::vector<float
             h[i] = std::clamp(0.55f * h[i] + 0.35f * mean + 0.10f * gy[i], gy[i] - o.maxCut, gy[i] + o.maxFill);
         }
     }
+    // the bank's ceiling (user 2026-12-13: a bank of 37 m on a steep winding road): smoothing pulled the hollows up towards the
+    // hills round them. No joint higher than the ground + maxFill, nor than the grade allows from a joint that is - the ceiling
+    // is as steep as the grade, so the minimum of it and the profile keeps the grade; held joints stay
+    {   std::vector<float> ce(n);
+        for (size_t i = 0; i < n; ++i) ce[i] = fix[i] ? h[i] : gy[i] + o.maxFill;
+        for (size_t i = 1; i < n; ++i) if (!fix[i]) ce[i] = std::min(ce[i], ce[i - 1] + o.gMax * L[i]);
+        for (size_t i = n - 1; i-- > 0;) if (!fix[i]) ce[i] = std::min(ce[i], ce[i + 1] + o.gMax * L[i + 1]);
+        for (size_t i = 0; i < n; ++i) if (!fix[i]) h[i] = std::min(h[i], ce[i]);
+    }
     for (int it = 0; it < 6; ++it) {            // the grade last: it wins over cut and fill
         for (size_t i = 1; i < n; ++i) if (!fix[i]) h[i] = std::clamp(h[i], h[i - 1] - o.gMax * L[i], h[i - 1] + o.gMax * L[i]);
         for (size_t i = n - 1; i-- > 0;) if (!fix[i]) h[i] = std::clamp(h[i], h[i + 1] - o.gMax * L[i + 1], h[i + 1] + o.gMax * L[i + 1]);
@@ -575,13 +585,17 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
         }
         const bool ahead = lookAhead && std::isnan(w.dir) && std::isnan(w.level) && k + 1 < S.size() && S[k + 1].kind == 0;
         std::vector<Move> part; bool ok = false, via = false; Opt leg = o;
-        for (int relax = 0; relax < 6 && !ok; ++relax) {
+        // steps 3..5 climb in grade (x1.35, x1.8, x2.4, never over 14 %) before the earthworks go deep: one try straight to a
+        // 26 % line was all a descent of 200 m in 900 m got (user 2026-12-13); at 8 % it needed no tunnel at all
+        static const int kRelax[10] = { 0, 1, 2, 3, 3, 3, 3, 3, 4, 5 }; static const float kGrade[10] = { 1, 1, 1, 1.35f, 1.8f, 2.4f, 3.2f, 4.2f, 1, 1 };
+        for (int step = 0; step < 10 && !ok; ++step) {
+            const int relax = kRelax[step];
             if (relax == 1 && !ahead) continue;             // (1: without looking ahead)
             if (relax == 2) { leg.maxCut *= 1.6f; leg.maxFill = o.fillCap; }
-            if (relax == 3) leg.gMax *= 1.35f;
+            if (relax == 3) leg.gMax = std::max(o.gMax, std::min(o.gMax * kGrade[step], 0.14f));
             // last: cuts as deep as it takes (tunnels where they can be) - the bank stays low: bridges, or down and up
             if (relax >= 4) { leg.deep = true; leg.maxCut = 1000; leg.maxFill = o.fillCap; leg.wCut = std::min(leg.wCut, 0.02f); leg.greed = std::max(leg.greed, 2.5f); }
-            if (relax == 5) leg.cross = true;
+            if (relax == 5) { leg.cross = true; leg.maxFill = std::max(leg.maxFill, 3 * o.fillCap); }   // (last: a bank the viaducts after the profile may still replace, else the route is refused)
             float hFree = w.level;
             if (leg.deep && std::isnan(w.level)) {      // a point too high to climb to is passed below; the last resort is a steeper line
                 const float d = std::max(50.0f, hypotf(w.x - from.x, w.z - from.z)), end = onGround(w.x, w.z);
@@ -596,6 +610,10 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
             Finder F(grid, leg, past); F.start = from; F.hStart = h0; F.goal = to; F.hGoal = leg.deep ? hFree : hTo;
             if (via) { F.useVia = true; F.via = { w.x, w.z, NAN }; }
             part.clear(); ok = F.Run(part); r.expanded += F.expanded;
+            if (dbg && step == 0) dbg("route leg %d from %.0f %.0f heading %.0f h %.1f (ground %.1f) to %.0f %.0f heading %.0f level %.1f (ground %.1f)", (int)k, from.x, from.z, from.th * 57.3f, h0, onGround(from.x, from.z), w.x, w.z, w.dir * 57.3f, w.level, onGround(w.x, w.z));
+            if (dbg) dbg("route leg %d step %d (relax %d): grade %.1f %%, cut %.0f, deep %d, %s, %d nodes; refused: house %d line %d water %d steep %d earthworks %d bridge %d own way %d", (int)k, step, relax, leg.gMax * 100, leg.maxCut, (int)leg.deep, ok ? "found" : "nothing", F.expanded, F.why[1], F.why[2], F.why[3], F.why[4], F.why[5], F.why[6], F.why[7]);
+            if (dbg && ok) { int bad = 0; for (auto& m : part) { const float f0 = m.h0 - ground(m.x, m.z); float x = m.x, z = m.z, th = m.th; Advance(x, z, th, m.k, m.len); const float f1 = m.h1 - ground(x, z);
+                    if ((f0 > o.fillCap + 3 || f1 > o.fillCap + 3) && bad++ < 4) dbg("  search move type %d k %.4f len %.0f from %.0f %.0f h %.1f (bank %.1f) to %.0f %.0f h %.1f (bank %.1f)", (int)m.type, m.k, m.len, m.x, m.z, m.h0, f0, x, z, m.h1, f1); } }
             if (o.stop && *o.stop) return false;
             if (ok && relax >= 2) r.eased = std::max(r.eased, relax);
             if (ok) { r.gMax = std::max(r.gMax, leg.gMax); r.cut = std::max(r.cut, leg.maxCut); }
