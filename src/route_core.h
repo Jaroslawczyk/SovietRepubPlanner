@@ -9,6 +9,7 @@
 #include <queue>
 #include <unordered_map>
 #include <vector>
+#include <functional>
 
 namespace rc {
 inline void (*dbg)(const char*, ...) = nullptr;     // the mod sets its log here (steps tried, by leg)
@@ -36,7 +37,7 @@ struct Opt {
     bool bridges = true, tunnels = false;
     bool deep = false;                          // any depth (heights told apart by themselves, not by the ground)
     float fillCap = 10;                         // no bank higher than this, ever (user 2026-12-13): deeper - a bridge or the way down and up
-    float viaductW = 1;                         // what a metre of bridge over dry land costs beside road
+    float viaductW = 3;                         // what a metre of bridge over dry land costs beside road
     float tDepth = 8;                           // a straight cut deeper than this for 80 m becomes a tunnel
     bool cross = false;                         // the route may cross itself on one level (only when there is no other way)
     float portal = -4;                           // tunnel ends: metres under the ground
@@ -493,7 +494,10 @@ inline void Profile(const Opt& o, std::vector<Piece>& P, const std::vector<float
 // a mountain is not dug away (user 2026-12-13): a straight stretch cut deeper than tDepth for 80 m or more becomes one
 // tunnel, from where it is 4 m under the ground to where it is so again (900 m at most). Call after Profile; gy: the
 // ground at each joint; skip: the flags kept beside the pieces (may be null)
-inline void Tunnels(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy, std::vector<char>* skip = nullptr) {
+// cover: the ground over the straight piece (x, z, heading) - the lowest over both lines of a pair; a tunnel is not made where it
+// would come out of the ground between two joints (the game refused a second tunnel 18 m aside: 'tunnel above ground')
+inline void Tunnels(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy, std::vector<char>* skip = nullptr,
+                    const std::function<float(float, float, float)>& cover = nullptr) {
     if (!o.tunnels) return;
     auto depth = [&](size_t j) { return gy[j] - (j < P.size() ? P[j].ay : P.back().by); };
     for (size_t i = 1; i + 1 < P.size(); ++i) {                 // (never the route's first or last piece)
@@ -503,6 +507,10 @@ inline void Tunnels(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy,
                && depth(j + 1) >= 4 && fabsf(Wrap(P[j].ath - P[i].ath)) < 0.02f) {
             const float l = hypotf(P[j].bx - P[j].ax, P[j].bz - P[j].az);
             if (len + l > 900) break;
+            if (cover) { bool open = false;
+                for (float u = 0; u <= l && !open; u += 8) { const float t = u / std::max(1.0f, l);
+                    open = cover(P[j].ax + (P[j].bx - P[j].ax) * t, P[j].az + (P[j].bz - P[j].az) * t, P[j].ath) - (P[j].ay + (P[j].by - P[j].ay) * t) < 2.5f; }
+                if (open) break; }
             if (std::max(depth(j), depth(j + 1)) >= o.tDepth) deep += l;
             len += l; ++j;
         }
@@ -512,6 +520,27 @@ inline void Tunnels(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy,
         P[i] = t; P.erase(P.begin() + i + 1, P.begin() + j); gy.erase(gy.begin() + i + 1, gy.begin() + j);
         if (skip) skip->erase(skip->begin() + i + 1, skip->begin() + j);
     }
+}
+// a tunnel whose ground cover is under minCover somewhere (over the bore's width, on either line of a pair) is no tunnel: the
+// piece becomes straight pieces of 60 m at most, an open cutting (the game refused such tunnels - 'tunnel above ground')
+inline int OpenThinTunnels(std::vector<Piece>& P, std::vector<char>* skip, const std::function<float(float, float, float)>& cover, float minCover) {
+    int opened = 0;
+    for (size_t i = 0; i < P.size(); ++i) {
+        if (!P[i].tunnel) continue;
+        const Piece t = P[i]; const float L = std::max(1.0f, hypotf(t.bx - t.ax, t.bz - t.az)); bool thin = false; float deepest = 0;
+        for (float u = 0; u <= L; u += 8) { const float f = u / L;
+            const float c = cover(t.ax + (t.bx - t.ax) * f, t.az + (t.bz - t.az) * f, t.ath) - (t.ay + (t.by - t.ay) * f);
+            thin = thin || c < minCover; deepest = std::max(deepest, c); }
+        if (!thin || deepest > 25) continue;        // (a cutting over 25 m deep is worse than a tunnel the game may still take)
+        const int n = std::max(1, (int)ceilf(L / 60)); std::vector<Piece> parts;
+        for (int q = 0; q < n; ++q) { Piece c = t; const float f0 = (float)q / n, f1 = (float)(q + 1) / n;
+            c.ax = t.ax + (t.bx - t.ax) * f0; c.az = t.az + (t.bz - t.az) * f0; c.bx = t.ax + (t.bx - t.ax) * f1; c.bz = t.az + (t.bz - t.az) * f1;
+            c.ay = t.ay + (t.by - t.ay) * f0; c.by = t.ay + (t.by - t.ay) * f1; c.ath = c.bth = t.ath; c.curve = false; c.tunnel = false; parts.push_back(c); }
+        P.erase(P.begin() + i); P.insert(P.begin() + i, parts.begin(), parts.end());
+        if (skip) { const char k = (*skip)[i]; skip->erase(skip->begin() + i); skip->insert(skip->begin() + i, parts.size(), k); }
+        i += parts.size() - 1; ++opened;
+    }
+    return opened;
 }
 // a straight stretch on a bank higher than fillCap becomes one bridge, from where the road is on the ground to where it is
 // again (900 m at most). Call after Profile, as Tunnels

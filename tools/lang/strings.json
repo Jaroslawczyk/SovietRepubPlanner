@@ -2244,6 +2244,10 @@
   "en": "Two-lane one-way - asphalt only: on gravel the game shows no direction (checked)."
  },
  {
+  "ru": "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.",
+  "en": "Tunnels: %d, built %d, open cuttings in place of those the game refused: %d."
+ },
+ {
   "ru": "В очереди %d кусков дороги",
   "en": "%d road pieces in the queue"
  },

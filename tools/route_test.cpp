@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     if (getenv("RT_NOBRIDGE")) o.bridges = false;
     if (const char* e = getenv("RT_VW")) o.viaductW = (float)atof(e);
     if (const char* e = getenv("RT_DEEPG")) o.greed = (float)atof(e);
-    o.maxFill = std::min(o.maxFill, o.fillCap);
+    o.maxFill = o.fillCap;
     std::vector<rc::Stop> S; for (int i = 5; i + 1 < argc; i += 2) S.push_back({ (float)atof(argv[i]), (float)atof(argv[i + 1]) });
     o.waterY = getenv("RT_WATER") ? (float)atof(getenv("RT_WATER")) : 1.0f;   // (as the mod: bridge ends on firm ground)
     rc::Result res;

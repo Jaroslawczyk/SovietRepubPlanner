@@ -1055,5 +1055,6 @@
  "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Úsek od (%.0f, %.0f) po (%.0f, %.0f) sa nedá urobiť.",
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Úseky vedené priamo: %d - mosty a tunely namiesto obchádzky.",
  "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Prevýšenie je tu na tento sklon priveľké: bol by potrebný %.0f m násyp pri (%.0f, %.0f). Pridajte body pre dlhšiu trasu alebo zvýšte sklon.",
- "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nepostavené stanice: %d - tam je svah, stanica potrebuje rovný pozemok."
+ "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nepostavené stanice: %d - tam je svah, stanica potrebuje rovný pozemok.",
+ "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunely: %d, z toho postavených %d, namiesto tých, ktoré hra odmietla - otvorené zárezy: %d."
 }

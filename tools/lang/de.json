@@ -1055,5 +1055,6 @@
  "Не получается участок от (%.0f, %.0f) до (%.0f, %.0f).": "Der Abschnitt von (%.0f, %.0f) nach (%.0f, %.0f) ist nicht möglich.",
  "Участков по прямой: %d - там мосты и тоннели вместо обхода.": "Gerade geführte Abschnitte: %d - dort Brücken und Tunnel statt Umweg.",
  "Здесь перепад слишком большой для этого уклона: вышла бы насыпь %.0f м у (%.0f, %.0f). Добавьте точки, чтобы путь был длиннее, или увеличьте уклон.": "Der Höhenunterschied ist für diese Steigung zu groß: es wäre ein %.0f m hoher Damm bei (%.0f, %.0f) nötig. Mehr Punkte für einen längeren Weg setzen oder die Steigung erhöhen.",
- "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nicht gebaute Bahnhöfe: %d - dort ist ein Hang, ein Bahnhof braucht ebenes Gelände."
+ "Станций не поставлено: %d - там склон, нужна ровная площадка.": "Nicht gebaute Bahnhöfe: %d - dort ist ein Hang, ein Bahnhof braucht ebenes Gelände.",
+ "Тоннелей: %d, из них построено %d, вместо отклонённых игрой - открытые выемки: %d.": "Tunnel: %d, davon gebaut %d, anstelle der vom Spiel abgelehnten - offene Einschnitte: %d."
 }
