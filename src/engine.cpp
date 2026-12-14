@@ -66,9 +66,25 @@ static void h_ViewSetPosition(void* self, V3* p) {
     if (g_lookOn && p) { p->x += g_lookDx; p->y += g_lookDy; p->z += g_lookDz; }
     o_ViewSetPosition(self, p);
 }
+// (while a bridge preview runs: the points the game found under the ground - its "a hill is in the way")
+static bool g_capTerr; static char g_capBuf[600]; static int g_capLen, g_capN;
 static float h_TerrHeight(void* self, V3* p) {
     if (g_terrain != self) { Log("terrain = %p (height)", self); g_terrain = self; }
-    return o_TerrHeight(self, p);
+    // test (DistrictPlanner.portaldbg, DX11.1 only): the game's tunnel portal check asks the ground at each tunnel end -
+    // it draws the portal only when ground - 1.5 m <= end height
+    static const bool dbgPortal = GetFileAttributesW((GameDir() + L"DistrictPlanner.portaldbg").c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (dbgPortal && (BYTE*)_ReturnAddress() == (BYTE*)GetModuleHandleW(nullptr) + 0x58ac4e) {
+        static std::map<std::pair<int, int>, float> seen; const V3 q = *p; const float g = o_TerrHeight(self, p);
+        auto it = seen.try_emplace({ (int)q.x, (int)q.z }, -1e9f).first; static int lines = 0;
+        if (fabsf(it->second - g) > 0.5f && lines++ < 200) { it->second = g; Log("portal end %.1f %.1f y %.1f ground %.1f", q.x, q.z, q.y, g); }
+        return g;
+    }
+    if (!g_capTerr) return o_TerrHeight(self, p);
+    const V3 q = *p; const float g = o_TerrHeight(self, p);
+    const size_t ra = (BYTE*)_ReturnAddress() - (BYTE*)GetModuleHandleW(nullptr);
+    if (ra > 0x52d600 && ra < 0x52d8a0 && g_capN++ < 8 && g_capLen < (int)sizeof(g_capBuf) - 60)   // (the hill check itself, DX11.1)
+        g_capLen += snprintf(g_capBuf + g_capLen, sizeof(g_capBuf) - g_capLen, " (%.1f %.1f y %.1f g %.1f)", q.x, q.z, q.y, g);
+    return g;
 }
 static bool h_TerrRay(void* self, V3* a, V3* b, V3* out, bool f1, bool f2, float f) {
     if (g_terrain != self) { Log("terrain = %p (ray)", self); g_terrain = self; }
@@ -1135,7 +1151,11 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
             if (g_arcRNow <= 0 && R > 0) R = std::max(R, 25.0f);
             if (R > 0) *(float*)((BYTE*)m + 0x48) = std::min(R, 20000.0f);
         }
-        stage = 3; ((PUpdate_t)(At(R(0x4fca80))))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
+        stage = 3; g_capTerr = type == 10; g_capLen = g_capN = 0; g_capBuf[0] = 0;
+        ((PUpdate_t)(At(R(0x4fca80))))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
+        g_capTerr = false;
+        if (type == 10 && *(const int*)((const BYTE*)m + 0x31c) == 1118) { static int nh = 0;
+            if (nh++ < 60) Log("bridge hill: a %.1f %.1f %.1f b %.1f %.1f %.1f, %d points under the ground:%s", a.x, a.y, a.z, b.x, b.y, b.z, g_capN, g_capBuf); }
         VisRestore(m);      // before the commit: it adds and removes pieces itself
         if (type == 10 || type == 20) {   // bridges, tunnels: the game's reason (mgr+0x31c, a message id of soviet*.btf: 1108 other
             // infrastructure, 1118 a hill - the ground above a bridge end by more than mgr+0x24)

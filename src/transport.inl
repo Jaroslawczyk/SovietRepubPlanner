@@ -1254,8 +1254,10 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
                         // (how far along the deck the texel itself lies: a texel dug under the span one step from an end pulled the
                         // ground at the end 2.4 m below the deck - the second bridge of a pair was refused, 2026-12-14)
                         const float al = ((ox + cx * step - j.a.x) * (j.b.x - j.a.x) + (oz + cz * step - j.a.z) * (j.b.z - j.a.z)) / std::max(1.0f, L);
-                        const bool mid = std::min(al, L - al) > 15 + step; const float to = mid ? y - 4 : y, g = eng::TerrainHeight(ox + cx * step, oz + cz * step);
-                        if (g > (mid ? y - 3 : y + 0.3f)) { auto u = under.emplace(std::make_pair(cx, cz), to).first; u->second = std::min(u->second, to); }
+                        const bool mid = std::min(al, L - al) > 15 + step; const float to = mid ? y - 4 : ya + (yb - ya) * std::clamp(al / L, 0.0f, 1.0f), g = eng::TerrainHeight(ox + cx * step, oz + cz * step);
+                        // (inside the span by an end the cap holds even where the ground is low now: the approach road's
+                        // bank raised it 0.4 m over the deck afterwards and the game saw a hill, 2026-12-14)
+                        if (g > (mid ? y - 3 : to + 0.3f) || (!mid && al >= 0)) { auto u = under.emplace(std::make_pair(cx, cz), to).first; u->second = std::min(u->second, to); }
                         continue; }
                         // (beside a road the ground is never above it: interpolated between texels it stood through the
                         // surface where another road's bed was higher, user 2026-12-13)
@@ -1311,6 +1313,9 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
                 if (eng::TerrainHeight(x, z) > y && !(eng::Occupied(x, z) & 1)) mouth[{ cx, cz }] = y;
             }
     }
+    for (auto& t : g_tunnels) for (int e = 0; e < 2; ++e) { const V3& P = e ? t.b : t.a; const float y = e ? t.hb : t.ha;
+        auto m = mouth.find({ (int)lroundf((P.x - ox) / step), (int)lroundf((P.z - oz) / step) });
+        Log("mouth %.0f %.0f: road height %.1f, ground %.1f, occupied %d, dug to %.1f (step %.1f)", P.x, P.z, y, eng::TerrainHeight(P.x, P.z), eng::Occupied(P.x, P.z), m == mouth.end() ? -1.0f : m->second, step); }
     for (auto& m : mouth) lv.push_back({ ox + m.first.first * step, m.second, oz + m.first.second * step });
     for (auto& c : cells) {
         if (mouth.count(c.first)) continue;
