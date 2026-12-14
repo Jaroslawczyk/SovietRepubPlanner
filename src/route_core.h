@@ -430,12 +430,12 @@ inline int MergeTurns(std::vector<Piece>& P, const Opt& o) {
             if (!arc || e == i) continue;
             const float th0 = P[i].ath, cx = P[e].bx - P[i].ax, cz = P[e].bz - P[i].az, ch = atan2f(cz, cx), T = 2 * Wrap(ch - th0), chord = hypotf(cx, cz);
             if (dbg) dbg("merge try %d..%d: T %.1f deg, end heading off %.1f deg, len %.0f", (int)i, (int)e, T * 57.3f, Wrap(th0 + T - P[e].bth) * 57.3f, len);
-            if (T * sg < 0.03f || fabsf(T) > 3 * o.arcMaxTurn || fabsf(Wrap(th0 + T - P[e].bth)) > (e + 1 < P.size() && P[e + 1].curve ? 0.03f : 0.07f)) continue;     // (a straight after it starts from any heading: the game lays it straight)
+            if (T * sg < 0.03f || fabsf(T) > 3 * o.arcMaxTurn || fabsf(Wrap(th0 + T - P[e].bth)) > 0.03f) continue;     // (a straight after it starts from any heading: the game lays it straight)
             const float R = chord / (2 * sinf(T / 2));                  // signed: positive turns left
             if (fabsf(R) < (o.rMinFloor > 0 ? std::min(o.rMinFloor, o.rMin) : o.rMin) * 0.97f) continue;
             const float ox = P[i].ax - sinf(th0) * R, oz = P[i].az + cosf(th0) * R; float dev = 0;
             for (size_t m = i; m < e; ++m) dev = std::max(dev, fabsf(hypotf(P[m].bx - ox, P[m].bz - oz) - fabsf(R)));
-            if (dev > (e + 1 < P.size() && P[e + 1].curve ? 1.2f : 2.0f)) continue;
+            if (dev > 1.2f) continue;
             best = e; bestR = R; bestT = T;
         }
         if (best == i) continue;

@@ -415,7 +415,7 @@ static bool InfPlaceStation(int type, V3 P, float theta, InfStation& st, bool si
 static int g_infKind = 2, g_infBridgeKind = 3;
 static bool g_infBridgeOn = true;            // bridges over water: the game refused raised road pieces with every bridge
                                              // tool tried (road_bridge, _concrete, _wood; sub 0/1) - test switch only
-struct InfPiece { V3 a, b; float ha, hb; bool bridge = false, tunnel = false; int join = 0; bool curve = false; bool rev = false; };   // rev: built from b to a (straight) - it ends in the middle of a game road   // curve: an arc continuing the previous piece   // join: 1 a, 2 b lies on an existing track
+struct InfPiece { V3 a, b; float ha, hb; bool bridge = false, tunnel = false; int join = 0; bool curve = false; bool rev = false; V3 sd{ 0, 0, 0 }; };   // sd: the heading an arc starts with when it is BUILT (the game found no tangent: see InstantJob::sdx)   // rev: built from b to a (straight) - it ends in the middle of a game road   // curve: an arc continuing the previous piece   // join: 1 a, 2 b lies on an existing track
 // a boulevard: the second carriageway may be of its own kind (tram on one side only) and a railway for trains may run
 // between the two (the game has no road with rails in it; two roads and a track side by side it takes, 16 m apart on)
 static std::vector<InfPiece> g_infMid; static int g_infKind2 = -1; static bool g_infMidRail = false;
@@ -1431,6 +1431,13 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
             bool standing = false; for (auto& n : N) standing = standing || same(n.p, rest[i].a, 1.0f);
             if (standing || portal(rest[i].a) || !portal(rest[e - 1].b)) continue;
             std::reverse(rest.begin() + i, rest.begin() + e);
+            // (built backwards, each arc starts with the REVERSED end heading of its planned shape: without it the game had no tangent there and
+            // drew its own 35 / 50 m bend and a straight - the built bends cut the plan's by 3-7 m, shapecheck 2026-12-14)
+            for (size_t k = i; k < e; ++k) { auto& j = rest[k];
+                const float cx = j.b.x - j.a.x, cz = j.b.z - j.a.z, cl = std::max(0.01f, hypotf(cx, cz)); const V3 ch{ cx / cl, 0, cz / cl };
+                const bool known = j.curve && (j.sdx != 0 || j.sdz != 0); const V3 st = known ? V3{ j.sdx, 0, j.sdz } : ch;
+                V3 en = ch; if (known) { const float d = st.x * ch.x + st.z * ch.z; en = { 2 * d * ch.x - st.x, 0, 2 * d * ch.z - st.z }; }
+                j.sdx = -en.x; j.sdz = -en.z; }
             for (size_t k = i; k < e; ++k) { auto& j = rest[k]; std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = true; j.noSnap = ((j.noSnap & 1) << 1) | ((j.noSnap & 2) >> 1); }
             ++turned;
         }
@@ -1667,7 +1674,14 @@ static void InfBuild() {
         j.a = p.join == 1 ? p.a : p.b; j.b = p.join == 1 ? p.b : p.a;
         jobs.push_back(j);
     }
-    V3 prevEnd{ 1e9f, 0, 1e9f };
+    V3 prevEnd{ 1e9f, 0, 1e9f }; V3 tanNow{ 1, 0, 0 }, tanEnd{ 1e9f, 0, 1e9f };      // (the plan's heading carried along the pieces, as InfShapes does)
+    auto carryTangent = [&](const InfPiece& p, eng::InstantJob& j) {
+        const float cx = p.b.x - p.a.x, cz = p.b.z - p.a.z, cl = std::max(0.01f, hypotf(cx, cz)); const V3 ch{ cx / cl, 0, cz / cl };
+        const bool first = hypotf(p.a.x - tanEnd.x, p.a.z - tanEnd.z) > 0.5f;
+        if (!p.curve || first) tanNow = ch;
+        if (p.curve && !p.rev && g_infNet == 1) { j.sdx = tanNow.x; j.sdz = tanNow.z; }
+        if (p.curve && !first) { const float d = tanNow.x * ch.x + tanNow.z * ch.z; tanNow = { 2 * d * ch.x - tanNow.x, 0, 2 * d * ch.z - tanNow.z }; } else tanNow = ch;
+        tanEnd = p.b; };
     float owSign = InfOwSign();
     for (auto& p : g_infRoute) {
         if (p.join) continue;
@@ -1676,7 +1690,7 @@ static void InfBuild() {
                          : p.bridge ? (rail ? InfRailBridge() : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.design = true; j.onBed = !p.bridge && !p.tunnel;   // (the profile is the plan's)
-        j.curve = p.curve;        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
+        j.curve = p.curve; carryTangent(p, j);        // rail: an arc continuing the previous piece, as the game's rail tool draws; road: the rounded corners
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
         if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, &g_infRoute);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;
@@ -1689,8 +1703,18 @@ static void InfBuild() {
     const bool oneWay = g_infNet == 1 || kInfRoads[g_infKind].type == 8;
     const bool rev = g_infOpposite && oneWay && !(g_infOneWay && g_infParallel && g_infNet == 0);   // (one-way flag set instead)
     std::vector<InfPiece> par;
+    // the plan's headings along the parallel line (forward order, tangents carried as InfShapes does): a line built from its far end starts
+    // each arc with the REVERSED end heading of its forward piece (carrying the chord instead bent every bend of the built line, shapecheck 2026-12-14)
+    std::vector<V3> tS2, tE2; {
+        V3 t{ 1, 0, 0 };
+        for (size_t k = 0; k < g_infRoute2.size(); ++k) { const InfPiece& p = g_infRoute2[k]; const float cx = p.b.x - p.a.x, cz = p.b.z - p.a.z, cl = std::max(0.01f, hypotf(cx, cz)); const V3 ch{ cx / cl, 0, cz / cl };
+            const bool first = k == 0 || hypotf(p.a.x - g_infRoute2[k - 1].b.x, p.a.z - g_infRoute2[k - 1].b.z) > 0.5f;
+            if (!p.curve || first) t = ch; tS2.push_back(t);
+            if (p.curve && !first) { const float d = t.x * ch.x + t.z * ch.z; t = { 2 * d * ch.x - t.x, 0, 2 * d * ch.z - t.z }; } else t = ch; tE2.push_back(t); } }
     for (size_t q = 0; q < g_infRoute2.size(); ++q) {
-        InfPiece p = g_infRoute2[rev ? g_infRoute2.size() - 1 - q : q];
+        const size_t fi = rev ? g_infRoute2.size() - 1 - q : q;
+        InfPiece p = g_infRoute2[fi];
+        p.sd = rev ? V3{ -tE2[fi].x, 0, -tE2[fi].z } : tS2[fi];
         if (rev) { std::swap(p.a, p.b); std::swap(p.ha, p.hb); }
         if (rev && p.curve && g_infNet == 0) {
             // the arc between a and b, tangent to the previous piece: approximated by its chord split in three, bowed
@@ -1714,7 +1738,7 @@ static void InfBuild() {
         }
         par.push_back(p);
     }
-    prevEnd = { 1e9f, 0, 1e9f }; owSign = -owSign;
+    prevEnd = { 1e9f, 0, 1e9f }; tanEnd = { 1e9f, 0, 1e9f }; owSign = -owSign;
     for (size_t q = 0; q < par.size(); ++q) {               // the parallel line, after the main one
         InfPiece p = par[q]; const bool rail = g_infNet == 1;
         if (p.join) continue;
@@ -1722,7 +1746,7 @@ static void InfBuild() {
                          : p.bridge ? (rail ? InfRailBridge() : kInfBridgeKinds[g_infBridgeKind])
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind2 >= 0 ? g_infKind2 : g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.design = true; j.onBed = !p.bridge && !p.tunnel;   // (the profile is the plan's)
-        j.curve = p.curve;
+        j.curve = p.curve; if (p.curve && !p.rev && g_infNet == 1) { j.sdx = p.sd.x; j.sdz = p.sd.z; }
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
         if (!rail && !p.rev) j.noSnap = InfSnapMask(j.a, j.b, prevEnd, &g_infRoute2);   // free route ends not snapped (it refused them within ~35 m of another road, 2026-12-01)
         prevEnd = j.b; j.retry = !rail;

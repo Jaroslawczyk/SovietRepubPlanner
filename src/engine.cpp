@@ -969,6 +969,7 @@ typedef void (*Snap_t)(void*, void*, int, int);
 // r8b = 1 when it links an entrance to a nearby footpath, which also catches the middle of a footpath piece
 typedef void (*PathSnap_t)(void*, int, unsigned char, UINT64, unsigned char, unsigned char);
 int g_pathSnapMode = 1;
+float g_sdxNow = 0, g_sdzNow = 0;   // the planned start heading of the current arc piece (0, 0: none)
 float g_arcRNow = 0;           // the current arc piece's radius (mgr+0x48, set by the mouse wheel in the game's tool; 0: left as it is)
 bool g_curveNow = false;       // the current line job is an arc: keep the start direction the game copies from the piece it attaches to
 bool g_straightLines = true;   // set the start direction of every line piece (debug flag DistrictPlanner.straight 0/1)     // 0 = like the area paste (ends only), 1 = like the building tool (middle of pieces too)
@@ -1142,6 +1143,13 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         // start direction (+0x328), then straight on to b (in game 2026-12-04: pieces planned as one wide arc came out as a
         // 25 m bend and a straight - the user's "sharp corners"). The radius that makes the arc itself end in b:
         // R = |b - a|^2 / (2 |t x (b - a)|); an explicit job radius wins.
+        // an arc whose start found no tangent (the node before it was not taken as the start: the game's start wrote a zero vector)
+        // came out as the game's own 35 / 50 m bend and a straight - the polygon with round corners the user saw on every bend (in
+        // game 2026-12-14, shapecheck: built bends 3-14 m off the plan). The planned heading goes in
+        if (g_curveNow && (g_sdxNow != 0 || g_sdzNow != 0)) { V3* tv = (V3*)((BYTE*)m + 0x328); const float gt = atan2f(tv->z, tv->x), pt = atan2f(g_sdzNow, g_sdxNow); float dd = fabsf(gt - pt); if (dd > 3.14159f) dd = 6.28318f - dd;
+            const bool none = hypotf(tv->x, tv->z) < 1e-3f;
+            static int ns = 0; if (ns++ < 500) Log("arc start: game tangent %s %.1f deg, planned %.1f deg, differ %.1f deg, from %.0f %.0f to %.0f %.0f", none ? "none" : "is", gt * 57.3f, pt * 57.3f, none ? -1.0f : dd * 57.3f, a.x, a.z, b.x, b.z);
+            if (none) *tv = V3{ g_sdxNow, 0, g_sdzNow }; }   // (always the planned one: the game's own came from the piece before, built a few degrees off, and every arc after it was another circle than the plan's - up to 7 m)
         if (g_curveNow) {
             float R = g_arcRNow < 0 ? 25.0f : g_arcRNow;   // -1: the game's own 25 m bend and straight (interchange ramps were laid out for it)
             if (R == 0) { V3 t = *(V3*)((BYTE*)m + 0x328); float tl = hypotf(t.x, t.z), cx = b.x - a.x, cz = b.z - a.z, cr = tl > 1e-3f ? fabsf(t.x * cz - t.z * cx) / tl : 0;
@@ -2583,7 +2591,7 @@ static void GameThreadTick() {
                     j.curve = false; Log("arc piece %.0f %.0f -> %.0f %.0f: the piece before was not built - straight", a.x, a.z, b.x, b.z); }
                 g_lastJobB = &lastB; g_lastJobCode = &lastCode; g_lastJobAt = &lastAt;
             }
-            gx::g_curveNow = j.curve; gx::g_arcRNow = j.curve ? j.arcR : 0;
+            gx::g_curveNow = j.curve; gx::g_arcRNow = j.curve ? j.arcR : 0; gx::g_sdxNow = j.curve ? j.sdx : 0; gx::g_sdzNow = j.curve ? j.sdz : 0;
             gx::g_noSnapA = j.noSnap & 1; gx::g_noSnapB = (j.noSnap & 2) != 0; gx::g_noHalves = j.retry;
             if (j.kind == 3 && j.chain >= 0 && (j.mgr == 0xfa20 || j.mgr == 0xfa18) && j.lineType == 10) {
                 // Overhead wire: built like a player does it (user, 2026-11-18). The whole chain from the plan is one

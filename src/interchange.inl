@@ -1727,6 +1727,60 @@ static void BridgeProbeTest() {
     }
     eng::QueueInstant(jobs); g_bpWait = true; Log("bridgeprobe: %zu variants of %s %.0f %.0f -> %.0f %.0f at %.1f / %.1f", jobs.size(), bk.tool, x1, z1, x2, z2, h1, h2);
 }
+// test: DistrictPlanner.shapecheck - the planned route (both lines, arcs as the plan draws them) against the pieces the game built:
+// per planned piece the farthest its shape is from any built point, the worst ones with positions, and the built points that no
+// planned shape comes within 3 m of (spurs, stubs, leftovers) - user 2026-12-14: "the built bends are not the plan's"
+static void ShapeCheckTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.shapecheck";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || !DeleteFileW(fn.c_str())) return;
+    if (g_infRoute.empty()) { Log("shapecheck: no plan"); return; }
+    std::vector<eng::NetPiece> BP; std::vector<eng::NetNode> BN; eng::ListNetPieces(g_infNet == 1 ? 0xf908 : 0xf7a0, BP, BN);
+    struct Cell { std::vector<V3> pts; }; std::map<std::pair<int, int>, std::vector<V3>> grid; const float cs = 12;
+    auto put = [&](std::map<std::pair<int, int>, std::vector<V3>>& g, const V3& p) { g[{ (int)floorf(p.x / cs), (int)floorf(p.z / cs) }].push_back(p); };
+    auto densify = [&](const std::vector<V3>& pts, std::vector<V3>& out) { for (size_t i = 0; i + 1 < pts.size(); ++i) { const float L = hypotf(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z); const int n = std::max(1, (int)(L / 2));
+            for (int q = 0; q < n; ++q) out.push_back({ pts[i].x + (pts[i + 1].x - pts[i].x) * q / n, 0, pts[i].z + (pts[i + 1].z - pts[i].z) * q / n }); }
+        if (!pts.empty()) out.push_back(pts.back()); };
+    std::vector<V3> built; for (auto& b : BP) densify(b.pts, built);
+    for (auto& p : built) put(grid, p);
+    auto nearest = [&](const std::map<std::pair<int, int>, std::vector<V3>>& g, const V3& q) { float best = 1e9f; const int cx = (int)floorf(q.x / cs), cz = (int)floorf(q.z / cs);
+        for (int dx = -2; dx <= 2; ++dx) for (int dz = -2; dz <= 2; ++dz) { auto f = g.find({ cx + dx, cz + dz }); if (f == g.end()) continue; for (auto& p : f->second) best = std::min(best, hypotf(p.x - q.x, p.z - q.z)); } return best; };
+    struct Row { float dev; int line, k; V3 a, b; bool curve, bridge, tunnel; }; std::vector<Row> rows; std::map<std::pair<int, int>, std::vector<V3>> planGrid;
+    int checked = 0, bad15 = 0, bad4 = 0;
+    for (int line = 0; line < 2; ++line) { const std::vector<InfPiece>& L = line ? g_infRoute2 : g_infRoute; const auto S = InfShapes(L);
+        for (size_t k = 0; k < L.size(); ++k) { std::vector<V3> dense; densify(S[k], dense); for (auto& p : dense) put(planGrid, p);
+            if (L[k].bridge || L[k].tunnel) continue;       // (a bridge or tunnel is not a built line piece of the same list)
+            float dev = 0; for (auto& p : dense) dev = std::max(dev, nearest(grid, p));
+            ++checked; if (dev > 1.5f) ++bad15; if (dev > 4) ++bad4; rows.push_back({ dev, line, (int)k, L[k].a, L[k].b, L[k].curve, L[k].bridge, L[k].tunnel }); } }
+    {   FILE* f = _wfopen((GameDir() + L"DistrictPlanner.shapecheck.txt").c_str(), L"w");      // for tools/shape_draw.py: P plan, B built, one point a line
+        if (f) { for (int line = 0; line < 2; ++line) { const auto S = InfShapes(line ? g_infRoute2 : g_infRoute); for (size_t k = 0; k < S.size(); ++k) { std::vector<V3> d; densify(S[k], d); for (auto& p : d) fprintf(f, "P%d %d %.1f %.1f\n", line + 1, (int)k, p.x, p.z); } }
+            for (auto& p : built) if (nearest(planGrid, p) < 60) fprintf(f, "B %.1f %.1f\n", p.x, p.z);
+            fclose(f); } }
+    std::sort(rows.begin(), rows.end(), [](const Row& x, const Row& y) { return x.dev > y.dev; });
+    Log("shapecheck: %d planned pieces, %d farther than 1.5 m from the built track, %d farther than 4 m", checked, bad15, bad4);
+    for (size_t i = 0; i < rows.size() && i < 14; ++i) Log("  line %d piece %d%s: %.1f m off, %.0f %.0f -> %.0f %.0f", rows[i].line + 1, rows[i].k, rows[i].curve ? " arc" : "", rows[i].dev, rows[i].a.x, rows[i].a.z, rows[i].b.x, rows[i].b.z);
+    {   int shown = 0, straight = 0, curved = 0;      // the built pieces of the route: straight (2 points / no bulge) or curved, with how far they bulge from their chord
+        for (auto& bp : BP) { if (bp.pts.size() < 2) continue; const V3 &p0 = bp.pts.front(), &p1 = bp.pts.back(); const V3 mid{ (p0.x + p1.x) / 2, 0, (p0.z + p1.z) / 2 };
+            if (nearest(planGrid, mid) > 12) continue;
+            const float ch = std::max(0.1f, hypotf(p1.x - p0.x, p1.z - p0.z)); float bulge = 0, len = 0;
+            for (size_t i = 0; i < bp.pts.size(); ++i) { bulge = std::max(bulge, fabsf((bp.pts[i].x - p0.x) * (p1.z - p0.z) - (bp.pts[i].z - p0.z) * (p1.x - p0.x)) / ch); if (i) len += hypotf(bp.pts[i].x - bp.pts[i - 1].x, bp.pts[i].z - bp.pts[i - 1].z); }
+            if (bulge < 0.3f) ++straight; else ++curved;
+            if (shown++ < 40) Log("  built piece %d pts, chord %.0f m, length %.0f m, bulge %.1f m: %.0f %.0f -> %.0f %.0f", (int)bp.pts.size(), ch, len, bulge, p0.x, p0.z, p1.x, p1.z); }
+        Log("shapecheck: of the built pieces along the plan %d are straight and %d curved", straight, curved); }
+    {   // kinks in the built track: a heading change of more than 3 deg within 6 m of the polyline (a round bend turns about 1 deg per 2 m)
+        struct K { float ang; V3 at; }; std::vector<K> ks;
+        for (auto& bp : BP) { if (bp.pts.size() < 5) continue; if (nearest(planGrid, bp.pts[bp.pts.size() / 2]) > 12) continue;
+            for (size_t i = 2; i + 2 < bp.pts.size(); ++i) {
+                const V3 &p0 = bp.pts[i - 2], &p1 = bp.pts[i], &p2 = bp.pts[i + 2]; const float l1 = hypotf(p1.x - p0.x, p1.z - p0.z), l2 = hypotf(p2.x - p1.x, p2.z - p1.z); if (l1 < 1 || l2 < 1) continue;
+                const float h1 = atan2f(p1.z - p0.z, p1.x - p0.x), h2 = atan2f(p2.z - p1.z, p2.x - p1.x); float d = fabsf(h2 - h1); if (d > kPi) d = 2 * kPi - d;
+                if (d * 57.3f > 3.0f && l1 + l2 < 14) ks.push_back({ d * 57.3f, p1 }); } }
+        std::sort(ks.begin(), ks.end(), [](const K& x, const K& y) { return x.ang > y.ang; }); std::vector<K> shown;
+        for (auto& k : ks) { bool dup = false; for (auto& q : shown) dup = dup || hypotf(k.at.x - q.at.x, k.at.z - q.at.z) < 25; if (!dup && shown.size() < 12) shown.push_back(k); }
+        Log("shapecheck: %d kinks over 3 deg in the built track along the plan (distinct places listed)", (int)shown.size());
+        for (auto& k : shown) Log("  kink %.1f deg at %.0f %.0f", k.ang, k.at.x, k.at.z); }
+    int spur = 0; std::vector<V3> spurAt; for (size_t i = 0; i < built.size(); i += 3) if (nearest(planGrid, built[i]) > 3.0f) { ++spur; if (spurAt.size() < 400) spurAt.push_back(built[i]); }
+    Log("shapecheck: %d of %d built sample points (every 3rd) have no planned shape within 3 m", spur, (int)built.size() / 3);
+    std::vector<V3> shown; for (auto& p : spurAt) { bool close = false; for (auto& q : shown) close = close || hypotf(p.x - q.x, p.z - q.z) < 40; if (!close && shown.size() < 10) { shown.push_back(p); Log("  unplanned track near %.0f %.0f", p.x, p.z); } }
+}
 // test: DistrictPlanner.railpar "x z" - pairs of parallel rails turning 90 deg to the left (a straight of 60 m, then an arc in
 // pieces of 25 m, the second line on the inside, concentric): rows 0-5 radius 80 m with 3.5 / 4 / 4.5 / 5 / 6 / 8 m between
 // the axes, rows 6-10 5 m apart with the outer radius 25 / 30 / 35 / 40 / 50 m; rows 200 m apart in z. Verdicts in the log.
@@ -2076,4 +2130,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ArcOneTest(); BridgeProbeTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ShapeCheckTest(); ArcOneTest(); BridgeProbeTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
