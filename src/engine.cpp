@@ -1177,7 +1177,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         if (g_curveNow && (g_sdxNow != 0 || g_sdzNow != 0)) { V3* tv = (V3*)((BYTE*)m + 0x328); const float gt = atan2f(tv->z, tv->x), pt = atan2f(g_sdzNow, g_sdxNow); float dd = fabsf(gt - pt); if (dd > 3.14159f) dd = 6.28318f - dd;
             const bool none = hypotf(tv->x, tv->z) < 1e-3f;
             static int ns = 0; if (ns++ < 500) Log("arc start: game tangent %s %.1f deg, planned %.1f deg, differ %.1f deg, from %.0f %.0f to %.0f %.0f", none ? "none" : "is", gt * 57.3f, pt * 57.3f, none ? -1.0f : dd * 57.3f, a.x, a.z, b.x, b.z);
-            if (none) *tv = V3{ g_sdxNow, 0, g_sdzNow }; }   // (always the planned one: the game's own came from the piece before, built a few degrees off, and every arc after it was another circle than the plan's - up to 7 m)
+            if (none) *tv = V3{ a.x - 2.0f * g_sdxNow, a.y, a.z - 2.0f * g_sdzNow }; }   // (+0x328 is a POINT behind the start, not a direction: the game's tangent is a - that point; a unit vector written there read as a point near the map's origin = the constant -138 deg tangent and a straight piece: 2026-12-15)
         if (g_curveNow) {
             float R = g_arcRNow < 0 ? 25.0f : g_arcRNow;   // -1: the game's own 25 m bend and straight (interchange ramps were laid out for it)
             // (R from the planned heading when there is one: +0x328 is a direction after one update and a POINT of the attached curve after another)
@@ -2948,14 +2948,15 @@ static void GameThreadTick() {
                     Log("street piece %.0f %.0f -> %.0f %.0f: none of %d variants accepted; occupied along it: %s; result code %d", a.x, a.z, b.x, b.z, tried, occ.c_str(), *(int*)(gx::Game() + gx::F(0x11a10))); (void)rm;
                 }
             }
-            if (j.curve) Log("arc piece %.0f %.0f -> %.0f %.0f: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
+            if (j.curve) Log("arc piece %.0f %.0f -> %.0f %.0f: %s (noSnap %d retry %d onBed %d arcR %.0f sd %.2f %.2f ed %.2f %.2f ha %.1f hb %.1f)", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused", (int)j.noSnap, (int)j.retry, (int)j.onBed, j.arcR, j.sdx, j.sdz, j.edx, j.edz, j.ha, j.hb);
             if (j.curve && code == 1 && j.mgr == 0xf908) {      // (RE: was the arc built as an arc? the newest piece of the manager against its chord)
                 BYTE* mm = *(BYTE**)(gx::Game() + gx::F(0xf908)); BYTE* v[2] = {}; BYTE* lastP = nullptr;
                 if (mm && ReadMem(mm + 0x2b0, v, 16) && v[0] && v[1] > v[0] && ReadMem(v[1] - 8, &lastP, 8) && lastP) { std::vector<V3> pts;
                     if (ReadPiece(lastP, pts) && pts.size() > 2) { const V3 &p0 = pts.front(), &p1 = pts.back(); const float ch = std::max(0.1f, hypotf(p1.x - p0.x, p1.z - p0.z)); float bulge = 0;
                         for (auto& q : pts) bulge = std::max(bulge, fabsf((q.x - p0.x) * (p1.z - p0.z) - (q.z - p0.z) * (p1.x - p0.x)) / ch);
                         const float R = *(float*)((BYTE*)gx::Game() + 0) * 0 + gx::g_arcRNow; (void)R;
-                        static int nb = 0; if (nb++ < 300) Log("  built arc check: piece %.0f %.0f -> %.0f %.0f has %d points, bulge %.2f m, sd %.2f %.2f", p0.x, p0.z, p1.x, p1.z, (int)pts.size(), bulge, gx::g_sdxNow, gx::g_sdzNow); } } }
+                        static int nb = 0; if (nb++ < 300) { const size_t n = pts.size(); const float h0 = atan2f(pts[2].z - pts[0].z, pts[2].x - pts[0].x) * 57.3f, h1 = atan2f(pts[n - 1].z - pts[n - 3].z, pts[n - 1].x - pts[n - 3].x) * 57.3f, hc = atan2f(p1.z - p0.z, p1.x - p0.x) * 57.3f;
+                            Log("  built arc check: piece %.0f %.0f -> %.0f %.0f has %d points, bulge %.2f m (planned R %.0f), built start %.1f end %.1f chord %.1f planned start %.1f", p0.x, p0.z, p1.x, p1.z, (int)n, bulge, gx::g_arcRNow, h0, h1, hc, atan2f(gx::g_sdzNow, gx::g_sdxNow) * 57.3f); } } } }
             if (g_lastJobB && j.kind == 1) { *g_lastJobB = b; *g_lastJobCode = code; *g_lastJobAt = at; }
             gx::g_noSnapA = gx::g_noSnapB = gx::g_noHalves = false;
             gx::g_curveNow = false;

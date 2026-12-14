@@ -1785,10 +1785,13 @@ static void ShapeCheckTest() {
 // test: DistrictPlanner.arcchain "x z mode" - a straight lead of 60 m and then ONE bend of R 100 turning 150 deg built as 5 arc pieces of 30 deg (the
 // way a route builds bends): mode 0 as the route does, 1 with the planned start heading given to every arc (InstantJob::sdx), 2 as 1 with no lead
 // straight. The built track's farthest distance from the true circle goes to the log ("arcchain")
-static bool g_acWait = false; static float g_acX = 0, g_acZ = 0, g_acR = 100; static int g_acMode = 0; static float g_acStep = kPi / 6; static int g_acN = 5;
+static bool g_acWait = false; static float g_acX = 0, g_acZ = 0, g_acR = 100; static int g_acMode = 0; static float g_acBx = 0, g_acBz = 0; static float g_acStep = kPi / 6; static int g_acN = 5;
 static void ArcChainTest() {
     if (g_acWait && !eng::InstantBusy()) {
         g_acWait = false; std::vector<eng::NetPiece> BP; std::vector<eng::NetNode> BN; eng::ListNetPieces(0xf908, BP, BN);
+        if (g_acMode >= 4) { float bx = g_acX + 16, bz = g_acZ, dx = g_acBx - bx, dz = g_acBz - bz; const float ch = hypotf(dx, dz); float bulge = 0; int n2 = 0;
+            for (auto& b : BP) for (auto& q : b.pts) if (q.x > bx + 1 && q.x < g_acBx - 1 && fabsf(q.z - g_acZ) < 100) { bulge = std::max(bulge, fabsf((q.x - bx) * dz - (q.z - bz) * dx) / ch); ++n2; }
+            Log("arcchain mode %d: %d points, bulge of the 73 m arc %.2f m (expected 6.9 for a true arc, 0 when it came out straight)", g_acMode, n2, bulge); return; }
         const float cx = g_acX + 60, cz = g_acZ + g_acR; float dev = 0; int n = 0;
         for (auto& b : BP) for (auto& q : b.pts) { const float ang = atan2f(q.x - cx, cz - q.z); if (!(hypotf(q.x - g_acX, q.z - g_acZ) < 400 && q.x > g_acX + 55 && ang > 0.03f && ang < g_acN * g_acStep - 0.03f)) continue; dev = std::max(dev, fabsf(hypotf(q.x - cx, q.z - cz) - g_acR)); ++n; }
         Log("arcchain mode %d: %d built points on the bend, farthest %.2f m from the true circle", g_acMode, n, dev); return; }
@@ -1800,6 +1803,10 @@ static void ArcChainTest() {
     auto pt = [&](float x, float z) { V3 p{ x, 0, z }; p.y = eng::TerrainHeight(x, z); return p; };
     const InfKind& k = kInfRails[g_infRailKind]; std::vector<eng::InstantJob> jobs; const float R = g_acR;
     auto add = [&](V3 a, V3 b, bool curve, float hx, float hz) { eng::InstantJob j; j.kind = 1; j.mgr = 0xf908; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = a; j.b = b; j.curve = curve; j.sdx = hx; j.sdz = hz; jobs.push_back(j); };
+    if (mode == 4 || mode == 5) {       // the route's failing case: a 16 m piece (mode 4: sent as an arc of the search, mode 5: straight) and then ONE arc of 73 m, tangent 0, chord 22.4 deg
+        const V3 A1 = pt(x0, z0), B1 = pt(x0 + 16, z0), B2 = pt(x0 + 16 + 73 * cosf(0.391f), z0 + 73 * sinf(0.391f));
+        add(A1, B1, mode == 4, 1, 0); add(B1, B2, true, 1, 0); eng::QueueInstant(jobs); g_acWait = true; g_acX = x0; g_acZ = z0; g_acMode = mode; g_acBx = B2.x; g_acBz = B2.z; Log("arcchain: mode %d at %.0f %.0f", mode, x0, z0); return;
+    }
     if (mode == 3) {        // the route's reversed stretch: a standing straight at the END of the bend, then the arcs drawn backwards from it
         const float aE = g_acN * g_acStep; V3 E = pt(x0 + 60 + R * sinf(aE), z0 + R - R * cosf(aE)); const V3 F = pt(E.x + 60 * cosf(aE), E.z + 60 * sinf(aE));
         add(F, E, false, 0, 0); V3 prv = E;
