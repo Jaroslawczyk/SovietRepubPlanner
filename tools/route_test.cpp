@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
             fprintf(out, "%d %d", line + 1, (int)(p.bridge || p.tunnel));
             float x = p.ax, z = p.az, th = p.ath;
             for (int q = 0; q <= 10; ++q) { float sx = x, sz = z, st = th; rc::Advance(sx, sz, st, k, al * q / 10); fprintf(out, " %.1f %.1f", sx, sz);
-                if (!line && !p.bridge && !p.tunnel) { const float gy = Height(sx, sz), y = p.ay + (p.by - p.ay) * q / 10; cut = std::max(cut, gy - y); fill = std::max(fill, y - gy); } }
+                if (!line && !p.bridge && !p.tunnel) { const float gy = Height(sx, sz), y = p.ay + (p.by - p.ay) * q / 10; cut = std::max(cut, gy - y); fill = std::max(fill, y - gy); if (gy - y > 18 && q == 5 && getenv("RT_GRADE")) printf("  deep cut %.0f m at (%.0f, %.0f), piece %zu%s\n", gy - y, sx, sz, i, p.curve ? " arc" : ""); } }
             fprintf(out, "\n");
         }
     }
