@@ -1894,6 +1894,16 @@ static void ArcRTest() {
 static void OnePieceTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.onepiece";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
+    {   // lines "x1 z1 x2 z2 h1 h2 tool type sub mgrhex" (heights over the ground): any tool on any network, all at once
+        std::vector<eng::InstantJob> js; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return; char ln[200];
+        while (fgets(ln, sizeof(ln), f)) { eng::InstantJob j; j.kind = 1; char tool[40]; unsigned mgr = 0;
+            if (sscanf(ln, "%f %f %f %f %f %f %39s %d %d %x", &j.a.x, &j.a.z, &j.b.x, &j.b.z, &j.ha, &j.hb, tool, &j.lineType, &j.sub, &mgr) != 10) continue;
+            j.type = tool; j.mgr = (int)mgr; j.a.y = eng::TerrainHeight(j.a.x, j.a.z); j.b.y = eng::TerrainHeight(j.b.x, j.b.z);
+            if (j.ha > 900) j.ha = j.b.y + j.hb - j.a.y; else if (j.hb > 900) j.hb = j.a.y + j.ha - j.b.y;   // (999: level with the other end)
+            js.push_back(j); }
+        fclose(f);
+        if (!js.empty()) { if (DeleteFileW(fn.c_str())) { eng::QueueInstant(js); Log("onepiece: %zu tool lines", js.size()); } return; }
+    }
     float v[4] = {}; int cv = 0; float hh[2] = { 0, 0 }; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %f %f %d %f %f", &v[0], &v[1], &v[2], &v[3], &cv, &hh[0], &hh[1]); fclose(f); } }
     if (!DeleteFileW(fn.c_str())) return;
     // (5th number: 10 * road kind + curve flag; 100 + n: bridge kind n, height 6th number)
