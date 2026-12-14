@@ -1251,7 +1251,10 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
                     if (bridge) {   // only cut, never fill: digging sank the low banks and the game refused it
                         // at the ends down to the deck (the second bridge of a pair was refused where its side of the
                         // slope stood 5..11 m above the deck, 2026-12-13), between them well under it
-                        const bool mid = std::min(t, 1 - t) * L > 15; const float to = mid ? y - 4 : y, g = eng::TerrainHeight(ox + cx * step, oz + cz * step);
+                        // (how far along the deck the texel itself lies: a texel dug under the span one step from an end pulled the
+                        // ground at the end 2.4 m below the deck - the second bridge of a pair was refused, 2026-12-14)
+                        const float al = ((ox + cx * step - j.a.x) * (j.b.x - j.a.x) + (oz + cz * step - j.a.z) * (j.b.z - j.a.z)) / std::max(1.0f, L);
+                        const bool mid = std::min(al, L - al) > 15 + step; const float to = mid ? y - 4 : y, g = eng::TerrainHeight(ox + cx * step, oz + cz * step);
                         if (g > (mid ? y - 3 : y + 0.3f)) { auto u = under.emplace(std::make_pair(cx, cz), to).first; u->second = std::min(u->second, to); }
                         continue; }
                         // (beside a road the ground is never above it: interpolated between texels it stood through the

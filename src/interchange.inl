@@ -1700,6 +1700,33 @@ static void ArcOneTest() {
     }
     eng::QueueInstant(jobs); g_arcOneWait = true; Log("arcone: %zu cases at %.0f %.0f", g_arcOne.size(), x0, z0);
 }
+// test: DistrictPlanner.bridgeprobe "x1 z1 x2 z2 h1 h2 kind" (deck heights absolute) - the bridge is only asked of the game
+// (nothing built) in variants: deck raised / lowered, drawn from the other end, ends pulled in, moved aside
+static std::vector<std::string> g_bpLabels; static bool g_bpWait = false;
+static void BridgeProbeTest() {
+    if (g_bpWait && !eng::InstantBusy()) {
+        g_bpWait = false; std::vector<int> codes; eng::InstantResults(codes);
+        for (size_t i = 0; i < g_bpLabels.size() && i < codes.size(); ++i) Log("bridgeprobe %s: %s", g_bpLabels[i].c_str(), codes[i] == 1 ? "OK" : "refused");
+        g_bpLabels.clear(); return;
+    }
+    std::wstring fn = GameDir() + L"DistrictPlanner.bridgeprobe";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy() || g_bpWait) return;
+    float x1, z1, x2, z2, h1, h2; int kind = 1; { FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return; const int n = fscanf(f, "%f %f %f %f %f %f %d", &x1, &z1, &x2, &z2, &h1, &h2, &kind); fclose(f); if (n < 6) return; }
+    if (!DeleteFileW(fn.c_str())) return;
+    const InfKind& bk = kInfBridgeKinds[std::clamp(kind, 0, (int)INF_N(kInfBridgeKinds) - 1)];
+    const float L = std::max(1.0f, hypotf(x2 - x1, z2 - z1)), ux = (x2 - x1) / L, uz = (z2 - z1) / L;
+    std::vector<eng::InstantJob> jobs;
+    for (float side : { 0.0f, 4.0f, -4.0f }) for (float in : { 0.0f, 3.0f }) for (float dh : { 0.0f, 0.5f, 1.5f, 3.0f, -1.0f }) for (int rev = 0; rev < 2; ++rev) {
+        eng::InstantJob j; j.kind = 18; j.type = bk.tool; j.lineType = bk.type; j.sub = bk.sub;
+        j.a = { x1 + ux * in - uz * side, 0, z1 + uz * in + ux * side }; j.b = { x2 - ux * in - uz * side, 0, z2 - uz * in + ux * side };
+        const float ga = eng::TerrainHeight(j.a.x, j.a.z), gb = eng::TerrainHeight(j.b.x, j.b.z);
+        j.ha = h1 + dh - ga; j.hb = h2 + dh - gb;
+        char lb[160]; snprintf(lb, sizeof(lb), "side %+.0f in %.0f dh %+.1f %s (ground - deck at ends %.1f / %.1f)", side, in, dh, rev ? "reversed" : "forward", -j.ha, -j.hb);
+        if (rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); }
+        g_bpLabels.push_back(lb); jobs.push_back(j);
+    }
+    eng::QueueInstant(jobs); g_bpWait = true; Log("bridgeprobe: %zu variants of %s %.0f %.0f -> %.0f %.0f at %.1f / %.1f", jobs.size(), bk.tool, x1, z1, x2, z2, h1, h2);
+}
 // test: DistrictPlanner.railpar "x z" - pairs of parallel rails turning 90 deg to the left (a straight of 60 m, then an arc in
 // pieces of 25 m, the second line on the inside, concentric): rows 0-5 radius 80 m with 3.5 / 4 / 4.5 / 5 / 6 / 8 m between
 // the axes, rows 6-10 5 m apart with the outer radius 25 / 30 / 35 / 40 / 50 m; rows 200 m apart in z. Verdicts in the log.
@@ -2039,4 +2066,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ArcOneTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ArcOneTest(); BridgeProbeTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }

@@ -1137,6 +1137,12 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         }
         stage = 3; ((PUpdate_t)(At(R(0x4fca80))))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
         VisRestore(m);      // before the commit: it adds and removes pieces itself
+        if (type == 10 || type == 20) {   // bridges, tunnels: the game's reason (mgr+0x31c, a message id of soviet*.btf: 1108 other
+            // infrastructure, 1118 a hill - the ground above a bridge end by more than mgr+0x24)
+            const BYTE* q = (const BYTE*)m; static int nb = 0;
+            if (nb++ < 200) Log("preview %s type %d: valid %d, reason %d, mgr20 %.2f mgr24 %.2f, a %.1f %.1f %.1f b %.1f %.1f %.1f", g_probe ? "probe" : "build", type,
+                (int)q[0x315], *(const int*)(q + 0x31c), *(const float*)(q + 0x20), *(const float*)(q + 0x24), a.x, a.y, a.z, b.x, b.y, b.z);
+        }
         void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);
         {   static int nl2 = 0, nl2p = 0;
             if ((mgrOffset == 0xf7a0 && nl2++ < 400) || (mgrOffset == 0xf968 && nl2p++ < 30))
@@ -2890,6 +2896,11 @@ static void GameThreadTick() {
             if (code != 1 && j.chain >= 0) deadChain = j.chain;
             if (j.kind == 1 && (!j.type.empty() || j.ha > 1 || j.hb > 1))
                 Log("instant build: road piece '%s' type %d sub %d, %.0f %.0f (h %.1f, y %.1f) -> %.0f %.0f (h %.1f, y %.1f): %s (code %d)", tn, j.lineType, j.sub, a.x, a.z, j.ha, a.y, b.x, b.z, j.hb, b.y, code == 1 ? "BUILT" : "refused", code);
+            if (j.kind == 1 && j.lineType == 10) {      // (a bridge: how far the ground stands above its deck, and the least clearance under it)
+                float above = -1e9f, clear = 1e9f; const float L = std::max(1.0f, hypotf(b.x - a.x, b.z - a.z));
+                for (int q = 0; q <= 30; ++q) { const float f = q / 30.0f, g = TerrainHeight(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f), deck = a.y + (b.y - a.y) * f;
+                    above = std::max(above, g - deck); if (q > 1 && q < 29) clear = std::min(clear, deck - g); }
+                Log("instant build: bridge %.0f m: ground above the deck up to %.1f m, least clearance in the middle %.1f m, deck ends %.1f / %.1f", L, above, clear, a.y, b.y); }
             if (code != 1 && j.kind == 1) Log("instant build: refused piece noSnap %d curve %d retry %d oneWay %d arcR %.0f", j.noSnap, (int)j.curve, (int)j.retry, j.oneWay, j.arcR);
             if (code != 1) Log("instant build: %s %.0f %.0f -> %.0f %.0f: %s (code %d)", j.kind == 1 ? "road" : j.kind == 3 ? (j.mgr == 0xfaf0 ? (j.sub >= 5 ? "sewage" : "water") : j.mgr == 0xfa98 ? "heating" : "power") : "footpath", a.x, a.z, b.x, b.z,
                                code == -300 ? "CRASH caught" : "refused by the game", code);
