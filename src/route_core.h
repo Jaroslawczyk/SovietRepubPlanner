@@ -407,6 +407,51 @@ struct Finder {
 // ---------------------------------------------------------------------------------------------------------------- pieces
 struct Piece { float ax, az, bx, bz, ath, bth, ay, by; bool curve, bridge, tunnel; float level = NAN; bool pin = false; };   // level: both ends at this height (a station); pin: a point of the user's at the far end
 
+// a bend is ONE arc (user 2026-12-14, screenshots: an extra node inside a bend, the curvature jumps there, the track wobbles): the search
+// builds bends from curvatures 1/R and 0.4/R and short straights, which Pieces() cannot join. Here consecutive arcs of one turning
+// direction (and straights under 40 m between them) become one circular arc tangent to the first piece's heading and ending where the
+// group ends, when the end heading stays within 1.7 deg, every old joint within 1.2 m of the circle, the radius not under 0.97 rMin and
+// the size under the one-piece limits
+inline int MergeTurns(std::vector<Piece>& P, const Opt& o) {
+    auto plain = [&](const Piece& q) { return !q.bridge && !q.tunnel && std::isnan(q.level) && !q.pin; };
+    auto turnOf = [&](const Piece& q) { return q.curve ? Wrap(q.bth - q.ath) : 0.0f; };
+    auto arcLen = [&](const Piece& q) { const float c = hypotf(q.bx - q.ax, q.bz - q.az), t = fabsf(turnOf(q)); return t > 1e-4f ? c * t / (2 * sinf(t / 2)) : c; };
+    int merged = 0;
+    for (size_t i = 0; i < P.size(); ++i) {
+        if (!plain(P[i]) || !P[i].curve || fabsf(turnOf(P[i])) < 0.02f) continue;
+        const float sg = turnOf(P[i]) > 0 ? 1.0f : -1.0f;
+        size_t best = i; float bestR = 0, bestT = 0; float len = 0, turn = 0;
+        for (size_t e = i; e < P.size() && plain(P[e]); ++e) {
+            const bool arc = P[e].curve && turnOf(P[e]) * sg > 0.02f, line = !P[e].curve && arcLen(P[e]) < 40;
+            if (!arc && !line) break;
+            len += arcLen(P[e]); turn += turnOf(P[e]);
+            if (len > 3 * o.arcMaxLen || fabsf(turn) > 3 * o.arcMaxTurn) break;     // (a long bend is one circle cut into equal parts below)
+            if (!arc || e == i) continue;
+            const float th0 = P[i].ath, cx = P[e].bx - P[i].ax, cz = P[e].bz - P[i].az, ch = atan2f(cz, cx), T = 2 * Wrap(ch - th0), chord = hypotf(cx, cz);
+            if (dbg) dbg("merge try %d..%d: T %.1f deg, end heading off %.1f deg, len %.0f", (int)i, (int)e, T * 57.3f, Wrap(th0 + T - P[e].bth) * 57.3f, len);
+            if (T * sg < 0.03f || fabsf(T) > 3 * o.arcMaxTurn || fabsf(Wrap(th0 + T - P[e].bth)) > (e + 1 < P.size() && P[e + 1].curve ? 0.03f : 0.07f)) continue;     // (a straight after it starts from any heading: the game lays it straight)
+            const float R = chord / (2 * sinf(T / 2));                  // signed: positive turns left
+            if (fabsf(R) < (o.rMinFloor > 0 ? std::min(o.rMinFloor, o.rMin) : o.rMin) * 0.97f) continue;
+            const float ox = P[i].ax - sinf(th0) * R, oz = P[i].az + cosf(th0) * R; float dev = 0;
+            for (size_t m = i; m < e; ++m) dev = std::max(dev, fabsf(hypotf(P[m].bx - ox, P[m].bz - oz) - fabsf(R)));
+            if (dev > (e + 1 < P.size() && P[e + 1].curve ? 1.2f : 2.0f)) continue;
+            best = e; bestR = R; bestT = T;
+        }
+        if (best == i) continue;
+        // one circle; where it is over a piece's limit, equal parts of that same circle (the curvature never jumps)
+        const float ay = P[i].ay, by = P[best].by, th0 = P[i].ath, R = bestR, ox = P[i].ax - sinf(th0) * R, oz = P[i].az + cosf(th0) * R;
+        const int n = std::max({ 1, (int)ceilf(fabsf(R * bestT) / o.arcMaxLen - 0.01f), (int)ceilf(fabsf(bestT) / o.arcMaxTurn - 0.01f) });
+        std::vector<Piece> parts; const Piece first = P[i], last = P[best];
+        for (int q = 0; q < n; ++q) {
+            Piece m = first; const float f0 = (float)q / n, f1 = (float)(q + 1) / n;
+            const float a0 = th0 + bestT * f0, a1 = th0 + bestT * f1;      // headings; the centre is fixed, the point at heading h lies at centre + R * (sin h, -cos h)
+            m.ax = q == 0 ? first.ax : ox + R * sinf(a0); m.az = q == 0 ? first.az : oz - R * cosf(a0);
+            m.bx = q == n - 1 ? last.bx : ox + R * sinf(a1); m.bz = q == n - 1 ? last.bz : oz - R * cosf(a1);
+            m.ath = a0; m.bth = a1; m.ay = ay + (by - ay) * f0; m.by = ay + (by - ay) * f1; m.curve = true; parts.push_back(m); }
+        P.erase(P.begin() + i, P.begin() + best + 1); P.insert(P.begin() + i, parts.begin(), parts.end()); i += parts.size() - 1; ++merged;
+    }
+    return merged;
+}
 // moves -> pieces: equal curvature joined, arcs cut to 60 m, straights to 80 m, a bridge one straight piece
 inline void Pieces(const std::vector<Move>& M, std::vector<Piece>& out, const Opt& o) {
     size_t i = 0;
@@ -598,7 +643,7 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
             Finder F(grid, o, runPast); F.start = { a.x, a.z, a.th }; F.goal = end; F.ds = std::clamp(o.rMin * 0.6f, 20.0f, 32.0f);
             F.Smooth(run, must);
         }
-        std::vector<Piece> pl; Pieces(run, pl, o);
+        std::vector<Piece> pl; Pieces(run, pl, o); MergeTurns(pl, o);
         if (!std::isnan(w.level)) pl.back().by = w.level;
         // (a station or switch approach starts exactly where planned)
         if (!std::isnan(w.level) || !std::isnan(w.dir)) { pl.back().bx = w.x; pl.back().bz = w.z; }

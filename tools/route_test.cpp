@@ -4,6 +4,7 @@
 // on top of each other, the parallel line an exact offset. Exit code 1 when a check fails.
 #include "../src/route_core.h"
 #include <chrono>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -59,6 +60,7 @@ int main(int argc, char** argv) {
                 if (fabsf(x - ((S[0].x + S[1].x) / 2 + 150)) < 12 && fabsf(z - S[0].z) < 900) { g.f[c] |= 2; g.dir[c] = 91; } }
         }
     };
+    if (getenv("RT_MERGEDBG")) rc::dbg = +[](const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); };
     const auto t0 = std::chrono::steady_clock::now();
     if (!rc::Route(S, o, makeGrid, Height, res)) { printf("NO WAY at stop %d\n", res.failed); return 1; }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); const int expanded = res.expanded;
@@ -96,6 +98,12 @@ int main(int argc, char** argv) {
         }
     }
     fclose(out);
+    int jumps = 0;      // joints inside a bend: arc into an arc of the same direction with another curvature (a bend must be one arc)
+    for (size_t i = 1; i < P.size(); ++i) { const auto &p = P[i - 1], &q = P[i];
+        const float c1 = hypotf(p.bx - p.ax, p.bz - p.az), c2 = hypotf(q.bx - q.ax, q.bz - q.az), t1 = rc::Wrap(p.bth - p.ath), t2 = rc::Wrap(q.bth - q.ath);
+        if (p.curve && q.curve && fabsf(t1) > 0.03f && fabsf(t2) > 0.03f && t1 * t2 > 0 && !p.bridge && !q.bridge && !p.tunnel && !q.tunnel) {
+            const float k1 = 2 * sinf(fabsf(t1) / 2) / c1, k2 = 2 * sinf(fabsf(t2) / 2) / c2; if (fabsf(k1 - k2) > 0.1f * std::max(k1, k2)) { ++jumps; if (getenv("RT_GRADE")) printf("  jump at piece %zu: R %.0f -> %.0f, lengths %.0f + %.0f, turns %.0f + %.0f deg\n", i, 1 / k1, 1 / k2, c1, c2, t1 * 57.3f, t2 * 57.3f); } } }
+    printf("curvature jumps inside bends: %d\n", jumps);
     int rev = 0; { float last = 0; for (auto& p : P) { const float t = rc::Wrap(p.bth - p.ath); if (fabsf(t) < 0.01f) continue; if (last * t < 0) ++rev; last = t; } }
     // own legs on top of each other: points over 4 R apart along the line, closer than the bed needs and at another height
     std::vector<float> sx, sz, sh, ss; float s = 0;
