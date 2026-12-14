@@ -1160,6 +1160,17 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         // start direction (+0x328), then straight on to b (in game 2026-12-04: pieces planned as one wide arc came out as a
         // 25 m bend and a straight - the user's "sharp corners"). The radius that makes the arc itself end in b:
         // R = |b - a|^2 / (2 |t x (b - a)|); an explicit job radius wins.
+        // RE 2026-12-14 (update 0x5230e0, 0x52616e..): the direction a new piece continues is taken from the attached PIECE's curve (mgr+0x340)
+        // at the attached NODE (mgr+0x428); start sets the node but not the piece, so the direction stayed what it was for the last piece anything
+        // attached to (a tunnel's: -138 deg for every bend). The piece that owns the node goes in here
+        if (mgrOffset == 0xf908) {
+            BYTE* mm = (BYTE*)m; BYTE* node = *(BYTE**)(mm + 0x428);
+            if (node && !*(void**)(mm + 0x340)) {
+                BYTE* v[2] = {}; BYTE* found = nullptr;
+                if (ReadMem(mm + 0x2b0, v, 16) && v[0] && v[1] > v[0]) for (BYTE* it = v[1] - 8; it >= v[0] && v[1] - it < 8 * 400; it -= 8) {
+                    BYTE* pc = nullptr; if (!ReadMem(it, &pc, 8) || !pc) continue; BYTE* nn[2] = {}; if (!ReadMem(pc + 0x20, nn, 16)) continue;
+                    if (nn[0] == node || nn[1] == node) { found = pc; break; } }
+                if (found) *(void**)(mm + 0x340) = found; } }
         // an arc whose start found no tangent (the node before it was not taken as the start: the game's start wrote a zero vector)
         // came out as the game's own 35 / 50 m bend and a straight - the polygon with round corners the user saw on every bend (in
         // game 2026-12-14, shapecheck: built bends 3-14 m off the plan). The planned heading goes in
@@ -1169,7 +1180,8 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
             if (none) *tv = V3{ g_sdxNow, 0, g_sdzNow }; }   // (always the planned one: the game's own came from the piece before, built a few degrees off, and every arc after it was another circle than the plan's - up to 7 m)
         if (g_curveNow) {
             float R = g_arcRNow < 0 ? 25.0f : g_arcRNow;   // -1: the game's own 25 m bend and straight (interchange ramps were laid out for it)
-            if (R == 0) { V3 t = *(V3*)((BYTE*)m + 0x328); float tl = hypotf(t.x, t.z), cx = b.x - a.x, cz = b.z - a.z, cr = tl > 1e-3f ? fabsf(t.x * cz - t.z * cx) / tl : 0;
+            // (R from the planned heading when there is one: +0x328 is a direction after one update and a POINT of the attached curve after another)
+            if (R == 0) { V3 t = (g_sdxNow != 0 || g_sdzNow != 0) ? V3{ g_sdxNow, 0, g_sdzNow } : *(V3*)((BYTE*)m + 0x328); float tl = hypotf(t.x, t.z), cx = b.x - a.x, cz = b.z - a.z, cr = tl > 1e-3f ? fabsf(t.x * cz - t.z * cx) / tl : 0;
                 R = cr > 1e-3f ? (cx * cx + cz * cz) / (2 * cr) : 0; }
             // (tighter than the game's own 25 m: left at 25 m and straight on - 15 of 92 cloverleaf pieces needing a
             // tighter exact arc were refused)
@@ -1179,6 +1191,8 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         stage = 3; g_capTerr = type == 10; g_capLen = g_capN = 0; g_capBuf[0] = 0;
         ((PUpdate_t)(At(R(0x4fca80))))(m, &b, type, sub, 0, 0, 0, 0, 0, 0);
         g_capTerr = false;
+        if (mgrOffset == 0xf908 && g_curveNow) { static int na = 0; if (na++ < 400) { const V3 t3 = *(V3*)((BYTE*)m + 0x328);
+            Log("RE after update: start %.0f %.0f end %.0f %.0f planned %.1f deg, +328 (%.2f %.2f %.2f) +340 %p R %.1f", a.x, a.z, b.x, b.z, atan2f(g_sdzNow, g_sdxNow) * 57.3f, t3.x, t3.y, t3.z, *(void**)((BYTE*)m + 0x340), *(float*)((BYTE*)m + 0x48)); } }
         if (type == 10 && *(const int*)((const BYTE*)m + 0x31c) == 1118) { static int nh = 0;
             if (nh++ < 60) Log("bridge hill: a %.1f %.1f %.1f b %.1f %.1f %.1f, %d points under the ground:%s", a.x, a.y, a.z, b.x, b.y, b.z, g_capN, g_capBuf); }
         VisRestore(m); VisForceRestore(m);      // before the commit: it adds and removes pieces itself
@@ -2935,6 +2949,13 @@ static void GameThreadTick() {
                 }
             }
             if (j.curve) Log("arc piece %.0f %.0f -> %.0f %.0f: %s", a.x, a.z, b.x, b.z, code == 1 ? "built" : "refused");
+            if (j.curve && code == 1 && j.mgr == 0xf908) {      // (RE: was the arc built as an arc? the newest piece of the manager against its chord)
+                BYTE* mm = *(BYTE**)(gx::Game() + gx::F(0xf908)); BYTE* v[2] = {}; BYTE* lastP = nullptr;
+                if (mm && ReadMem(mm + 0x2b0, v, 16) && v[0] && v[1] > v[0] && ReadMem(v[1] - 8, &lastP, 8) && lastP) { std::vector<V3> pts;
+                    if (ReadPiece(lastP, pts) && pts.size() > 2) { const V3 &p0 = pts.front(), &p1 = pts.back(); const float ch = std::max(0.1f, hypotf(p1.x - p0.x, p1.z - p0.z)); float bulge = 0;
+                        for (auto& q : pts) bulge = std::max(bulge, fabsf((q.x - p0.x) * (p1.z - p0.z) - (q.z - p0.z) * (p1.x - p0.x)) / ch);
+                        const float R = *(float*)((BYTE*)gx::Game() + 0) * 0 + gx::g_arcRNow; (void)R;
+                        static int nb = 0; if (nb++ < 300) Log("  built arc check: piece %.0f %.0f -> %.0f %.0f has %d points, bulge %.2f m, sd %.2f %.2f", p0.x, p0.z, p1.x, p1.z, (int)pts.size(), bulge, gx::g_sdxNow, gx::g_sdzNow); } } }
             if (g_lastJobB && j.kind == 1) { *g_lastJobB = b; *g_lastJobCode = code; *g_lastJobAt = at; }
             gx::g_noSnapA = gx::g_noSnapB = gx::g_noHalves = false;
             gx::g_curveNow = false;

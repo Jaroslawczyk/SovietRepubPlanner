@@ -1756,6 +1756,7 @@ static void ShapeCheckTest() {
             for (auto& p : built) if (nearest(planGrid, p) < 60) fprintf(f, "B %.1f %.1f\n", p.x, p.z);
             fclose(f); } }
     std::sort(rows.begin(), rows.end(), [](const Row& x, const Row& y) { return x.dev > y.dev; });
+    { int tv = 0, tc = 0; for (auto& q : g_infRoute) { if (q.curve) { ++tc; if (InfTrue(q)) ++tv; } } Log("shapecheck: %d of %d arcs of the main line carry the search's true headings", tv, tc); }
     Log("shapecheck: %d planned pieces, %d farther than 1.5 m from the built track, %d farther than 4 m", checked, bad15, bad4);
     for (size_t i = 0; i < rows.size() && i < 14; ++i) Log("  line %d piece %d%s: %.1f m off, %.0f %.0f -> %.0f %.0f", rows[i].line + 1, rows[i].k, rows[i].curve ? " arc" : "", rows[i].dev, rows[i].a.x, rows[i].a.z, rows[i].b.x, rows[i].b.z);
     {   int shown = 0, straight = 0, curved = 0;      // the built pieces of the route: straight (2 points / no bulge) or curved, with how far they bulge from their chord
@@ -1780,6 +1781,36 @@ static void ShapeCheckTest() {
     int spur = 0; std::vector<V3> spurAt; for (size_t i = 0; i < built.size(); i += 3) if (nearest(planGrid, built[i]) > 3.0f) { ++spur; if (spurAt.size() < 400) spurAt.push_back(built[i]); }
     Log("shapecheck: %d of %d built sample points (every 3rd) have no planned shape within 3 m", spur, (int)built.size() / 3);
     std::vector<V3> shown; for (auto& p : spurAt) { bool close = false; for (auto& q : shown) close = close || hypotf(p.x - q.x, p.z - q.z) < 40; if (!close && shown.size() < 10) { shown.push_back(p); Log("  unplanned track near %.0f %.0f", p.x, p.z); } }
+}
+// test: DistrictPlanner.arcchain "x z mode" - a straight lead of 60 m and then ONE bend of R 100 turning 150 deg built as 5 arc pieces of 30 deg (the
+// way a route builds bends): mode 0 as the route does, 1 with the planned start heading given to every arc (InstantJob::sdx), 2 as 1 with no lead
+// straight. The built track's farthest distance from the true circle goes to the log ("arcchain")
+static bool g_acWait = false; static float g_acX = 0, g_acZ = 0, g_acR = 100; static int g_acMode = 0; static float g_acStep = kPi / 6; static int g_acN = 5;
+static void ArcChainTest() {
+    if (g_acWait && !eng::InstantBusy()) {
+        g_acWait = false; std::vector<eng::NetPiece> BP; std::vector<eng::NetNode> BN; eng::ListNetPieces(0xf908, BP, BN);
+        const float cx = g_acX + 60, cz = g_acZ + g_acR; float dev = 0; int n = 0;
+        for (auto& b : BP) for (auto& q : b.pts) { const float ang = atan2f(q.x - cx, cz - q.z); if (!(hypotf(q.x - g_acX, q.z - g_acZ) < 400 && q.x > g_acX + 55 && ang > 0.03f && ang < g_acN * g_acStep - 0.03f)) continue; dev = std::max(dev, fabsf(hypotf(q.x - cx, q.z - cz) - g_acR)); ++n; }
+        Log("arcchain mode %d: %d built points on the bend, farthest %.2f m from the true circle", g_acMode, n, dev); return; }
+    std::wstring fn = GameDir() + L"DistrictPlanner.arcchain";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy() || g_acWait) return;
+    float x0 = 0, z0 = 0, stepDeg = 30, rad = 100; int mode = 0, cnt = 5; { FILE* f = _wfopen(fn.c_str(), L"r"); if (f) { fscanf(f, "%f %f %d %f %d %f", &x0, &z0, &mode, &stepDeg, &cnt, &rad); fclose(f); } }
+    g_acStep = stepDeg * kPi / 180; g_acN = std::clamp(cnt, 1, 8); g_acR = rad;
+    if (!DeleteFileW(fn.c_str())) return;
+    auto pt = [&](float x, float z) { V3 p{ x, 0, z }; p.y = eng::TerrainHeight(x, z); return p; };
+    const InfKind& k = kInfRails[g_infRailKind]; std::vector<eng::InstantJob> jobs; const float R = g_acR;
+    auto add = [&](V3 a, V3 b, bool curve, float hx, float hz) { eng::InstantJob j; j.kind = 1; j.mgr = 0xf908; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = a; j.b = b; j.curve = curve; j.sdx = hx; j.sdz = hz; jobs.push_back(j); };
+    if (mode == 3) {        // the route's reversed stretch: a standing straight at the END of the bend, then the arcs drawn backwards from it
+        const float aE = g_acN * g_acStep; V3 E = pt(x0 + 60 + R * sinf(aE), z0 + R - R * cosf(aE)); const V3 F = pt(E.x + 60 * cosf(aE), E.z + 60 * sinf(aE));
+        add(F, E, false, 0, 0); V3 prv = E;
+        for (int q = g_acN; q >= 1; --q) { const float a1 = q * g_acStep, a0 = (q - 1) * g_acStep; const V3 p = pt(x0 + 60 + R * sinf(a0), z0 + R - R * cosf(a0));
+            add(prv, p, true, cosf(a1 + kPi), sinf(a1 + kPi)); prv = p; }
+        eng::QueueInstant(jobs); g_acWait = true; g_acX = x0; g_acZ = z0; g_acMode = mode; Log("arcchain: mode 3 at %.0f %.0f", x0, z0); return;
+    }
+    V3 prev = pt(x0, z0); if (mode != 2) { const V3 f = pt(x0 + 60, z0); add(prev, f, false, 0, 0); prev = f; }
+    for (int q = 1; q <= g_acN; ++q) { const float a0 = (q - 1) * g_acStep, a1 = q * g_acStep;       // centre (x0 + 60, z0 + R), heading a0 at the start of piece q
+        const V3 p = pt(x0 + 60 + R * sinf(a1), z0 + R - R * cosf(a1)); add(prev, p, true, mode ? cosf(a0) : 0, mode ? sinf(a0) : 0); prev = p; }
+    eng::QueueInstant(jobs); g_acWait = true; g_acX = x0; g_acZ = z0; g_acMode = mode; Log("arcchain: mode %d at %.0f %.0f", mode, x0, z0);
 }
 // test: DistrictPlanner.railpar "x z" - pairs of parallel rails turning 90 deg to the left (a straight of 60 m, then an arc in
 // pieces of 25 m, the second line on the inside, concentric): rows 0-5 radius 80 m with 3.5 / 4 / 4.5 / 5 / 6 / 8 m between
@@ -2130,4 +2161,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ShapeCheckTest(); ArcOneTest(); BridgeProbeTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ArcChainTest(); ShapeCheckTest(); ArcOneTest(); BridgeProbeTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
