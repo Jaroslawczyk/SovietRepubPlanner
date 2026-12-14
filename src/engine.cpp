@@ -1068,6 +1068,7 @@ static void DumpPrev(int r, int mgr, const BYTE* p, size_t n) {
 // rail none (even the track's own previous piece got in the way); then the list is put back.
 static bool g_blind = false;
 static BYTE* g_visSave[16384]; static size_t g_visN = 0;
+
 static float SegDist2D(const V3& p, const V3& a, const V3& b) {
     const float dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
     const float t = l2 > 1e-6f ? std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / l2, 0.0f, 1.0f) : 0;
@@ -1095,6 +1096,21 @@ static void VisNearOnly(void* m, const V3& a, const V3& b, bool none) {
     size_t k = 0; for (size_t i = 0; i < g_visN; ++i) if (!none && PieceNear(g_visSave[i], a, b)) v0[k++] = g_visSave[i];
     *(BYTE***)((BYTE*)m + 0xaa8) = v0 + k;
 }
+// The game attaches a new piece's start to a standing end only through the manager's VISIBLE list (+0xaa0, what the camera sees): a route
+// far from the view found no object ("snap objs 0 0 0 0"), the start kept a stale direction (that of the last tunnel!) and every arc after
+// an arc came out as another circle than the plan's (shapecheck 2026-12-14). Here the list is replaced for the call by the pieces of the
+// manager within 12 m of the ends (flag file DistrictPlanner.visforce for A/B tests)
+static BYTE* g_visForceBuf[4096]; static BYTE** g_visForceB = nullptr; static BYTE** g_visForceE = nullptr; static bool g_visForced = false;
+static void VisForce(void* m, const V3& a, const V3& b) {
+    BYTE** pb = *(BYTE***)((BYTE*)m + 0xaa0); BYTE** pe = *(BYTE***)((BYTE*)m + 0xaa8);
+    BYTE** all0 = *(BYTE***)((BYTE*)m + 0x2b0); BYTE** all1 = *(BYTE***)((BYTE*)m + 0x2b8); if (!all0 || all1 <= all0 || all1 - all0 > 60000) return;
+    size_t k = 0; for (BYTE** it = all0; it < all1 && k < 4096; ++it) if (*it && PieceNear(*it, a, b)) g_visForceBuf[k++] = *it;
+    g_visForceB = pb; g_visForceE = pe; g_visForced = true;
+    *(BYTE***)((BYTE*)m + 0xaa0) = g_visForceBuf; *(BYTE***)((BYTE*)m + 0xaa8) = g_visForceBuf + k;
+}
+static void VisForceRestore(void* m) { if (!g_visForced) return; *(BYTE***)((BYTE*)m + 0xaa0) = g_visForceB; *(BYTE***)((BYTE*)m + 0xaa8) = g_visForceE; g_visForced = false; }
+static bool VisForceOn() { static int on = -1; if (on < 0) on = GetFileAttributesW((GameDir() + L"DistrictPlanner.visforce").c_str()) != INVALID_FILE_ATTRIBUTES; return on != 0; }
+
 static void VisRestore(void* m) {
     if (!g_visN) return;
     BYTE** v0 = *(BYTE***)((BYTE*)m + 0xaa0); memcpy(v0, g_visSave, g_visN * sizeof(BYTE*));
@@ -1112,6 +1128,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
     __try {
         a0 = a; b0 = b;
         if (g_blind) VisNearOnly(m, a, b, mgrOffset == 0xf908);
+        else if (mgrOffset == 0xf908 && VisForceOn()) VisForce(m, a, b);
         g_noRoadSnap = g_noSnapA; *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mgrOffset, type, sub); a = *(V3*)(G + F(0xf6c));
         // connections taken by this attempt (+0x28 of a building's connection record, 0x30 bytes each from +0xa10):
         // a cancelled or refused attempt left them marked as used, and later wires to that port were all refused
@@ -1164,7 +1181,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         g_capTerr = false;
         if (type == 10 && *(const int*)((const BYTE*)m + 0x31c) == 1118) { static int nh = 0;
             if (nh++ < 60) Log("bridge hill: a %.1f %.1f %.1f b %.1f %.1f %.1f, %d points under the ground:%s", a.x, a.y, a.z, b.x, b.y, b.z, g_capN, g_capBuf); }
-        VisRestore(m);      // before the commit: it adds and removes pieces itself
+        VisRestore(m); VisForceRestore(m);      // before the commit: it adds and removes pieces itself
         if (type == 10 || type == 20 || !((const BYTE*)m)[0x315]) {   // bridges, tunnels, and any refused preview: the game's reason (mgr+0x31c, a message id of soviet*.btf: 1108 other
             // infrastructure, 1118 a hill - the ground above a bridge end by more than mgr+0x24)
             const BYTE* q = (const BYTE*)m; static int nb = 0;
@@ -1214,7 +1231,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
                 BYTE* c0 = *(BYTE**)(snapB[k] + 0xa10); BYTE* c1 = *(BYTE**)(snapB[k] + 0xa18); int i2 = 0;
                 for (BYTE* c = c0; c && c < c1 && i2 < nsave[k]; c += gx::CS(), ++i2) *(void**)(c + 0x28) = save28[k][i2];
             }
-    } __except (CrashInfo(GetExceptionInformation(), "line", stage)) { r = -300; VisRestore(m); }
+    } __except (CrashInfo(GetExceptionInformation(), "line", stage)) { r = -300; VisRestore(m); VisForceRestore(m); }
     *(V3*)(G + F(0xf6c)) = sp; *(void**)(G + F(0xd428)) = st;
     return r;
 }

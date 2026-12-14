@@ -1139,6 +1139,7 @@ static void InfSplitCrossings(std::vector<InfPiece>& r1, std::vector<InfPiece>& 
 // height it is given - only bridge pieces keep theirs - so an embankment piece planned 0 -> 10 m lay flat and the bridge
 // stood 10 m up at its end, a wall between. Now the ground itself is raised (lowered for a cutting) along every such
 // piece, the full road width, rising evenly, before the pieces are built; every piece then carries absolute heights.
+static bool g_infChordBends = false;   // railway bends as chains of straight chords (see BuildWithEmbankments)
 static std::vector<eng::InstantJob> g_embJobs; static bool g_embWait = false; static DWORD g_embT = 0;
 // a late retry (user's route 2026-12-04: a parallel piece refused in the build was accepted alone a while later - the
 // game was still busy round the roads just built): 15 s after the queue ends its refused road pieces are queued once more
@@ -1383,12 +1384,16 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     {   std::vector<eng::InstantJob> out; V3 tP{ 0, 0, 0 }, eP{ 1e9f, 0, 1e9f }; int split = 0;
         for (auto& j : jobs) {
             if (j.kind != 1) { out.push_back(j); continue; }
-            const bool cont = !j.mgr && hypotf(j.a.x - eP.x, j.a.z - eP.z) < 0.5f;
+            const bool cont = (!j.mgr || j.mgr == 0xf908) && hypotf(j.a.x - eP.x, j.a.z - eP.z) < 0.5f;
             const float L = hypotf(j.b.x - j.a.x, j.b.z - j.a.z);
             std::vector<V3> sh; V3 tE;
-            const int k = j.lineType == 8 && j.curve && cont && L > 30 ? std::max(2, (int)ceilf(L / 20)) : 1;
+            // a railway bend too (user 2026-12-14): the game's arc piece took a direction from the wrong place - a stale one, snap found no
+            // standing end for rails (all 40 logged calls "snap objs 0") - and every bend came out 3-7 m inside the plan with kinks of 5-17 deg.
+            // Straight chords of 10-14 m laid on the plan's arc follow it within 0.3 m, joints turn 5-9 deg
+            const bool railBend = j.mgr == 0xf908 && j.curve && j.lineType != 10 && j.lineType != 20 && L > 14 && g_infChordBends;
+            const int k = railBend ? std::max(2, (int)floorf(L / 11)) : j.lineType == 8 && j.curve && cont && L > 30 ? std::max(2, (int)ceilf(L / 20)) : 1;
             PieceShape(j.a, j.b, j.curve && cont, tP, std::max(k, 2), sh, tE, 0);
-            if (j.lineType == 8 && j.curve) {
+            if ((j.lineType == 8 || railBend) && j.curve) {
                 if (k == 1) { eng::InstantJob c = j; c.curve = false; out.push_back(c); }
                 else for (int q = 0; q < k; ++q) {
                     eng::InstantJob c = j; c.curve = false;
