@@ -42,6 +42,7 @@ struct Opt {
     float viaductW = 3;                         // what a metre of bridge over dry land costs beside road
     float tDepth = 8;                           // a straight cut deeper than this for 80 m becomes a tunnel
     bool cross = false;                         // the route may cross itself on one level (only when there is no other way)
+    float tEnd = 4;                              // a made tunnel starts and ends where the track is this deep under the ground
     float portal = -4;                           // tunnel ends: metres under the ground
     float wCut = 1.0f, wSlope = 20, wCurv = 0.4f, wDk = 40, roadW = 5, wireW = 0.7f, waterW = 6, tunnelW = 3, noise = 0.08f, greed = 2.0f;
     unsigned seed = 1;
@@ -549,13 +550,13 @@ inline void Tunnels(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy,
     if (!o.tunnels) return;
     auto depth = [&](size_t j) { return gy[j] - (j < P.size() ? P[j].ay : P.back().by); };
     for (size_t i = 1; i + 1 < P.size(); ++i) {                 // (never the route's first or last piece)
-        if (depth(i) < 4) continue;
+        if (depth(i) < o.tEnd) continue;
         size_t j = i; float len = 0, deep = 0;                  // joints i .. j: pieces i .. j - 1
         while (j + 1 < P.size() && !P[j].curve && !P[j].bridge && !P[j].tunnel && std::isnan(P[j].level) && (!skip || !(*skip)[j])
-               && depth(j + 1) >= 4 && fabsf(Wrap(P[j].ath - P[i].ath)) < 0.02f) {
+               && depth(j + 1) >= o.tEnd && fabsf(Wrap(P[j].ath - P[i].ath)) < 0.02f) {
             const float l = hypotf(P[j].bx - P[j].ax, P[j].bz - P[j].az);
             if (len + l > 900) break;
-            if (cover) { bool open = false;
+            if (cover && depth(j) >= 3 && depth(j + 1) >= 3) { bool open = false;       // (near an end the cover is thin by design)
                 for (float u = 0; u <= l && !open; u += 8) { const float t = u / std::max(1.0f, l);
                     open = cover(P[j].ax + (P[j].bx - P[j].ax) * t, P[j].az + (P[j].bz - P[j].az) * t, P[j].ath) - (P[j].ay + (P[j].by - P[j].ay) * t) < 2.5f; }
                 if (open) break; }
@@ -576,7 +577,7 @@ inline int OpenThinTunnels(std::vector<Piece>& P, std::vector<char>* skip, const
     for (size_t i = 0; i < P.size(); ++i) {
         if (!P[i].tunnel) continue;
         const Piece t = P[i]; const float L = std::max(1.0f, hypotf(t.bx - t.ax, t.bz - t.az)); bool thin = false; float deepest = 0;
-        for (float u = 0; u <= L; u += 8) { const float f = u / L;
+        for (float u = 0; u <= L; u += 8) { const float f = u / L; if (u < 30 || L - u < 30) continue;    // (the ends come out of the ground)
             const float c = cover(t.ax + (t.bx - t.ax) * f, t.az + (t.bz - t.az) * f, t.ath) - (t.ay + (t.by - t.ay) * f);
             thin = thin || c < minCover; deepest = std::max(deepest, c); }
         if (!thin || deepest > 25) continue;        // (a cutting over 25 m deep is worse than a tunnel the game may still take)

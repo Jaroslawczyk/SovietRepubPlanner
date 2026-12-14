@@ -331,7 +331,7 @@ static const InfKind kInfRailBridges[] = {
 };
 static const InfKind kInfRoadTunnels[] = { { "road_tunel", "тоннель", 20, 0 }, { "road_tunel_e", "тоннель с освещением", 20, 1 } };
 static const InfKind kInfRailTunnels[] = { { "rail_tunel", "ж/д тоннель", 20, 0 }, { "rail_tunel_metro", "тоннель метро", 20, 21 } };
-const float kInfPortal = -4.0f;                 // tunnel ends: metres under the ground
+const float kInfPortal = -1.2f;                 // tunnel ends: metres under the ground
 static int g_infNet = 0, g_infRailKind = 1, g_infRailBridge = 0, g_infTunnelKind = 0;
 static bool g_infTunnelOn = true;
 static bool InfMetro() { return strstr(kInfRails[g_infRailKind].tool, "metro") != nullptr; }
@@ -747,7 +747,7 @@ static void InfMakeRoute(bool wait = false) {
     o.side = g_infParallel ? D : 0.0f;
     o.sep = (railNet ? 24.0f : 28.0f) + (g_infParallel ? D : 0.0f) + 4;
     o.bridges = g_infBridgeOn; o.tunnels = g_infTunnelOn;
-    o.arcMaxLen = InfArcMaxLen(); o.arcMaxTurn = InfArcMaxTurn();
+    o.arcMaxLen = InfArcMaxLen(); o.arcMaxTurn = InfArcMaxTurn(); o.tEnd = -kInfPortal;
     o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
     o.maxCut = o.maxFill = M.maxCut; o.cellK = 18;
     if (shortest) { o.maxCut = o.maxFill = g_infShortCut; o.wCut = 0.05f; o.wSlope = 2; o.wDk = 15; o.wCurv = 0.2f; o.greed = 1.3f; }   // earthworks almost free: length decides
@@ -1435,6 +1435,37 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
             ++turned;
         }
         if (turned) Log("embankments: %d rail stretches built from the tunnel portal outwards", turned);
+        // the tunnel comes out of the hill (in game 2026-12-14): the game draws a tunnel's box only where it stands above the ground, so
+        // ends 4 m under it left no portal at all, while a tunnel ending AT the ground (the player's tool does that: "valid" with both ends
+        // at ground level) shows its box and portal. The tunnel's end moves out along the straight approach piece to where the track
+        // meets the ground; the approach piece is cut there
+        int out = 0;
+        for (auto& t : tun) for (int e = 0; e < 2; ++e) {
+            V3& E = e ? t.b : t.a; float& hE = e ? t.hb : t.ha; const V3 O = e ? t.a : t.b; const float hO = e ? t.ha : t.hb;
+            const float Lt = std::max(1.0f, hypotf(O.x - E.x, O.z - E.z)), tx = (O.x - E.x) / Lt, tz = (O.z - E.z) / Lt;
+            for (auto& r : rest) {
+                if (r.kind == 1 && r.mgr == 0xf908 && r.curve && (same(r.b, E, 0.6f) || same(r.a, E, 0.6f))) Log("tunnel end %.0f %.0f: its approach piece is an arc", E.x, E.z);
+                if (!(r.kind == 1 && r.mgr == 0xf908 && r.lineType != 10 && r.lineType != 20)) continue;       // (a straight 23.5 m piece at the portal is flagged an arc too)
+                const bool atB = same(r.b, E, 0.6f), atA = same(r.a, E, 0.6f); if (!atA && !atB) continue;
+                Log("tunnel end %.0f %.0f: approach piece %.0f %.0f -> %.0f %.0f, %.0f m%s", E.x, E.z, r.a.x, r.a.z, r.b.x, r.b.z, hypotf(r.b.x - r.a.x, r.b.z - r.a.z), r.curve ? " arc" : "");
+                const V3 fv = atB ? r.a : r.b; const float hFar = atB ? r.ha : r.hb, hNear = atB ? r.hb : r.ha;
+                const float Lp = hypotf(fv.x - E.x, fv.z - E.z); if (Lp < 18) continue;
+                Log("  collinear %.4f, depth at the far end of the piece %.1f m", ((E.x - fv.x) * tx + (E.z - fv.z) * tz) / Lp, eng::TerrainHeight(fv.x, fv.z) - (eng::TerrainHeight(fv.x, fv.z) + hFar));
+                if (((E.x - fv.x) * tx + (E.z - fv.z) * tz) / Lp < 0.9976f) continue;        // (straight on into the tunnel, within 4 deg)
+                const float yFar = eng::TerrainHeight(fv.x, fv.z) + hFar, yE = eng::TerrainHeight(E.x, E.z) + hNear;
+                float at = -1;
+                for (float u = 1; u <= Lp - 10.5f; u += 0.5f) { const float x = E.x + (fv.x - E.x) * u / Lp, z = E.z + (fv.z - E.z) * u / Lp;
+                    if (eng::TerrainHeight(x, z) - (yE + (yFar - yE) * u / Lp) <= 0.15f) { at = u; break; } }
+                if (at < 0) continue;
+                V3 S{ E.x + (fv.x - E.x) * at / Lp, 0, E.z + (fv.z - E.z) * at / Lp }; S.y = eng::TerrainHeight(S.x, S.z);
+                const float yS = yE + (yFar - yE) * at / Lp, yO = eng::TerrainHeight(O.x, O.z) + hO;
+                bool ok = true;     // the tunnel from S must stay under the ground (never above it between the ends)
+                for (float u = 6; u < Lt - 6 && ok; u += 6) ok = eng::TerrainHeight(S.x - (S.x - O.x) * u / Lt, S.z - (S.z - O.z) * u / Lt) - (yS + (yO - yS) * u / Lt) > 0.3f;
+                if (!ok) continue;
+                (atB ? r.b : r.a) = S; (atB ? r.hb : r.ha) = yS - S.y; E = S; hE = yS - S.y; ++out; break;
+            }
+        }
+        if (out) Log("embankments: %d tunnel ends brought out to the ground (the portal shows only where the box stands above it)", out);
         for (auto& j : tun) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
         g_tunnels = tun; g_tunRest = rest; g_tunWait = true; eng::QueueInstant(tun);
         g_tunAsked.clear(); for (size_t k = 0; k < tun.size(); ++k) g_tunAsked.push_back((int)k); g_tunTry = 0; g_tunSent = GetTickCount();
