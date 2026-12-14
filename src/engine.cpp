@@ -1157,10 +1157,10 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         if (type == 10 && *(const int*)((const BYTE*)m + 0x31c) == 1118) { static int nh = 0;
             if (nh++ < 60) Log("bridge hill: a %.1f %.1f %.1f b %.1f %.1f %.1f, %d points under the ground:%s", a.x, a.y, a.z, b.x, b.y, b.z, g_capN, g_capBuf); }
         VisRestore(m);      // before the commit: it adds and removes pieces itself
-        if (type == 10 || type == 20) {   // bridges, tunnels: the game's reason (mgr+0x31c, a message id of soviet*.btf: 1108 other
+        if (type == 10 || type == 20 || !((const BYTE*)m)[0x315]) {   // bridges, tunnels, and any refused preview: the game's reason (mgr+0x31c, a message id of soviet*.btf: 1108 other
             // infrastructure, 1118 a hill - the ground above a bridge end by more than mgr+0x24)
             const BYTE* q = (const BYTE*)m; static int nb = 0;
-            if (nb++ < 200) Log("preview %s type %d: valid %d, reason %d, mgr20 %.2f mgr24 %.2f, a %.1f %.1f %.1f b %.1f %.1f %.1f", g_probe ? "probe" : "build", type,
+            if (nb++ < 600) Log("preview %s type %d: valid %d, reason %d, mgr20 %.2f mgr24 %.2f, a %.1f %.1f %.1f b %.1f %.1f %.1f", g_probe ? "probe" : "build", type,
                 (int)q[0x315], *(const int*)(q + 0x31c), *(const float*)(q + 0x20), *(const float*)(q + 0x24), a.x, a.y, a.z, b.x, b.y, b.z);
         }
         void* p428 = *(void**)((BYTE*)m + 0x428); void* p430 = *(void**)((BYTE*)m + 0x430);

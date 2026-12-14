@@ -37,7 +37,7 @@
 | `co_art_gallery` | Галерея искусств | 35×13, в 19 | 35×13 | 15 |  |  |  | CITIZEN_ABLE_SERVE 6, ATTRACTIVE_SCORE 0.75, ELETRIC_WITHOUT_WORKING_FACTOR 0.7, ELETRIC_WITHOUT_LIGHTING_FACTOR 0 | пеш 1, дор 1 |
 | `co_beach` | Пляж | 59×83, в 6 | 59×83 | 5 |  |  |  | CITIZEN_ABLE_SERVE 18, ATTRACTIVE_SCORE 4, ELETRIC_WITHOUT_WORKING_FACTOR 0.7, ELETRIC_WITHOUT_LIGHTING_FACTOR 0, HEATING_DISABLE | пеш 2 |
 | `co_chamomile` | Карусель "Ромашка" | 25×26, в 5 | 26×26 | 2 |  |  |  | CITIZEN_ABLE_SERVE 25, ATTRACTIVE_SCORE 2.8, HEATING_DISABLE | пеш 4 |
-| `co_ferris_wheel` | Колесо обозрения | 24×54, в 57 | 28×54 | 2 |  |  |  | CITIZEN_ABLE_SERVE 17, ATTRACTIVE_SCORE 3.6, ELETRIC_WITHOUT_LIGHTING_FACTOR 0, HEATING_DISABLE | пеш 2 |
+| `co_ferris_wheel` | Колесо обозрения | 24×54, в 57 | 28×54 | 10 |  |  |  | CITIZEN_ABLE_SERVE 8, ATTRACTIVE_SCORE 4, ELETRIC_WITHOUT_LIGHTING_FACTOR 0, HEATING_DISABLE | пеш 2 |
 | `co_museum_of_republic` | Музей Республики | 48×36, в 49 | 48×36 | 15 |  |  |  | CITIZEN_ABLE_SERVE 4, ATTRACTIVE_SCORE 3.2 | пеш 1, дор 1 |
 | `co_museum_snp` | Музей Национального восстания | 54×54, в 20 | 55×54 | 8 |  |  |  | CITIZEN_ABLE_SERVE 5, ATTRACTIVE_SCORE 2.4, ELETRIC_WITHOUT_WORKING_FACTOR 0.7, ELETRIC_WITHOUT_LIGHTING_FACTOR 0.2 | пеш 6, дор 2 |
 | `co_palace_of_communism` | Дворец коммунизма | 86×57, в 94 | 86×57 | 20 |  |  |  | CITIZEN_ABLE_SERVE 4, ATTRACTIVE_SCORE 3.8, ELETRIC_WITHOUT_LIGHTING_FACTOR 0 | дор 1 |
@@ -45,7 +45,7 @@
 | `co_sight_tower_2` | Смотровая башня II | 30×35, в 53 | 31×35 | 10 |  |  |  | CITIZEN_ABLE_SERVE 9, ATTRACTIVE_SCORE 3.8, ELETRIC_WITHOUT_LIGHTING_FACTOR 0 | пеш 2, дор 1 |
 | `co_surprise` | Карусель "Сюрприз" | 16×22, в 6 | 16×22 | 2 |  |  |  | CITIZEN_ABLE_SERVE 23, ATTRACTIVE_SCORE 3, HEATING_DISABLE | пеш 2 |
 | `co_swimmingpool` | Крытый бассейн | 51×30, в 11 | 51×30 | 10 |  |  |  | CITIZEN_ABLE_SERVE 9, ATTRACTIVE_SCORE 1.8 | пеш 4, дор 1 |
-| `co_swing_cage` | Автодром | 16×33, в 5 | 18×33 | 2 |  |  |  | CITIZEN_ABLE_SERVE 17, ATTRACTIVE_SCORE 3.1, ELETRIC_WITHOUT_WORKING_FACTOR 0, ELETRIC_WITHOUT_LIGHTING_FACTOR 0, HEATING_DISABLE | пеш 1 |
+| `co_swing_cage` | Автодром | 16×33, в 7 | 16×33 | 5 |  |  |  | CITIZEN_ABLE_SERVE 5, ATTRACTIVE_SCORE 3.1, ELETRIC_WITHOUT_WORKING_FACTOR 0, ELETRIC_WITHOUT_LIGHTING_FACTOR 0 | пеш 3 |
 | `co_zoo` | Зоопарк | 46×72, в 8 | 46×72 | 15 |  |  |  | CITIZEN_ABLE_SERVE 4, ATTRACTIVE_SCORE 2.7, ELETRIC_WITHOUT_WORKING_FACTOR 0.3 | пеш 3, дор 1 |
 
 ## BROADCAST (4)
@@ -77,7 +77,7 @@
 | `harbor_pumping` | Наливной терминал | 286×132, в 22 | 286×132 |  | OIL 1, FUEL:OIL 40 |  |  |  | дор 1, труба 4 |
 | `heliport_cargo` | Грузовой вертодром | 30×31, в -1 | 31×31 |  | OPEN 1, GRAVEL 1, COVERED 1, LIVESTOCK 1, CEMENT 1, COOLER 1, FUEL:OIL 25 |  |  |  | дор 1, конвейер 3 |
 | `heliport_cargo_3x` | Тройной грузовой вертодром | 102×30, в -1 | 102×31 |  | OPEN 1, GRAVEL 1, COVERED 1, LIVESTOCK 1, CEMENT 1, COOLER 1, FUEL:OIL 25 |  |  |  | дор 1, конвейер 2 |
-| `rail_pumping_station` | Наливной терминал | 50×28, в 21 | 50×28 |  | OIL 1 |  |  |  | дор 2, жд 4, труба 4 |
+| `rail_pumping_station` | Наливной терминал | 50×28, в 21 | 50×28 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 2, жд 4, труба 4 |
 | `rail_sewage_station` | Наливной терминал | 50×28, в 21 | 50×28 |  | SEWAGE 1 |  |  |  | дор 2, канал вх 2, канал вых 2, жд 4 |
 | `rail_station_cargo` | Товарная железнодорожная станция | 81×39, в 14 | 83×39 |  | OPEN 1, COVERED 1, LIVESTOCK 1, CEMENT 1, COOLER 1 |  |  |  | дор 2, жд 4 |
 | `rail_station_cargo1` | Товарная железнодорожная станция | 53×24, в 14 | 55×31 |  | OPEN 1, COVERED 1, LIVESTOCK 1, CEMENT 1, COOLER 1 |  |  |  | дор 2, жд 2 |
@@ -97,9 +97,9 @@
 | `road_cargostation_deadend_2` | Грузовая автостанция | 42×14, в 6 | 43×16 |  | OPEN 1, COVERED 1, LIVESTOCK 1, CEMENT 1, COOLER 1 |  |  |  | дор 1 |
 | `road_cargostation_oneway` | Грузовая автостанция | 44×32, в 6 | 46×35 |  | OPEN 1, COVERED 1, LIVESTOCK 1, CEMENT 1, COOLER 1 |  |  |  | дор 2 |
 | `road_cargostation_v2` | Грузовая автостанция | 44×38, в 6 | 45×38 |  | OPEN 1, COVERED 1, LIVESTOCK 1, CEMENT 1, COOLER 1 |  |  |  | дор 1 |
-| `road_pumping_station` | Наливной терминал | 40×28, в 21 | 40×28 |  | OIL 1 |  |  |  | дор 1, труба 2 |
-| `road_pumping_station_v2` | Наливной терминал | 40×28, в 21 | 40×28 |  | OIL 1 |  |  |  | дор 2, труба 2 |
-| `road_pumping_station_v3` | Наливной терминал | 40×28, в 21 | 40×28 |  | OIL 1 |  |  |  | дор 2, труба 2 |
+| `road_pumping_station` | Наливной терминал | 40×28, в 21 | 40×28 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 1, труба 2 |
+| `road_pumping_station_v2` | Наливной терминал | 40×28, в 21 | 40×28 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 2, труба 2 |
+| `road_pumping_station_v3` | Наливной терминал | 40×28, в 21 | 40×28 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 2, труба 2 |
 | `road_sewage_station` | Наливной терминал | 40×28, в 21 | 40×28 |  | SEWAGE 1 |  |  |  | дор 1, канал вх 1, канал вых 1 |
 | `road_water_station` | Наливной терминал | 40×28, в 21 | 40×28 |  | WATER 1 |  |  |  | дор 1, вода вх 1, вода вых 1 |
 | `sewage_filling_station` | Ассенизационная станция | 40×33, в 8 | 40×33 |  | SEWAGE 1 |  |  |  | дор 1, канал вх 2, канал вых 2 |
@@ -170,11 +170,11 @@
 
 | id | название | размер | зона | рабочие | вместимость / склад | потребление | производство | прочее | подключения |
 |---|---|---|---|---|---|---|---|---|---|
-| `zoll_air_soviet` | Заграница – соцстраны | 2×2, в 1 | 2×2 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, WASTE 1, SPECIAL:WASTE 1 |  |  |  |  |
-| `zoll_air_west` | Заграница – капстраны | 2×2, в 1 | 2×2 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, WASTE 1, SPECIAL:WASTE 1 |  |  |  |  |
-| `zoll_milhost` | Большая таможня | 114×117, в 16 | 120×117 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, SEWAGE 1, WASTE 1, SPECIAL:WASTE 1 |  |  |  | дор 3, жд 3 |
-| `zoll_sahy` | Малая таможня | 64×30, в 14 | 64×34 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, SEWAGE 1, WASTE 1, SPECIAL:WASTE 1 |  |  |  | дор 1 |
-| `zoll_siatre` | Средняя таможня | 45×49, в 10 | 45×50 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, SEWAGE 1, WASTE 1, SPECIAL:WASTE 1 |  |  |  | дор 1, жд 1 |
+| `zoll_air_soviet` | Заграница – соцстраны | 2×2, в 1 | 2×2 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, WASTE 1, SPECIAL:WASTE 1, CRYO 1, HYPERGOLIC 1 |  |  |  |  |
+| `zoll_air_west` | Заграница – капстраны | 2×2, в 1 | 2×2 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, WASTE 1, SPECIAL:WASTE 1, CRYO 1, HYPERGOLIC 1 |  |  |  |  |
+| `zoll_milhost` | Большая таможня | 114×117, в 16 | 120×117 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, SEWAGE 1, WASTE 1, SPECIAL:WASTE 1, CRYO 1, HYPERGOLIC 1 |  |  |  | дор 3, жд 3 |
+| `zoll_sahy` | Малая таможня | 64×30, в 14 | 64×34 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, SEWAGE 1, WASTE 1, SPECIAL:WASTE 1, CRYO 1, HYPERGOLIC 1 |  |  |  | дор 1 |
+| `zoll_siatre` | Средняя таможня | 45×49, в 10 | 45×50 |  | GRAVEL 1, OPEN 1, COVERED 1, OIL 1, CEMENT 1, COOLER 1, LIVESTOCK 1, WATER 1, SEWAGE 1, WASTE 1, SPECIAL:WASTE 1, CRYO 1, HYPERGOLIC 1 |  |  |  | дор 1, жд 1 |
 
 ## DEMOLITION_OFFICE (5)
 
@@ -247,10 +247,10 @@
 | `conveyor_enginf` | Конвейерная башня | 8×19, в 34 | 9×19 |  | GRAVEL 1 |  |  |  | пеш 1, дор 1, конвейер 4 |
 | `conveyor_enging` | Конвейерная башня | 8×19, в 24 | 9×19 |  | GRAVEL 1 |  |  |  | пеш 1, дор 1, конвейер 4 |
 | `conveyor_enginh` | Конвейерная башня | 8×19, в 34 | 9×19 |  | GRAVEL 1 |  |  |  | пеш 1, дор 1, конвейер 4 |
-| `pipe_pumping_station` | Насосная станция | 17×27, в 24 | 18×27 |  | OIL 1 |  |  |  | дор 1, труба 4 |
-| `pipe_pumping_station2` | Насосная станция | 17×27, в 24 | 18×27 |  | OIL 1 |  |  |  | дор 1, труба 4 |
-| `pipe_pumping_station_underground` | Подземная насосная станция | 17×27, в 10 | 18×27 |  | OIL 1 |  |  |  | дор 1, труба 4 |
-| `pipe_pumping_station_underground2` | Подземная насосная станция | 17×27, в 10 | 18×27 |  | OIL 1 |  |  |  | дор 1, труба 4 |
+| `pipe_pumping_station` | Насосная станция | 17×27, в 24 | 18×27 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 1, труба 4 |
+| `pipe_pumping_station2` | Насосная станция | 17×27, в 24 | 18×27 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 1, труба 4 |
+| `pipe_pumping_station_underground` | Подземная насосная станция | 17×27, в 10 | 18×27 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 1, труба 4 |
+| `pipe_pumping_station_underground2` | Подземная насосная станция | 17×27, в 10 | 18×27 |  | OIL 1, HYPERGOLIC 1, CRYO 1 |  |  |  | дор 1, труба 4 |
 
 ## FACTORY (52)
 
@@ -307,7 +307,7 @@
 | `waste_steelrecycling` | Завод по переработке стали | 43×60, в 25 | 44×60 | 30 | IMPORT:GRAVEL 60, EXPORT:OPEN 50 | waste_steel 1.2 | steel 0.65 | ELETRIC_WITHOUT_WORKING_FACTOR 0.4, ELETRIC_WITHOUT_LIGHTING_FACTOR 0.3, HEATING_DISABLE | пеш 2, дор 1, конвейер 1 |
 | `waste_steelseparation` | Завод по извлечению железного лома | 43×32, в 10 | 44×33 | 15 |  | waste 2; в секунду: eletric 0.1 |  | ELETRIC_WITHOUT_WORKING_FACTOR 0.4, ELETRIC_WITHOUT_LIGHTING_FACTOR 0.3, HEATING_DISABLE | пеш 2, дор 1, конвейер 1 |
 | `waste_treatment_plant` | Завод утилизации опасных отходов | 95×66, в 23 | 95×66 | 30 |  | waste_toxic 0.25, chemicals 0.037 |  | ELETRIC_WITHOUT_WORKING_FACTOR 0.4, ELETRIC_WITHOUT_LIGHTING_FACTOR 0.3, HEATING_DISABLE | пеш 5, дор 1 |
-| `waste_treatment_plant_v2` | Завод утилизации опасных отходов | 95×66, в 23 | 97×67 | 50 |  | chemicals 0.037, waste_toxic 0.75; в секунду: eletric 0.03 |  | ELETRIC_WITHOUT_WORKING_FACTOR 0.4, ELETRIC_WITHOUT_LIGHTING_FACTOR 0.3, HEATING_DISABLE | пеш 5, дор 1, конвейер 3 |
+| `waste_treatment_plant_v2` | Завод утилизации опасных отходов | 95×66, в 23 | 95×66 | 50 |  | chemicals 0.037, waste_toxic 0.75; в секунду: eletric 0.03 |  | ELETRIC_WITHOUT_WORKING_FACTOR 0.4, ELETRIC_WITHOUT_LIGHTING_FACTOR 0.3, HEATING_DISABLE | пеш 5, дор 1 |
 
 ## FARM (4)
 
@@ -697,13 +697,14 @@
 | `garage_tiny` | Малая станция техобслуживания | 53×45, в 9 | 53×46 | 15 | FUEL:OIL 15 |  |  | REPAIR_AREA 25, HEATING_DISABLE | пеш 5, дор 1 |
 | `repair_service_office` | Строительная контора | 46×40, в 7 | 46×40 | 50 | FUEL:OIL 30 |  |  | REPAIR_AREA 25 | дор 1 |
 
-## ROADDEPO (6)
+## ROADDEPO (7)
 
 | id | название | размер | зона | рабочие | вместимость / склад | потребление | производство | прочее | подключения |
 |---|---|---|---|---|---|---|---|---|---|
 | `muddy_depot` | Автопарк (бесплатный) | 19×24, в 2 | 25×26 |  |  |  |  | COUNT_LIMIT 7, WATERSEWAGE_DISABLE, ELECTRIC_DISABLE, HEATING_DISABLE | дор 1 |
 | `road_depo` | Автопарк | 41×39, в 11 | 41×39 |  |  |  |  |  | дор 2 |
 | `road_depo_big` | Автопарк | 63×43, в 11 | 63×43 |  |  |  |  |  | дор 1 |
+| `road_depo_big2` | Автопарк | 63×43, в 11 | 63×43 |  |  |  |  |  | дор 1 |
 | `tram_depo_big` | Трамвайное депо (8 мест) | 85×49, в 10 | 91×49 |  |  |  |  |  | дор 1 |
 | `tram_depo_small` | Трамвайное депо (4 места) | 86×30, в 10 | 96×30 |  |  |  |  |  | дор 1 |
 | `trolleybus_depo` | Троллейбусный парк | 45×40, в 11 | 46×40 |  |  |  |  |  | дор 2 |

@@ -803,6 +803,9 @@ static void InfRouteDone(InfSearch& s) {
     if (g_infStationsSkipped) { if (!eased.empty()) eased += "\n"; char t[160]; snprintf(t, sizeof(t), T("Станций не поставлено: %d - там склон, нужна ровная площадка."), g_infStationsSkipped); eased += t; }
     if (P.empty()) return;
     o.gMax = res.gMax; o.maxCut = res.cut; o.maxFill = o.fillCap;     // the limits the search used
+    // the inner line of a railway pair runs on a shorter arc, so the same rise is steeper there (rMin / (rMin - D) times): the game
+    // refused such pieces as "too steep of a descent" (message 1106) at 15 %; the profile keeps the INNER line under the limit
+    if (railNet && g_infParallel && o.rMin > D + 20) o.gMax = std::min(res.gMax, std::max(0.02f, res.gMax * (o.rMin - D) / o.rMin * 1.04f));
     auto heights = [&](std::vector<rc::Piece>& L, float side, float under) {     // under: a line sharing the tunnel mouths
         std::vector<float> gy(L.size() + 1);
         for (size_t i = 0; i < gy.size(); ++i) { float x, z; rc::Joint(L, i, side, x, z); gy[i] = eng::TerrainHeight(x, z);
