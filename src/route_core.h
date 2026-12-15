@@ -273,7 +273,10 @@ struct Finder {
             if (!best.empty()) { M.erase(M.begin() + i, M.begin() + j); M.insert(M.begin() + i, best.begin(), best.end()); }
         }
     }
-    bool Finish(int ni, std::vector<Move>& out) {
+    // maxTotal: a way longer than this is only kept as the fallback (rejNode): the first analytic way to the goal used to be taken as it came - from a free start
+    // heading that was a ring round the start (860 m for 340 m), from a switch's forced heading a loop (user 2026-12-15)
+    int rejNode = -1, rejAt = 0; float rejTotal = 1e9f; bool strictFin = false;
+    bool Finish(int ni, std::vector<Move>& out, float maxTotal = 1e9f) {
         const Node a = N[ni];
         std::vector<std::vector<Seg>> C; Candidates(a, goal, o.rMin, C);
         std::sort(C.begin(), C.end(), [](const std::vector<Seg>& p, const std::vector<Seg>& q) {
@@ -292,6 +295,7 @@ struct Finder {
             float turned = 0; for (auto& s : segs) turned += fabsf(s.k * s.len);
             if (turned > kPi * 1.5f) ok = false;   // (a full circle on the way: 2026-12-12)
             if (!ok || segs.empty() || total > 14 * o.rMin || fabsf(hGoal - a.h) > o.gMax * total + 0.5f) continue;
+            if (total > maxTotal) { if (rejNode < 0) rejAt = expanded; if (total < rejTotal) { rejTotal = total; rejNode = ni; } continue; }
             const size_t keep = N.size(); int parent = ni; float x = a.x, z = a.z, th = a.th, h = a.h, s = a.s, left = total;
             for (auto& sg : segs) {
                 const int n = std::max(1, (int)ceilf(sg.len / ds));
@@ -356,10 +360,11 @@ struct Finder {
         int nearTry = 0;
         while (!q.empty() && (int)N.size() < o.maxNodes) {
             if (o.stop && !(expanded & 1023) && *o.stop) return false;
+            if (rejNode >= 0 && expanded - rejAt > 200000) break;       // (no better way found in time: the long one)
             const int i = q.top().second; q.pop(); ++expanded;
             const Node a = N[i];
             const float dg = hypotf(a.x - goal.x, a.z - goal.z);
-            if ((!useVia || a.passed) && (dg < std::max(150.0f, 5 * o.rMin) || (++nearTry % 4000) == 0)) if (Finish(i, out)) return true;
+            if ((!useVia || a.passed) && (dg < std::max(150.0f, 5 * o.rMin) || (++nearTry % 4000) == 0)) if (Finish(i, out, strictFin ? 1.1f * std::max(dg, fabsf(hGoal - a.h) / std::max(o.gMax, 0.005f)) + 30 : 1e9f)) return true;
             const float L = ds;
             for (float k : ks) {
                 float h1, cost; bool wet;
@@ -406,7 +411,7 @@ struct Finder {
                     q.push({ N.back().g + H(x, z, he, a.passed != 0), (int)N.size() - 1 });
                 }
         }
-        return false;
+        return rejNode >= 0 && Finish(rejNode, out);       // (nothing better: the long way found first)
     }
 };
 
@@ -638,6 +643,15 @@ inline std::vector<Piece> Offset(const std::vector<Piece>& P, float d) {
     return o;
 }
 
+// a way that comes back to within 0.9 sep of itself after more than pi * sep of track (a loop that crosses its own start): the two lines of a pair ran
+// into each other there (user 2026-12-15). A bend of the wanted radius never does: its chord is longer than sep
+inline bool SelfOverlap(const std::vector<Move>& part, float sep) {
+    std::vector<Sample> q; float s = 0;
+    for (auto& m : part) { const int n = std::max(1, (int)(m.len / 6)); for (int i = 0; i < n; ++i) { float x = m.x, z = m.z, th = m.th; Advance(x, z, th, m.k, m.len * i / n); q.push_back({ x, z, 0, s + m.len * i / n }); } s += m.len; }
+    for (size_t i = 0; i < q.size(); ++i) for (size_t k = i + 1; k < q.size(); ++k)
+        if (q[k].s - q[i].s > kPi * sep && hypotf(q[k].x - q[i].x, q[k].z - q[i].z) < 0.9f * sep) return true;
+    return false;
+}
 // ---------------------------------------------------------------------------------------------------------------- route
 struct Stop { float x, z, dir = NAN, level = NAN; int kind = 0; };   // kind 0 routed to, 1 a straight piece, 2 through a station
 struct Result { std::vector<Piece> pieces; std::vector<char> skip; int eased = 0, expanded = 0; float gMax = 0, cut = 0; int failed = 0, direct = 0; float rUsed = 1e9f; };   // failed: the stop it did not reach; direct: legs led straight   // eased: 2 deeper earthworks, 3 steeper, 4 much deeper, 5 crosses itself; gMax / cut: the limits used
@@ -711,17 +725,27 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
             Finder F(grid, leg, past); F.start = from; F.hStart = h0; F.goal = to; F.hGoal = leg.deep ? hFree : hTo;
             if (via) { F.useVia = true; F.via = { w.x, w.z, NAN }; }
             part.clear(); ok = F.Run(part); r.expanded += F.expanded;
-            // a point inside the turning circle of the wanted radius (a switch leaves with its own heading) is reached by a loop of several hundred metres: the radius
-            // is eased for such a leg first, down to the floor, and the shorter way is taken (user 2026-12-15: two points 83 m apart, a 767 m loop on flat ground)
-            if (ok && !via && o.rMinFloor > 0 && leg.rMin > o.rMinFloor + 1 && !part.empty()) {
+            // a leg that winds round a short chord (user 2026-12-15: a point 83 m from a switch, inside the turning circle - a loop of 767 m; two points 340 m apart - a ring
+            // of 860 m round the start): searched again with the first analytic way to the goal no longer taken as it came (strictFin), then, for a railway, with the radius
+            // eased to 0.8 and 0.62 of the wanted one (not under rMinFloor); the shorter way is taken
+            if (ok && !via && !leg.cross && !part.empty()) {
                 float len = 0; for (auto& m : part) len += m.len;
                 const float chord = hypotf(to.x - from.x, to.z - from.z);
-                if (len > 2.5f * chord + leg.rMin) for (float f : { 0.8f, 0.62f }) {
-                    Opt e = leg; e.rMin = std::max(o.rMinFloor, o.rMin * f); if (e.rMin >= leg.rMin - 1) continue;
-                    Grid g2; makeGrid(g2, pts); Finder F2(g2, e, past); F2.start = from; F2.hStart = h0; F2.goal = to; F2.hGoal = F.hGoal; F2.ds = std::clamp(e.rMin * 0.6f, 20.0f, 32.0f);
-                    std::vector<Move> p2; const bool ok2 = F2.Run(p2); r.expanded += F2.expanded; float len2 = 0; for (auto& m : p2) len2 += m.len;
-                    if (dbg) dbg("route leg %d: a loop of %.0f m for a chord of %.0f m, radius %.0f m -> %s %.0f m with radius %.0f m", (int)k, len, chord, leg.rMin, ok2 ? "way of" : "nothing,", len2, e.rMin);
-                    if (ok2 && len2 < 0.7f * len) { part = p2; leg = e; len = len2; if (len2 <= 2.5f * chord + e.rMin) break; }
+                bool tangled = SelfOverlap(part, leg.sep);
+                if (tangled && dbg) dbg("route leg %d: the way comes back to itself (%.0f m for a chord of %.0f m)", (int)k, len, chord);
+                auto absurd = [&](float l, float rr, bool tg) { return tg || (chord < 6 * rr && l > 1.3f * chord + 0.5f * rr); };
+                if (absurd(len, leg.rMin, tangled)) {
+                    struct Try { float rMin; bool strict; };
+                    std::vector<Try> tries{ { leg.rMin, true } };
+                    if (o.rMinFloor > 0) for (float f : { 0.8f, 0.62f }) { const float rr = std::max(o.rMinFloor, o.rMin * f); if (rr < leg.rMin - 1) tries.push_back({ rr, true }); }
+                    for (auto& t : tries) {
+                        Opt e = leg; e.rMin = t.rMin;
+                        Grid g2; makeGrid(g2, pts); Finder F2(g2, e, past); F2.start = from; F2.hStart = h0; F2.goal = to; F2.hGoal = F.hGoal; F2.ds = std::clamp(e.rMin * 0.6f, 20.0f, 32.0f); F2.strictFin = t.strict;
+                        std::vector<Move> p2; const bool ok2 = F2.Run(p2); r.expanded += F2.expanded; float len2 = 0; for (auto& m : p2) len2 += m.len;
+                        const bool tg2 = ok2 && SelfOverlap(p2, e.sep);
+                        if (dbg) dbg("route leg %d: a way of %.0f m for a chord of %.0f m, radius %.0f m -> %s %.0f m with radius %.0f m", (int)k, len, chord, leg.rMin, ok2 ? "way of" : "nothing,", len2, e.rMin);
+                        if (ok2 && (len2 < 0.8f * len || (tangled && !tg2 && len2 < len))) { part = p2; leg = e; len = len2; tangled = tg2; if (!absurd(len, leg.rMin, tangled)) break; }
+                    }
                 }
             }
             if (dbg && step == 0) dbg("route leg %d from %.0f %.0f heading %.0f h %.1f (ground %.1f) to %.0f %.0f heading %.0f level %.1f (ground %.1f)", (int)k, from.x, from.z, from.th * 57.3f, h0, onGround(from.x, from.z), w.x, w.z, w.dir * 57.3f, w.level, onGround(w.x, w.z));

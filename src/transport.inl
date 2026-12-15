@@ -671,6 +671,13 @@ static void InfMakeRoute(bool wait = false) {
                 if (d < bd) { bd = d; bq = { qu, 0, qv }; bt = { (sg.u2 - sg.u1) / ll, 0, (sg.v2 - sg.v1) / ll }; f = true; }
             }
             if (!f) continue;
+            if (railNet && g_infParallel && U.size() >= 2) {
+                // joined to a PAIR of tracks: the main line takes the end that has the other track of the pair on its left, D aside, so that the parallel line (D to the left)
+                // meets it - the nearest end was the pair's inner one and the parallel line stood loose beside it, a dead end (in game 2026-12-15)
+                const V3 o = end ? U[U.size() - 2] : U[1]; const float sg = (o.x - bq.x) * bt.x + (o.z - bq.z) * bt.z >= 0 ? 1.0f : -1.0f, tx = bt.x * sg, tz = bt.z * sg, D0 = InfPD();
+                auto leftPartner = [&](const V3& q) { for (auto& l : NL) for (const V3* r : { &l.front(), &l.back() }) { const float dx = r->x - q.x, dz = r->z - q.z, d = hypotf(dx, dz); if (fabsf(d - D0) < 2.0f && dx * -tz + dz * tx > 0.8f * d) return true; } return false; };
+                if (!leftPartner(bq)) { bool moved = false; for (auto& l : NL) for (const V3* r : { &l.front(), &l.back() }) if (!moved && hypotf(r->x - bq.x, r->z - bq.z) > 1.0f && hypotf(r->x - bq.x, r->z - bq.z) < D0 + 2.0f && leftPartner(*r)) { bq = { r->x, 0, r->z }; moved = true; Log("infrastructure: joined to the pair's other end %.0f %.0f (its second track is D aside to the left)", bq.x, bq.z); } }
+            }
             if (!railNet && U.size() >= 2) {
                 // the road the route reaches first: clicked on the far side of a dual road, the end piece ran into the
                 // near one and was refused (in game 2026-12-07)
@@ -702,7 +709,10 @@ static void InfMakeRoute(bool wait = false) {
                 {   // the switch leaves along the track and bends to a: the route's heading there is that arc's end
                     float cx = a.x - bq.x, cz = a.z - bq.z; const float cl = std::max(1.0f, hypotf(cx, cz)); cx /= cl; cz /= cl;
                     const float tx = bt.x * sgn, tz = bt.z * sgn, d = tx * cx + tz * cz, ex = 2 * d * cx - tx, ez = 2 * d * cz - tz;
-                    if (end) joinEndDir = atan2f(-ez, -ex); else joinStartDir = atan2f(ez, ex);
+                    // (the game draws the switch piece STRAIGHT from the standing end to a - in game 2026-12-15 'bulge 0.00', built start = end = chord heading, while the plan assumed a bend
+                    // off the track's tangent: the next arc started 10 deg off its plan and the parallel line's offset arc met the main line; the plan is the straight piece now)
+                    (void)ex; (void)ez;
+                    if (end) joinEndDir = atan2f(-cz, -cx); else joinStartDir = atan2f(cz, cx);
                 }
             } else (end ? joinEnd : joinStart) = true;         // road: the end piece itself is the joining piece
         }
@@ -1792,6 +1802,9 @@ static void InfBuild() {
         const float ya = eng::TerrainHeight(j.a.x, j.a.z) + j.ha; l.b = j.a; l.a = { j.a.x - j.sdx * 12, 0, j.a.z - j.sdz * 12 }; l.a.y = eng::TerrainHeight(l.a.x, l.a.z);
         l.ha = ya - l.a.y; l.hb = j.ha; return l; };
     float owSign = InfOwSign();
+    // (the arc after the switch piece starts where that piece ends, with its heading: a straight lead-in of 12 m there lay along the switch piece and, at a pair joined to a pair,
+    // crossed the other line - refused 1114 - or stood as a zigzag at the switch, user 2026-12-15)
+    for (auto& p : g_infRoute) if (p.join == 1 && !p.bridge && !p.tunnel) { tanEnd = p.b; tanNow = { cosf(p.th1), 0, sinf(p.th1) }; if (!InfTrue(p)) { const float cx = p.b.x - p.a.x, cz = p.b.z - p.a.z, cl = std::max(0.01f, hypotf(cx, cz)); tanNow = { cx / cl, 0, cz / cl }; } }
     for (auto& p : g_infRoute) {
         if (p.join) continue;
         const bool rail = g_infNet == 1;

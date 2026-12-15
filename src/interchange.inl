@@ -1791,11 +1791,11 @@ static void ShapeCheckTest() {
         Log("shapecheck: joins - %d pairs of pieces end to end but not joined, %d dead ends (not at the route's ends), %d nodes with one piece near the plan", pairs, lone, (int)ones.size()); }
     {   // tunnel mouths: the box is drawn only where the mouth stands above the ground (cover = ground - the built node's height)
         int seen = 0, total = 0;
-        for (int line = 0; line < 2; ++line) for (auto& t : line ? g_infRoute2 : g_infRoute) if (t.tunnel) for (int e = 0; e < 2; ++e) { const V3& p = e ? t.b : t.a; int best = -1; float bd = 3.0f;
+        for (int line = 0; line < 2; ++line) for (auto& t : line ? g_infRoute2 : g_infRoute) if (t.tunnel) for (int e = 0; e < 2; ++e) { const V3& p = e ? t.b : t.a; int best = -1; float bd = 25.0f;   // (the built end may stand up to 25 m off: a mouth brought out to the ground)
             for (size_t i = 0; i < BN.size(); ++i) { const float d = hypotf(BN[i].p.x - p.x, BN[i].p.z - p.z); if (d < bd) { bd = d; best = (int)i; } }
-            ++total; if (best < 0) { Log("  mouth %.0f %.0f: no built node within 3 m", p.x, p.z); continue; }
+            ++total; if (best < 0) { Log("  mouth %.0f %.0f: no built node within 25 m", p.x, p.z); continue; }
             const float g = eng::TerrainHeight(BN[best].p.x, BN[best].p.z), c = g - BN[best].p.y; const bool vis = c <= 0.5f; seen += vis;
-            Log("  mouth %.0f %.0f (line %d): cover %.1f m, %s", p.x, p.z, line + 1, c, vis ? "box above the ground" : "buried"); }
+            Log("  mouth %.0f %.0f (line %d): built %.0f m off, cover %.1f m, %s", p.x, p.z, line + 1, bd, c, vis ? "box above the ground" : "BURIED"); }
         Log("shapecheck: portals visible %d of %d mouths", seen, total); }
 }
 // test: DistrictPlanner.arcchain "x z mode" - a straight lead of 60 m and then ONE bend of R 100 turning 150 deg built as 5 arc pieces of 30 deg (the
