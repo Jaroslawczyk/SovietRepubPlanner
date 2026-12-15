@@ -1116,6 +1116,16 @@ static void VisRestore(void* m) {
     BYTE** v0 = *(BYTE***)((BYTE*)m + 0xaa0); memcpy(v0, g_visSave, g_visN * sizeof(BYTE*));
     *(BYTE***)((BYTE*)m + 0xaa8) = v0 + g_visN; g_visN = 0;
 }
+// a standing end of the manager within 0.7 m (horizontally) of p: its exact position (height too). The game attaches a new start to a standing end only
+// where the heights agree too: starts asked at the ground height beside a node standing 0.4 m over it made a second node on the same spot (a dead end: user 2026-12-15)
+static bool NodeNear(void* m, V3& p, float r) {
+    BYTE* v[2] = {}; if (!ReadMem((BYTE*)m + 0x2b0, v, 16) || !v[0] || v[1] <= v[0]) return false;
+    float best = r; V3 bp{}; bool found = false; int seen = 0;
+    for (BYTE* it = v[1] - 8; it >= v[0] && seen < 600; it -= 8, ++seen) {
+        BYTE* pc = nullptr; if (!ReadMem(it, &pc, 8) || !pc) continue; BYTE* nn[2] = {}; if (!ReadMem(pc + 0x20, nn, 16)) continue;
+        for (BYTE* n : nn) { V3 q; if (!n || !ReadMem(n + 4, &q, 12)) continue; const float d = hypotf(q.x - p.x, q.z - p.z); if (d < best) { best = d; bp = q; found = true; } } }
+    if (found) p = bp; return found;
+}
 static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolName, V3 a, V3 b) {
     BYTE* G = Game();
     void* m = *(void**)(G + F(mgrOffset));
@@ -1129,6 +1139,7 @@ static int LineRaw1(int mgrOffset, int type, int sub, int arg, const char* toolN
         a0 = a; b0 = b;
         if (g_blind) VisNearOnly(m, a, b, mgrOffset == 0xf908);
         else if (mgrOffset == 0xf908 && VisForceOn()) VisForce(m, a, b);
+        if (mgrOffset == 0xf908 && !g_noSnapA && !g_probe) { V3 q = a; if (NodeNear(m, q, 0.7f)) { static int nn = 0; if (nn++ < 60) Log("start put on the standing end: %.2f %.2f %.2f -> y %.2f", a.x, a.z, a.y, q.y); a = q; } }
         g_noRoadSnap = g_noSnapA; *(V3*)(G + F(0xf6c)) = a; SnapNear(G, m, mgrOffset, type, sub); a = *(V3*)(G + F(0xf6c));
         // connections taken by this attempt (+0x28 of a building's connection record, 0x30 bytes each from +0xa10):
         // a cancelled or refused attempt left them marked as used, and later wires to that port were all refused

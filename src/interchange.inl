@@ -1781,6 +1781,22 @@ static void ShapeCheckTest() {
     int spur = 0; std::vector<V3> spurAt; for (size_t i = 0; i < built.size(); i += 3) if (nearest(planGrid, built[i]) > 3.0f) { ++spur; if (spurAt.size() < 400) spurAt.push_back(built[i]); }
     Log("shapecheck: %d of %d built sample points (every 3rd) have no planned shape within 3 m", spur, (int)built.size() / 3);
     std::vector<V3> shown; for (auto& p : spurAt) { bool close = false; for (auto& q : shown) close = close || hypotf(p.x - q.x, p.z - q.z) < 40; if (!close && shown.size() < 10) { shown.push_back(p); Log("  unplanned track near %.0f %.0f", p.x, p.z); } }
+    {   // joins: a node with one piece is a dead end (a buffer stop); two of them under 1.5 m apart are two pieces standing end to end, NOT joined (user 2026-12-15)
+        std::vector<int> ones; for (size_t i = 0; i < BN.size(); ++i) if (BN[i].deg == 1 && nearest(planGrid, BN[i].p) < 12) ones.push_back((int)i);
+        auto atEnd = [&](const V3& p) { for (const auto* L : { &g_infRoute, &g_infRoute2 }) if (!L->empty()) for (const V3* e : { &L->front().a, &L->back().b }) if (hypotf(p.x - e->x, p.z - e->z) < 4) return true; return false; };
+        int pairs = 0, lone = 0; std::vector<bool> used(ones.size(), false);
+        for (size_t i = 0; i < ones.size(); ++i) for (size_t k = i + 1; k < ones.size(); ++k) { const V3 &p = BN[ones[i]].p, &q = BN[ones[k]].p;
+            if (hypotf(p.x - q.x, p.z - q.z) < 1.5f) { used[i] = used[k] = true; if (pairs++ < 30) Log("  NOT JOINED: two pieces end to end at %.1f %.1f (heights %.1f %.1f, ground %.1f, apart %.2f m horizontally)", p.x, p.z, p.y, q.y, eng::TerrainHeight(p.x, p.z), hypotf(p.x - q.x, p.z - q.z)); } }
+        for (size_t i = 0; i < ones.size(); ++i) if (!used[i] && !atEnd(BN[ones[i]].p)) { if (lone++ < 30) Log("  DEAD END at %.1f %.1f (height %.1f, ground %.1f)", BN[ones[i]].p.x, BN[ones[i]].p.z, BN[ones[i]].p.y, eng::TerrainHeight(BN[ones[i]].p.x, BN[ones[i]].p.z)); }
+        Log("shapecheck: joins - %d pairs of pieces end to end but not joined, %d dead ends (not at the route's ends), %d nodes with one piece near the plan", pairs, lone, (int)ones.size()); }
+    {   // tunnel mouths: the box is drawn only where the mouth stands above the ground (cover = ground - the built node's height)
+        int seen = 0, total = 0;
+        for (int line = 0; line < 2; ++line) for (auto& t : line ? g_infRoute2 : g_infRoute) if (t.tunnel) for (int e = 0; e < 2; ++e) { const V3& p = e ? t.b : t.a; int best = -1; float bd = 3.0f;
+            for (size_t i = 0; i < BN.size(); ++i) { const float d = hypotf(BN[i].p.x - p.x, BN[i].p.z - p.z); if (d < bd) { bd = d; best = (int)i; } }
+            ++total; if (best < 0) { Log("  mouth %.0f %.0f: no built node within 3 m", p.x, p.z); continue; }
+            const float g = eng::TerrainHeight(BN[best].p.x, BN[best].p.z), c = g - BN[best].p.y; const bool vis = c <= 0.5f; seen += vis;
+            Log("  mouth %.0f %.0f (line %d): cover %.1f m, %s", p.x, p.z, line + 1, c, vis ? "box above the ground" : "buried"); }
+        Log("shapecheck: portals visible %d of %d mouths", seen, total); }
 }
 // test: DistrictPlanner.arcchain "x z mode" - a straight lead of 60 m and then ONE bend of R 100 turning 150 deg built as 5 arc pieces of 30 deg (the
 // way a route builds bends): mode 0 as the route does, 1 with the planned start heading given to every arc (InstantJob::sdx), 2 as 1 with no lead

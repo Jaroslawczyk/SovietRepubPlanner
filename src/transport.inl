@@ -1232,6 +1232,7 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         const float dp = std::max(1.0f, hypotf(p.x - n.x, p.z - n.z)), dq = std::max(1.0f, hypotf(q.x - n.x, q.z - n.z));
         n.y = std::clamp(0.5f * n.y + 0.5f * (p.y * dq + q.y * dp) / (dp + dq), n.g - 5.0f, n.g + 5.0f);
     }
+    std::vector<float> yPlan(N.size()); for (size_t i = 0; i < N.size(); ++i) yPlan[i] = N[i].y;
     // the track out of a tunnel climbs 3.5 % at most (the parallel line's first piece rose 5.7 % from its portal: refused)
     for (auto& t : g_tunnels) if (t.mgr == 0xf908) for (const V3* q : { &t.a, &t.b }) {
         auto f = at.find({ (int)lroundf(q->x), (int)lroundf(q->z) }); if (f == at.end()) continue;
@@ -1241,11 +1242,13 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         for (int prev = -1, k = f->second, steps = 0; steps < 60; ++steps) {
             int nx = -1; for (int o : N[k].to) if (o != prev) nx = o;
             if (nx < 0) break;
-            const float m = (steps < 2 ? 0.035f : 0.15f) * hypotf(N[nx].x - N[k].x, N[nx].z - N[k].z);
+            const float m = (steps < 2 ? 0.035f : 0.11f) * hypotf(N[nx].x - N[k].x, N[nx].z - N[k].z);
             N[nx].y = std::clamp(N[nx].y, N[k].y - m, N[k].y + m);
             prev = k; k = nx;
         }
     }
+    {   int moved = 0; for (size_t i = 0; i < N.size(); ++i) if (fabsf(N[i].y - yPlan[i]) > 0.5f && moved++ < 30)
+            Log("bed: joint %.0f %.0f moved %.1f m by the grade smoothing / tunnel-exit clamp (plan %.1f -> %.1f, ground %.1f)", N[i].x, N[i].z, N[i].y - yPlan[i], yPlan[i], N[i].y, N[i].g); }
     // texel targets: the grade of the nearest point inside its bed; beyond it, the natural ground held within the slopes
     // of every point of the grade line near
     struct Cell { float d, y, flat, lo, hi; };
