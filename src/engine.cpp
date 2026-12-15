@@ -1798,16 +1798,19 @@ int ToolOrder(const std::string& id) {
     auto it = order.find(k);
     return it == order.end() ? -1 : it->second;
 }
+static std::vector<std::pair<float, float>> g_instH;      // a tunnel job's end heights as built (absolute): chosen by the probes in the job loop
 static int g_repairBudget = 1500;      // probes left for the driveway repairs of the current build
 void QueueInstant(const std::vector<InstantJob>& jobs) {
     std::lock_guard<std::mutex> l(g_instMx);
     if (jobs.size() > 300) { g_repairBudget = 1500; gx::g_probeBudget = 6000; gx::g_probeBudgetAt = GetTickCount(); }   // a new whole build (retry batches keep what is left)
+    g_instH.assign(jobs.size(), { NAN, NAN });
     g_inst = jobs; g_instRes.assign(jobs.size(), -999); g_instAt = 0; g_instN = jobs.size(); g_instOrig.clear(); g_instRetried = false; g_instBusy = !jobs.empty();
     Log("instant build: %d jobs queued", (int)jobs.size());
 }
 bool InstantBusy() { if (g_instBusy) return true; std::lock_guard<std::mutex> l(g_treeMx); return !g_treeQ.empty(); }
 static void TreeResult(size_t slot, int code) { std::lock_guard<std::mutex> l(g_instMx); if (slot < g_instRes.size()) g_instRes[slot] = code; }
 void InstantResults(std::vector<int>& codes) { std::lock_guard<std::mutex> l(g_instMx); codes = g_instRes; }
+bool InstantTunnelHeights(size_t at, float& ya, float& yb) { std::lock_guard<std::mutex> l(g_instMx); if (at >= g_instH.size() || std::isnan(g_instH[at].first)) return false; ya = g_instH[at].first; yb = g_instH[at].second; return true; }
 // Runs on the game's own update thread (from one of its per-frame input polls).
 static bool RoadRepair(V3 at, int roadType);
 static bool PedRepair(V3 at, int pathType, int want);
@@ -2595,6 +2598,23 @@ static void GameThreadTick() {
                     for (auto& n : N) { const float d = hypotf(n.p.x - e->x, n.p.z - e->z); if (n.deg == 1 && d < best) { best = d; to = &n; } }
                     if (to && best > 0.05f) { e->x = to->p.x; e->z = to->p.z; }
                 }
+            }
+            if (j.kind == 1 && j.mgr == 0xf908 && j.lineType == 20 && j.absH && j.retry) {
+                // a tunnel's mouths as shallow as the game takes them (user 2026-12-15: portals without a 3D model - the box is drawn only where the mouth stands at the ground).
+                // The game refuses mouths with 0.7-3.3 m of ground over them (1120) but takes some at the ground: ask it, shallowest pair first
+                const float gA = TerrainHeight(a.x, a.z), gB = TerrainHeight(b.x, b.z);
+                std::vector<float> ca{ 0.0f, 0.4f, 3.6f, 5.0f }, cb{ 0.0f, 0.4f, 3.6f, 5.0f };
+                // (a mouth is lifted by 4 m at most: the pieces beside it were planned for the old height and ramp to it over 60+ m; a 14 m lift left 10 m of step, 2026-12-15)
+                const float pA = gA - a.y, pB = gB - b.y; if (pA > 0.5f && pA < 14) ca.push_back(pA); if (pB > 0.5f && pB < 14) cb.push_back(pB);
+                ca.erase(std::remove_if(ca.begin(), ca.end(), [&](float c) { return c < pA - 4.0f; }), ca.end()); cb.erase(std::remove_if(cb.begin(), cb.end(), [&](float c) { return c < pB - 4.0f; }), cb.end());
+                if (ca.empty()) ca.push_back(pA); if (cb.empty()) cb.push_back(pB);
+                std::vector<std::pair<float, float>> pairs; for (float x : ca) for (float y : cb) pairs.push_back({ x, y });
+                std::sort(pairs.begin(), pairs.end(), [](const std::pair<float, float>& p, const std::pair<float, float>& q) { return p.first + p.second < q.first + q.second; });
+                int probes = 0; bool ok = false; V3 A = a, B = b;
+                for (auto& pr : pairs) { if (probes >= 30) break; ++probes; A.y = gA - pr.first; B.y = gB - pr.second;
+                    if (gx::LineProbe(0xf908, j.lineType, j.sub, -20, j.type.c_str(), A, B)) { ok = true; break; } }
+                Log("tunnel %.0f %.0f -> %.0f %.0f: planned cover %.1f / %.1f m, %s after %d probes: cover %.1f / %.1f m", a.x, a.z, b.x, b.z, gA - a.y, gB - b.y, ok ? "the game takes" : "no pair taken", probes, gA - A.y, gB - B.y);
+                if (ok) { a.y = A.y; b.y = B.y; j.ha = a.y; j.hb = b.y; std::lock_guard<std::mutex> l(g_instMx); if (at < g_instH.size()) g_instH[at] = { a.y, b.y }; }
             }
             if (j.kind == 2) {
                 // a footpath ending on a road: onto the road's node if one stands within 2 m (in-game 2026-11-28: the

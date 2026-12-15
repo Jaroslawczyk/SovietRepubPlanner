@@ -76,6 +76,7 @@ namespace eng {
     bool InstantBusy();
     std::vector<std::string> TreeTypes();           // forest type names (InstantJob kind 6 plants j.type at j.a)
     void ArcShapeReport(int mgrOffset, float sx, float sz, float cx, float cz, float R, int tag);   // test: how well the built piece starting at (sx, sz) follows the circle round (cx, cz)
+    bool InstantTunnelHeights(size_t at, float& ya, float& yb);   // a tunnel job's end heights as built (absolute), when the job loop chose them
     void InstantResults(std::vector<int>& codes);   // building: -1 placed, 10 ground too uneven; line: 1 placed
     void DebugDumpTools();
     void DebugDumpLoad();

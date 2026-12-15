@@ -1187,7 +1187,33 @@ static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, s
 static const float kBedSlope = 1.5f;
 static std::vector<eng::InstantJob> g_tunnels, g_tunRest, g_tunPlain; static bool g_tunWait = false;
 struct TunUndo { size_t tun, rest; eng::InstantJob was; };      // a tunnel end brought out to the ground moved a piece of the rest too: kept to put both back when the game refuses the tunnel
-static std::vector<TunUndo> g_tunUndo;   // tunnels built first, the rest after
+static std::vector<TunUndo> g_tunUndo;
+static bool g_tunHold = false;      // the mouths are being dug; the tunnels are queued when the ground is ready
+// the ground in front of every tunnel mouth and a few metres into it is levelled down to the road BEFORE the tunnel is built: only a tunnel whose mouth stands above the
+// ground when it is built gets its box and portal (in game 2026-12-15 mouths dug open afterwards stayed bare)
+static bool PreDigMouths(const std::vector<eng::InstantJob>& tun) {
+    float ox = 0, oz = 0, step = 0; if (!eng::TerrainGrid(ox, oz, step)) return false;
+    std::map<std::pair<int, int>, float> mouth;
+    for (auto& t : tun) for (int e = 0; e < 2; ++e) {
+        const V3 &P = e ? t.b : t.a, &Q = e ? t.a : t.b; const float y = (e ? t.hb : t.ha) - 0.2f;
+        const float L = std::max(1.0f, hypotf(Q.x - P.x, Q.z - P.z)), ux = (Q.x - P.x) / L, uz = (Q.z - P.z) / L;
+        for (int cx = (int)ceilf((P.x - 28 - ox) / step); cx <= (int)floorf((P.x + 28 - ox) / step); ++cx)
+            for (int cz = (int)ceilf((P.z - 28 - oz) / step); cz <= (int)floorf((P.z + 28 - oz) / step); ++cz) {
+                const float x = ox + cx * step, z = oz + cz * step, along = (x - P.x) * ux + (z - P.z) * uz;
+                if (along < -20 || along > 14 || fabsf((x - P.x) * uz - (z - P.z) * ux) > 13) continue;
+                if (eng::TerrainHeight(x, z) > y && !(eng::Occupied(x, z) & 1)) { auto f = mouth.emplace(std::make_pair(cx, cz), y).first; f->second = std::min(f->second, y); } }
+    }
+    if (mouth.empty()) return false;
+    std::vector<V3> lv; for (auto& m : mouth) lv.push_back({ ox + m.first.first * step, m.second, oz + m.first.second * step });
+    std::map<int, std::vector<int>> rows; for (auto& m : mouth) rows[m.first.second].push_back(m.first.first);
+    std::vector<std::pair<V3, V3>> boxes;
+    for (auto& r : rows) { std::vector<int>& v = r.second; std::sort(v.begin(), v.end()); const float z = oz + r.first * step;
+        for (size_t i = 0, j = 0; i < v.size(); i = j + 1) { for (j = i; j + 1 < v.size() && v[j + 1] <= v[j] + 1 && v[j + 1] - v[i] < 6; ++j) {}
+            boxes.push_back({ { ox + v[i] * step - step / 2, 0, z - step / 2 }, { ox + v[j] * step + step / 2, 0, z + step / 2 } }); } }
+    if (!boxes.empty()) eng::RequestTreeDelete(boxes);
+    eng::QueueLevel(lv, true); Log("embankments: %d texels in front of the tunnel mouths dug before the tunnels are built", (int)lv.size());
+    return true;
+}   // tunnels built first, the rest after
 // A refused tunnel is asked again (in game 2026-12-13: 2 of 8 tunnels of a ten-point railway were refused once, never asked
 // again, and the track ended at the hill with nothing behind it): twice more, 6 s apart (the second time 1.5 m deeper): it is the
 // same refusal every time when the ground cover is too thin to one side (in game 6 tries at 0, -1.5, +1, -3, +2 m all refused);
@@ -1507,7 +1533,9 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
         if (out) Log("embankments: %d tunnel ends brought out to the ground (the portal shows only where the box stands above it)", out);
         for (auto& j : tun) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
         for (auto& j : g_tunPlain) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
-        g_tunnels = tun; g_tunRest = rest; g_tunWait = true; eng::QueueInstant(tun);
+        g_tunnels = tun; g_tunRest = rest; g_tunWait = true;
+        g_tunHold = PreDigMouths(tun);       // (the game bakes a tunnel's box where it stands above the ground when it is built: the cuttings in front of the mouths first)
+        if (!g_tunHold) eng::QueueInstant(tun);
         g_tunAsked.clear(); for (size_t k = 0; k < tun.size(); ++k) g_tunAsked.push_back((int)k); g_tunTry = 0; g_tunSent = GetTickCount();
         Log("embankments: %d tunnels first, %d pieces after them", (int)tun.size(), (int)rest.size());
         return;
@@ -1589,13 +1617,43 @@ static void PlanProbeTick() {
     if (q.empty()) { g_planHashDone = h; g_planBad.clear(); return; }
     eng::QueueInstant(q); g_planState = 1;
 }
+// the track at a tunnel's end follows the tunnel: from the mouth's new height (the job loop moved it to where the game takes it) the joints of the connected plain pieces
+// ramp to their planned height over at least 60 m and at most 8 %, else the old plan's trench / bank of up to 14 m would have been one piece's step (in game 2026-12-15 the
+// pieces beside a lifted mouth were refused and stood 10 m off the plan)
+static void RampFromMouth(std::vector<eng::InstantJob>& rest, const V3& E, float yE) {
+    auto same = [](const V3& p, const V3& q) { return hypotf(p.x - q.x, p.z - q.z) < 0.6f; };
+    auto plain = [](const eng::InstantJob& r) { return r.kind == 1 && r.mgr == 0xf908 && r.lineType != 10 && r.lineType != 20; };
+    struct St { size_t idx; bool atA; }; std::vector<St> ch; std::vector<char> used(rest.size(), 0); V3 cur = E;
+    while (ch.size() < 14) { int f = -1; bool atA = false;
+        for (size_t i = 0; i < rest.size() && f < 0; ++i) if (plain(rest[i]) && !used[i]) { if (same(rest[i].a, cur)) { f = (int)i; atA = true; } else if (same(rest[i].b, cur)) { f = (int)i; atA = false; } }
+        if (f < 0) break; used[f] = 1; ch.push_back({ (size_t)f, atA }); cur = atA ? rest[f].b : rest[f].a; }
+    if (ch.empty()) return;
+    std::vector<float> d(ch.size() + 1, 0), yp(ch.size() + 1, 0);
+    for (size_t k = 0; k < ch.size(); ++k) { const auto& r = rest[ch[k].idx]; const V3 &nr = ch[k].atA ? r.a : r.b, &fr = ch[k].atA ? r.b : r.a;
+        const float hn = ch[k].atA ? r.ha : r.hb, hf = ch[k].atA ? r.hb : r.ha;
+        if (k == 0) yp[0] = eng::TerrainHeight(nr.x, nr.z) + hn;
+        yp[k + 1] = eng::TerrainHeight(fr.x, fr.z) + hf; d[k + 1] = d[k] + hypotf(fr.x - nr.x, fr.z - nr.z); }
+    size_t n = ch.size(); for (size_t k = 1; k <= ch.size(); ++k) if (d[k] >= 60 && fabsf(yp[k] - yE) / d[k] <= 0.08f) { n = k; break; }
+    for (size_t k = 0; k < n; ++k) { auto& r = rest[ch[k].idx];
+        const float yn = k == 0 ? yE : yE + (yp[n] - yE) * d[k] / d[n], yf = yE + (yp[n] - yE) * d[k + 1] / d[n];
+        const V3 &nr = ch[k].atA ? r.a : r.b, &fr = ch[k].atA ? r.b : r.a;
+        (ch[k].atA ? r.ha : r.hb) = yn - eng::TerrainHeight(nr.x, nr.z); (ch[k].atA ? r.hb : r.ha) = yf - eng::TerrainHeight(fr.x, fr.z); }
+}
 static void EmbankmentTick() {
     PlanProbeTick();
     LateRetryTick();
+    if (g_tunHold) { if (eng::LevelPending()) return; g_tunHold = false; eng::QueueInstant(g_tunnels); g_tunSent = GetTickCount(); return; }
     if (g_tunWait && !eng::InstantBusy() && GetTickCount() - g_tunSent > 6000) {
         std::vector<int> codes; eng::InstantResults(codes); std::vector<int> bad;
         for (size_t k = 0; k < g_tunAsked.size(); ++k) {
-            if (k < codes.size() && codes[k] == 1) { g_tunnels[g_tunAsked[k]].ha += g_tunDelta; g_tunnels[g_tunAsked[k]].hb += g_tunDelta; }   // (built where it was asked: the bed follows)
+            if (k < codes.size() && codes[k] == 1) {
+                eng::InstantJob& T = g_tunnels[g_tunAsked[k]]; float ya = 0, yb = 0;
+                if (eng::InstantTunnelHeights(k, ya, yb)) {      // (the job loop moved the mouths to where the game takes them: the tunnel and the track at its ends follow)
+                    const float dA = ya - T.ha, dB = yb - T.hb; T.ha = ya; T.hb = yb;
+                    if (fabsf(dA) > 0.05f) RampFromMouth(g_tunRest, T.a, ya);
+                    if (fabsf(dB) > 0.05f) RampFromMouth(g_tunRest, T.b, yb);
+                    }
+                else { T.ha += g_tunDelta; T.hb += g_tunDelta; } }   // (built where it was asked: the bed follows)
             else bad.push_back(g_tunAsked[k]); }
         g_tunDelta = 0;
         if (!bad.empty() && g_tunTry < 2) {
