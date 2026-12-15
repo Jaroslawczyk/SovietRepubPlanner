@@ -2607,6 +2607,9 @@ static void GameThreadTick() {
                 // (a mouth is lifted by 4 m at most: the pieces beside it were planned for the old height and ramp to it over 60+ m; a 14 m lift left 10 m of step, 2026-12-15)
                 const float pA = gA - a.y, pB = gB - b.y; if (pA > 0.5f && pA < 14) ca.push_back(pA); if (pB > 0.5f && pB < 14) cb.push_back(pB);
                 ca.erase(std::remove_if(ca.begin(), ca.end(), [&](float c) { return c < pA - 4.0f; }), ca.end()); cb.erase(std::remove_if(cb.begin(), cb.end(), [&](float c) { return c < pB - 4.0f; }), cb.end());
+                // (a tunnel with an end brought out to the ground is asked at the ground only: the game took such a tunnel only with one end ~4 m under it - an end without a box;
+                // refused, the tunnel goes back to the plan's own ends, dug open in front of them, which the game takes 3-4 m under the original ground with the box showing - 2026-12-15)
+                if (j.groundOnly) { ca.erase(std::remove_if(ca.begin(), ca.end(), [&](float c) { return c > 0.45f && c > pA + 0.5f; }), ca.end()); cb.erase(std::remove_if(cb.begin(), cb.end(), [&](float c) { return c > 0.45f && c > pB + 0.5f; }), cb.end()); }
                 if (ca.empty()) ca.push_back(pA); if (cb.empty()) cb.push_back(pB);
                 std::vector<std::pair<float, float>> pairs; for (float x : ca) for (float y : cb) pairs.push_back({ x, y });
                 std::sort(pairs.begin(), pairs.end(), [](const std::pair<float, float>& p, const std::pair<float, float>& q) { return p.first + p.second < q.first + q.second; });

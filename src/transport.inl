@@ -1198,6 +1198,7 @@ static const float kBedSlope = 1.5f;
 static std::vector<eng::InstantJob> g_tunnels, g_tunRest, g_tunPlain; static bool g_tunWait = false;
 struct TunUndo { size_t tun, rest; eng::InstantJob was; };      // a tunnel end brought out to the ground moved a piece of the rest too: kept to put both back when the game refuses the tunnel
 static std::vector<TunUndo> g_tunUndo;
+static std::vector<eng::InstantJob> g_tunSend;   // what is queued when the mouths are dug
 static bool g_tunHold = false;      // the mouths are being dug; the tunnels are queued when the ground is ready
 // the ground in front of every tunnel mouth and a few metres into it is levelled down to the road BEFORE the tunnel is built: only a tunnel whose mouth stands above the
 // ground when it is built gets its box and portal (in game 2026-12-15 mouths dug open afterwards stayed bare)
@@ -1543,14 +1544,14 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
                 bool ok = true;     // the tunnel from S must stay under the ground (never above it between the ends)
                 for (float u = 6; u < Lt - 6 && ok; u += 6) ok = eng::TerrainHeight(S.x - (S.x - O.x) * u / Lt, S.z - (S.z - O.z) * u / Lt) - (yS + (yO - yS) * u / Lt) > 0.3f;
                 if (!ok) continue;
-                (atB ? r.b : r.a) = S; (atB ? r.hb : r.ha) = yS - S.y; E = S; hE = yS - S.y; ++out; g_tunUndo.push_back({ (size_t)(&t - &tun[0]), (size_t)(&r - &rest[0]), rWas }); break;
+                (atB ? r.b : r.a) = S; (atB ? r.hb : r.ha) = yS - S.y; E = S; hE = yS - S.y; t.groundOnly = 1; ++out; g_tunUndo.push_back({ (size_t)(&t - &tun[0]), (size_t)(&r - &rest[0]), rWas }); break;
             }
         }
         if (out) Log("embankments: %d tunnel ends brought out to the ground (the portal shows only where the box stands above it)", out);
         for (auto& j : tun) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
         for (auto& j : g_tunPlain) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
         g_tunnels = tun; g_tunRest = rest; g_tunWait = true;
-        g_tunHold = PreDigMouths(tun);       // (the game bakes a tunnel's box where it stands above the ground when it is built: the cuttings in front of the mouths first)
+        g_tunSend = tun; g_tunHold = PreDigMouths(tun);       // (the game bakes a tunnel's box where it stands above the ground when it is built: the cuttings in front of the mouths first)
         if (!g_tunHold) eng::QueueInstant(tun);
         g_tunAsked.clear(); for (size_t k = 0; k < tun.size(); ++k) g_tunAsked.push_back((int)k); g_tunTry = 0; g_tunSent = GetTickCount();
         Log("embankments: %d tunnels first, %d pieces after them", (int)tun.size(), (int)rest.size());
@@ -1658,7 +1659,7 @@ static void RampFromMouth(std::vector<eng::InstantJob>& rest, const V3& E, float
 static void EmbankmentTick() {
     PlanProbeTick();
     LateRetryTick();
-    if (g_tunHold) { if (eng::LevelPending()) return; g_tunHold = false; eng::QueueInstant(g_tunnels); g_tunSent = GetTickCount(); return; }
+    if (g_tunHold) { if (eng::LevelPending()) return; g_tunHold = false; eng::QueueInstant(g_tunSend); g_tunSent = GetTickCount(); return; }
     if (g_tunWait && !eng::InstantBusy() && GetTickCount() - g_tunSent > 6000) {
         std::vector<int> codes; eng::InstantResults(codes); std::vector<int> bad;
         for (size_t k = 0; k < g_tunAsked.size(); ++k) {
@@ -1681,7 +1682,9 @@ static void EmbankmentTick() {
             if (undone) Log("tunnels: %d refused ones put back to the plan's ends", undone);
             for (int k : bad) { eng::InstantJob j = g_tunnels[k]; j.ha += d; j.hb += d; again.push_back(j); }
             Log("tunnels: %d refused, asked again (round %d, ends %.1f m deeper)", (int)bad.size(), g_tunTry, -d);
-            g_tunAsked = bad; g_tunDelta = d; eng::QueueInstant(again); g_tunSent = GetTickCount(); return;
+            g_tunAsked = bad; g_tunDelta = d; g_tunSent = GetTickCount();
+            if (undone) { g_tunSend = again; g_tunHold = PreDigMouths(again); if (g_tunHold) return; }       // (the plan's own ends are dug open in front first: their box shows)
+            eng::QueueInstant(again); return;
         }
         if (!bad.empty()) Log("tunnels: %d still refused after %d more tries", (int)bad.size(), g_tunTry);
         {   // (user 2026-12-13: "the tunnels - who knows whether there are any"): say how many stand. A tunnel the game will not take
