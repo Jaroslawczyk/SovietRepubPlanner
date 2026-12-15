@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
     if (const char* e = getenv("RT_CELL")) o.cellK = (float)atof(e);
     if (const char* e = getenv("RT_HEAD")) o.headK = atoi(e);
     if (const char* e = getenv("RT_FILL")) o.fillCap = (float)atof(e);
+    if (const char* e = getenv("RT_DEEPCUT")) o.wDeepCut = (float)atof(e);
     if (getenv("RT_NOBRIDGE")) o.bridges = false;
     if (const char* e = getenv("RT_VW")) o.viaductW = (float)atof(e);
     if (const char* e = getenv("RT_DEEPG")) o.greed = (float)atof(e);

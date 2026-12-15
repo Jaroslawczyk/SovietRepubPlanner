@@ -843,9 +843,13 @@ static void InfRouteDone(InfSearch& s) {
                 g_infRoute.clear(); g_infRoute2.clear(); InfMakeRoute(s.wait); return; }
             D = need; wider = true; }
     }
-    for (size_t i = 0; i < P.size(); ++i) if (P[i].tunnel) {       // (RE: does the heading run on into and out of a tunnel?)
-        const float ch = atan2f(P[i].bz - P[i].az, P[i].bx - P[i].ax) * 57.3f;
-        Log("tunnel piece %d: chord %.1f deg, own %.1f -> %.1f, piece before ends %.1f, piece after starts %.1f", (int)i, ch, P[i].ath * 57.3f, P[i].bth * 57.3f, i ? P[i - 1].bth * 57.3f : 0.0f, i + 1 < P.size() ? P[i + 1].ath * 57.3f : 0.0f); }
+    for (size_t i = 0; i < P.size(); ++i) if (P[i].tunnel) {       // how the mouths stand: the box shows only where it is above the ground (in game 2026-12-14)
+        auto dep = [&](float x, float z, float y) { return eng::TerrainHeight(x, z) - y; };
+        const rc::Piece& t = P[i]; float cutBefore = 0, cutAfter = 0; int nb = 0, na = 0;
+        for (size_t q = i; q-- > 0 && nb < 4 && !P[q].tunnel; ++nb) cutBefore = std::max(cutBefore, dep(P[q].ax, P[q].az, P[q].ay));
+        for (size_t q = i + 1; q < P.size() && na < 4 && !P[q].tunnel; ++q, ++na) cutAfter = std::max(cutAfter, dep(P[q].bx, P[q].bz, P[q].by));
+        Log("tunnel %d: %.0f m long, mouth A %.0f %.0f %.1f m under the ground, mouth B %.0f %.0f %.1f m under the ground, deepest cut in the 4 pieces before it %.1f m, after it %.1f m", (int)i,
+            hypotf(t.bx - t.ax, t.bz - t.az), t.ax, t.az, dep(t.ax, t.az, t.ay), t.bx, t.bz, dep(t.bx, t.bz, t.by), cutBefore, cutAfter); }
     auto toPiece = [&](const rc::Piece& q) {
         V3 a{ q.ax, eng::TerrainHeight(q.ax, q.az), q.az }, b{ q.bx, eng::TerrainHeight(q.bx, q.bz), q.bz };
         InfPiece pc{ a, b, q.ay - a.y, q.by - b.y, q.bridge, q.tunnel };
