@@ -43,6 +43,7 @@ struct Opt {
     float tDepth = 8;                           // a straight cut deeper than this for 80 m becomes a tunnel
     bool cross = false;                         // the route may cross itself on one level (only when there is no other way)
     float tEnd = 4;                              // a made tunnel starts and ends where the track is this deep under the ground
+    bool deepTunnels = false;                   // the deepest search steps make tunnel nodes and refuse bends deep in the hill (railways: a road pair found a 20 % route with them, 2026-12-15)
     float wDeepCut = 1.0f;                     // deep mode: extra cost per metre for each metre of cut over tDepth (a trench that deep is a tunnel's work)
     float mouthHigh = 3.6f;                     // the ground over the low side of a tunnel mouth, at least (else the game refuses 'tunnel above terrain', 1120)
     float portal = -4;                           // tunnel ends: metres under the ground
@@ -129,7 +130,7 @@ struct Finder {
             float cross = 0;
             if (!w) for (float a : { -8.0f, 8.0f }) cross += fabsf(g.at(px - sinf(pt) * a, pz + cosf(pt) * a) - nh);
             const float d = w ? 0 : (fabsf(cut) + 0.25f * cross) / 5, gr = fabsf(nh - hh) / dl;
-            if (o.deep && o.tunnels && !w && cut > o.tDepth) { if (k != 0 && !nearEnd) { ++why[5]; return false; }      // (a bend deep in the hill cannot be a tunnel: it stays a trench)
+            if (o.deep && o.deepTunnels && o.tunnels && !w && cut > o.tDepth) { if (k != 0 && !nearEnd) { ++why[5]; return false; }      // (a bend deep in the hill cannot be a tunnel: it stays a trench)
                 cost += dl * o.wDeepCut * (cut - o.tDepth); }
             cost += dl * (1 + o.wCut * d * d * 0.5f + o.wSlope * gr * gr + ((g.f[c] & 2) ? o.roadW : 0) + ((g.f[c] & 4) ? o.wireW : 0) + (w ? o.waterW : 0) + Noise(px, pz));
             hh = nh;
@@ -373,7 +374,7 @@ struct Finder {
             }
             // tunnels (when allowed): straight on into the hill, where the ground covers it
             // (only from the ground down: started on an embankment, its mouth 4 m under the ground was a step in the road)
-            if (o.tunnels && a.k == 0 && a.type == 0 && a.h - g.at(a.x, a.z) < 1 && g.at(a.x + cosf(a.th) * 60, a.z + sinf(a.th) * 60) - a.h > 8)
+            if (o.tunnels && (!o.deep || o.deepTunnels) && a.k == 0 && a.type == 0 && a.h - g.at(a.x, a.z) < 1 && g.at(a.x + cosf(a.th) * 60, a.z + sinf(a.th) * 60) - a.h > 8)
                 for (float TL = 96; TL <= 900; TL += TL < 300 ? 48.0f : 96.0f) {
                     const float x = a.x + cosf(a.th) * TL, z = a.z + sinf(a.th) * TL; const int c = g.idx(x, z); if (c < 0 || (g.f[c] & 1)) continue;
                     // (the far mouth is under the ground: the way goes on from there - climbing out from the ground's

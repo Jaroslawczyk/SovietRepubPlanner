@@ -747,7 +747,7 @@ static void InfMakeRoute(bool wait = false) {
     if (railNet) o.rMinFloor = std::min(o.rMin, 60.0f + (g_infParallel ? D : 0.0f));   // (eased towards the old 60 m only when no way is found)
     o.side = g_infParallel ? D : 0.0f;
     o.sep = (railNet ? 24.0f : 28.0f) + (g_infParallel ? D : 0.0f) + 4;
-    o.bridges = g_infBridgeOn; o.tunnels = g_infTunnelOn;
+    o.bridges = g_infBridgeOn; o.tunnels = g_infTunnelOn; o.deepTunnels = railNet;
     o.arcMaxLen = InfArcMaxLen(); o.arcMaxTurn = InfArcMaxTurn(); o.tEnd = -kInfPortal;
     o.wCut = std::clamp(M.slopeW / 40, 0.3f, 2.5f); o.waterW = M.waterW; o.tunnelW = M.tunnelW; o.noise = M.noise * 0.8f; o.seed = g_infSeed;
     o.maxCut = o.maxFill = M.maxCut; o.cellK = 18;
