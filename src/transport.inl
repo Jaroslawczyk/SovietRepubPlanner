@@ -1694,11 +1694,11 @@ static void InfBuild() {
         const bool first = hypotf(p.a.x - tanEnd.x, p.a.z - tanEnd.z) > 0.5f, tr = InfTrue(p);
         if (!p.curve || first) tanNow = ch;
         const V3 st = tr && p.curve ? V3{ cosf(p.th0), 0, sinf(p.th0) } : tanNow;
-        if (p.curve && !p.rev && g_infNet == 1) { j.sdx = st.x; j.sdz = st.z; if (tr) { j.edx = cosf(p.th1); j.edz = sinf(p.th1); } }
+        if (p.curve && !p.rev) { j.sdx = st.x; j.sdz = st.z; if (tr) { j.edx = cosf(p.th1); j.edz = sinf(p.th1); } }
         if (tr) tanNow = { cosf(p.th1), 0, sinf(p.th1) };
         else if (p.curve && !first) { const float d = st.x * ch.x + st.z * ch.z; tanNow = { 2 * d * ch.x - st.x, 0, 2 * d * ch.z - st.z }; } else tanNow = ch;
         tanEnd = p.b;
-        return g_infNet == 1 && p.curve && !p.rev && !p.bridge && !p.tunnel && first && tr && st.x * ch.x + st.z * ch.z < 0.9995f; };
+        return p.curve && !p.rev && !p.bridge && !p.tunnel && first && tr && st.x * ch.x + st.z * ch.z < 0.9995f; };
     // the game continues the direction of the piece it starts on; a run starting with a bend (the search's first piece is often one) got none and
     // the whole chain after it lay on other circles than the plan's - a straight lead-in of 12 m along the true heading gives it one
     auto leadIn = [&](const eng::InstantJob& j) { eng::InstantJob l = j; l.curve = false; l.sdx = l.sdz = l.edx = l.edz = 0; l.noSnap = 0; l.retry = false;
@@ -1770,7 +1770,7 @@ static void InfBuild() {
                          : (rail ? kInfRails[g_infRailKind] : kInfRoads[g_infKind2 >= 0 ? g_infKind2 : g_infKind]);
         eng::InstantJob j; j.kind = 1; j.mgr = rail ? 0xf908 : 0; j.type = k.tool; j.lineType = k.type; j.sub = k.sub; j.a = p.a; j.b = p.b; j.ha = p.ha; j.hb = p.hb; j.design = true; j.onBed = !p.bridge && !p.tunnel;   // (the profile is the plan's)
         j.curve = p.curve; bool needLead2 = false;
-        if (p.curve && !p.rev && g_infNet == 1) { j.sdx = p.sd.x; j.sdz = p.sd.z; j.edx = p.ed.x; j.edz = p.ed.z;
+        if (p.curve && !p.rev) { j.sdx = p.sd.x; j.sdz = p.sd.z; j.edx = p.ed.x; j.edz = p.ed.z;
             const bool first2 = q == 0 || hypotf(par[q - 1].b.x - p.a.x, par[q - 1].b.z - p.a.z) > 0.5f; const float cx = p.b.x - p.a.x, cz = p.b.z - p.a.z, cl = std::max(0.01f, hypotf(cx, cz));
             needLead2 = first2 && !p.bridge && !p.tunnel && (p.sd.x * cx + p.sd.z * cz) / cl < 0.9995f; }
         if (p.rev) { std::swap(j.a, j.b); std::swap(j.ha, j.hb); j.curve = false; }   // ends in the middle of a game road: built from there
