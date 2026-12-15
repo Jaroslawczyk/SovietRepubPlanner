@@ -44,6 +44,7 @@ struct Opt {
     bool cross = false;                         // the route may cross itself on one level (only when there is no other way)
     float tEnd = 4;                              // a made tunnel starts and ends where the track is this deep under the ground
     float wDeepCut = 1.0f;                     // deep mode: extra cost per metre for each metre of cut over tDepth (a trench that deep is a tunnel's work)
+    float mouthHigh = 3.6f;                     // the ground over the low side of a tunnel mouth, at least (else the game refuses 'tunnel above terrain', 1120)
     float portal = -4;                           // tunnel ends: metres under the ground
     float wCut = 1.0f, wSlope = 20, wCurv = 0.4f, wDk = 40, roadW = 5, wireW = 0.7f, waterW = 6, tunnelW = 3, noise = 0.08f, greed = 2.0f;
     unsigned seed = 1;
@@ -573,21 +574,35 @@ inline void Tunnels(const Opt& o, std::vector<Piece>& P, std::vector<float>& gy,
         if (skip) skip->erase(skip->begin() + i + 1, skip->begin() + j);
     }
 }
+// every tunnel's two mouths (made by the search or by Tunnels). In game 2026-12-15, asked with probes (DistrictPlanner.onepiece, kind 18) on four tunnels of the
+// ten-point railway: with the ground over the lower side of a mouth (6 m aside) up to 2.3 m the game said 'tunnel above terrain' (1120) - and at ground level
+// too, with two exceptions; from 3.3 m it took them. A mouth with less goes down to mouthHigh; the pieces beside it follow
+inline int DeepenMouths(const Opt& o, std::vector<Piece>& P, const std::function<float(float, float, float)>& cover) {
+    int n = 0; if (!cover) return 0;
+    auto fix = [&](float x, float z, float th, float& y) { const float c = cover(x, z, th) - y; if (c >= o.mouthHigh) return false; y -= o.mouthHigh - c; return true; };
+    for (size_t i = 0; i < P.size(); ++i) if (P[i].tunnel) {
+        Piece& T = P[i];
+        if (fix(T.ax, T.az, T.ath, T.ay)) { if (i > 0 && !P[i - 1].tunnel) P[i - 1].by = T.ay; ++n; }
+        if (fix(T.bx, T.bz, T.bth, T.by)) { if (i + 1 < P.size() && !P[i + 1].tunnel) P[i + 1].ay = T.by; ++n; } }
+    return n;
+}
 // a tunnel whose ground cover is under minCover somewhere (over the bore's width, on either line of a pair) is no tunnel: the
 // piece becomes straight pieces of 60 m at most, an open cutting (the game refused such tunnels - 'tunnel above ground')
 inline int OpenThinTunnels(std::vector<Piece>& P, std::vector<char>* skip, const std::function<float(float, float, float)>& cover, float minCover) {
     int opened = 0;
     for (size_t i = 0; i < P.size(); ++i) {
         if (!P[i].tunnel) continue;
-        const Piece t = P[i]; const float L = std::max(1.0f, hypotf(t.bx - t.ax, t.bz - t.az)); bool thin = false; float deepest = 0;
+        const Piece t = P[i]; const float L = std::max(1.0f, hypotf(t.bx - t.ax, t.bz - t.az)); bool thin = false; float deepest = 0, lowest = 1e9f;
         for (float u = 0; u <= L; u += 8) { const float f = u / L; if (u < 30 || L - u < 30) continue;    // (the ends come out of the ground)
             const float c = cover(t.ax + (t.bx - t.ax) * f, t.az + (t.bz - t.az) * f, t.ath) - (t.ay + (t.by - t.ay) * f);
-            thin = thin || c < minCover; deepest = std::max(deepest, c); }
+            thin = thin || c < minCover; deepest = std::max(deepest, c); lowest = std::min(lowest, c); }
+        if (dbg && thin) dbg("thin tunnel %zu: %.0f %.0f -> %.0f %.0f, %.0f m, lowest cover %.1f m, deepest %.1f m", i, t.ax, t.az, t.bx, t.bz, L, lowest, deepest);
         if (!thin || deepest > 25) continue;        // (a cutting over 25 m deep is worse than a tunnel the game may still take)
         const int n = std::max(1, (int)ceilf(L / 60)); std::vector<Piece> parts;
         for (int q = 0; q < n; ++q) { Piece c = t; const float f0 = (float)q / n, f1 = (float)(q + 1) / n;
             c.ax = t.ax + (t.bx - t.ax) * f0; c.az = t.az + (t.bz - t.az) * f0; c.bx = t.ax + (t.bx - t.ax) * f1; c.bz = t.az + (t.bz - t.az) * f1;
             c.ay = t.ay + (t.by - t.ay) * f0; c.by = t.ay + (t.by - t.ay) * f1; c.ath = c.bth = t.ath; c.curve = false; c.tunnel = false; parts.push_back(c); }
+        if (dbg) for (auto& c : parts) dbg("  cutting piece %.0f %.0f (y %.1f) -> %.0f %.0f (y %.1f)", c.ax, c.az, c.ay, c.bx, c.bz, c.by);
         P.erase(P.begin() + i); P.insert(P.begin() + i, parts.begin(), parts.end());
         if (skip) { const char k = (*skip)[i]; skip->erase(skip->begin() + i); skip->insert(skip->begin() + i, parts.size(), k); }
         i += parts.size() - 1; ++opened;

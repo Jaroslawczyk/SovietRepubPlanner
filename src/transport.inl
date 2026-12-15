@@ -829,6 +829,10 @@ static void InfRouteDone(InfSearch& s) {
         const int thin = rc::OpenThinTunnels(P, &skip, [sdT](float x, float z, float th) { float g = 1e9f;
             for (float off : { 0.0f, sdT }) if (off == 0 || sdT != 0) for (float lat : { -6.0f, 0.0f, 6.0f }) g = std::min(g, eng::TerrainHeight(x - sinf(th) * (off + lat), z + cosf(th) * (off + lat)));
             return g; }, 2.0f);
+        const int deeper = rc::DeepenMouths(o, P, [sdT](float x, float z, float th) { float g = 1e9f;
+            for (float off : { 0.0f, sdT }) if (off == 0 || sdT != 0) for (float lat : { -6.0f, 0.0f, 6.0f }) g = std::min(g, eng::TerrainHeight(x - sinf(th) * (off + lat), z + cosf(th) * (off + lat)));
+            return g; });
+        if (deeper) Log("infrastructure: %d tunnel mouths lowered: the ground over their low side was under 3.6 m", deeper);
         if (thin) Log("infrastructure: %d tunnels with too thin a cover to one side became open cuttings", thin); }
     // two railway bridges or tunnels side by side need room: 6 m apart one was refused, 12 m all six bridges built (in
     // game 2026-12-13). Roads: a wider gap did not help - their second bridge is often refused (not solved)
@@ -1181,7 +1185,9 @@ static void PieceShape(const V3& a, const V3& b, bool arc, const V3& t, int n, s
 // natural ground (2026-12-12: nearest point alone gave saw teeth between the legs of a serpentine). Texels under
 // buildings and the game's other lines stay. Route and interchange pieces keep their designed heights.
 static const float kBedSlope = 1.5f;
-static std::vector<eng::InstantJob> g_tunnels, g_tunRest; static bool g_tunWait = false;   // tunnels built first, the rest after
+static std::vector<eng::InstantJob> g_tunnels, g_tunRest, g_tunPlain; static bool g_tunWait = false;
+struct TunUndo { size_t tun, rest; eng::InstantJob was; };      // a tunnel end brought out to the ground moved a piece of the rest too: kept to put both back when the game refuses the tunnel
+static std::vector<TunUndo> g_tunUndo;   // tunnels built first, the rest after
 // A refused tunnel is asked again (in game 2026-12-13: 2 of 8 tunnels of a ten-point railway were refused once, never asked
 // again, and the track ended at the hill with nothing behind it): twice more, 6 s apart (the second time 1.5 m deeper): it is the
 // same refusal every time when the ground cover is too thin to one side (in game 6 tries at 0, -1.5, +1, -3, +2 m all refused);
@@ -1434,6 +1440,7 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
     std::vector<eng::InstantJob> tun, rest;
     for (auto& j : jobs) (j.kind == 1 && j.lineType == 20 ? tun : rest).push_back(j);
     if (!tun.empty()) {
+        for (auto& t : tun) t.retry = true;      // (no halves: a refused tunnel was built as two halves one after the other, the first stayed standing and blocked every retry with 1108, in game 2026-12-15)
         // a rail piece drawn TO a tunnel's end stands there unjoined, drawn FROM it it joins (in game 2026-12-08): the
         // track running into a portal is built from the portal outwards
         // shortcut: a stretch between two tunnels, or starting on a standing track, stays as it is
@@ -1464,11 +1471,12 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
         // ends 4 m under it left no portal at all, while a tunnel ending AT the ground (the player's tool does that: "valid" with both ends
         // at ground level) shows its box and portal. The tunnel's end moves out along the straight approach piece to where the track
         // meets the ground; the approach piece is cut there
-        int out = 0;
+        int out = 0; g_tunPlain = tun; g_tunUndo.clear();
         for (auto& t : tun) for (int e = 0; e < 2; ++e) {
             V3& E = e ? t.b : t.a; float& hE = e ? t.hb : t.ha; const V3 O = e ? t.a : t.b; const float hO = e ? t.ha : t.hb;
             const float Lt = std::max(1.0f, hypotf(O.x - E.x, O.z - E.z)), tx = (O.x - E.x) / Lt, tz = (O.z - E.z) / Lt;
             for (auto& r : rest) {
+                const eng::InstantJob rWas = r;
                 if (r.kind == 1 && r.mgr == 0xf908 && r.curve && (same(r.b, E, 0.6f) || same(r.a, E, 0.6f))) Log("tunnel end %.0f %.0f: its approach piece is an arc", E.x, E.z);
                 if (!(r.kind == 1 && r.mgr == 0xf908 && r.lineType != 10 && r.lineType != 20)) continue;       // (a straight 23.5 m piece at the portal is flagged an arc too)
                 const bool atB = same(r.b, E, 0.6f), atA = same(r.a, E, 0.6f); if (!atA && !atB) continue;
@@ -1487,11 +1495,12 @@ static void BuildWithEmbankments(std::vector<eng::InstantJob> jobs) {
                 bool ok = true;     // the tunnel from S must stay under the ground (never above it between the ends)
                 for (float u = 6; u < Lt - 6 && ok; u += 6) ok = eng::TerrainHeight(S.x - (S.x - O.x) * u / Lt, S.z - (S.z - O.z) * u / Lt) - (yS + (yO - yS) * u / Lt) > 0.3f;
                 if (!ok) continue;
-                (atB ? r.b : r.a) = S; (atB ? r.hb : r.ha) = yS - S.y; E = S; hE = yS - S.y; ++out; break;
+                (atB ? r.b : r.a) = S; (atB ? r.hb : r.ha) = yS - S.y; E = S; hE = yS - S.y; ++out; g_tunUndo.push_back({ (size_t)(&t - &tun[0]), (size_t)(&r - &rest[0]), rWas }); break;
             }
         }
         if (out) Log("embankments: %d tunnel ends brought out to the ground (the portal shows only where the box stands above it)", out);
         for (auto& j : tun) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
+        for (auto& j : g_tunPlain) { j.ha += eng::TerrainHeight(j.a.x, j.a.z); j.hb += eng::TerrainHeight(j.b.x, j.b.z); j.absH = true; }
         g_tunnels = tun; g_tunRest = rest; g_tunWait = true; eng::QueueInstant(tun);
         g_tunAsked.clear(); for (size_t k = 0; k < tun.size(); ++k) g_tunAsked.push_back((int)k); g_tunTry = 0; g_tunSent = GetTickCount();
         Log("embankments: %d tunnels first, %d pieces after them", (int)tun.size(), (int)rest.size());
@@ -1586,6 +1595,10 @@ static void EmbankmentTick() {
         if (!bad.empty() && g_tunTry < 2) {
             static const float kDeeper[2] = { 0.0f, -1.5f };
             const float d = kDeeper[g_tunTry++]; std::vector<eng::InstantJob> again;
+            int undone = 0;   // (a refused tunnel goes back to where the plan had its ends: the ones brought out to the ground were refused where the slope sideways was steep, 176 / 25 in game 2026-12-15)
+            if (g_tunTry == 1) for (int k : bad) { bool any = false; for (size_t q = g_tunUndo.size(); q-- > 0;) { const auto& u = g_tunUndo[q]; if ((int)u.tun == k && u.rest < g_tunRest.size()) { g_tunRest[u.rest] = u.was; any = true; } }
+                if (any && (size_t)k < g_tunPlain.size()) { g_tunnels[k] = g_tunPlain[k]; ++undone; } }
+            if (undone) Log("tunnels: %d refused ones put back to the plan's ends", undone);
             for (int k : bad) { eng::InstantJob j = g_tunnels[k]; j.ha += d; j.hb += d; again.push_back(j); }
             Log("tunnels: %d refused, asked again (round %d, ends %.1f m deeper)", (int)bad.size(), g_tunTry, -d);
             g_tunAsked = bad; g_tunDelta = d; eng::QueueInstant(again); g_tunSent = GetTickCount(); return;
