@@ -1203,7 +1203,9 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         std::vector<std::vector<V3>> L; eng::ListNetLines(mo, L);
         for (auto& l : L) for (size_t k = 0; k + 1 < l.size(); ++k) {
             const int n = std::max(1, (int)(hypotf(l[k + 1].x - l[k].x, l[k + 1].z - l[k].z) / 4));
-            for (int q = 0; q <= n; ++q) other.push_back({ l[k].x + (l[k + 1].x - l[k].x) * q / n, 0, l[k].z + (l[k + 1].z - l[k].z) * q / n });
+            for (int q = 0; q <= n; ++q) { const float x = l[k].x + (l[k + 1].x - l[k].x) * q / n, z = l[k].z + (l[k + 1].z - l[k].z) * q / n, y = l[k].y + (l[k + 1].y - l[k].y) * q / n;
+                if (eng::TerrainHeight(x, z) - y > 10.0f) continue;      // (a tunnel deep under the hill is no line on its ground: another stretch of the route crossing over it got no bed there, in game 2026-12-15)
+                other.push_back({ x, 0, z }); }
         }
     }
     auto nearLine = [&](float x, float z, float r) { for (auto& p : other) if (fabsf(p.x - x) < r && fabsf(p.z - z) < r && hypotf(p.x - x, p.z - z) < r) return true; return false; };
@@ -1303,7 +1305,8 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         for (auto& t : g_tunnels) {     // the cover over a tunnel is not dug away
             const float L = std::max(1.0f, hypotf(t.b.x - t.a.x, t.b.z - t.a.z)), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L;
             const float along = (x - t.a.x) * ux + (z - t.a.z) * uz;
-            if (y < g && along > 15 && along < L - 15 && fabsf((x - t.a.x) * uz - (z - t.a.z) * ux) < 13) return;
+            // (another line's cutting may cross over a tunnel when 8 m of ground stay over it: a route crossing itself, in game 2026-12-15, got no bed over the tunnel - the piece there rode the uncut ground and was refused)
+            if (y < g && along > 15 && along < L - 15 && fabsf((x - t.a.x) * uz - (z - t.a.z) * ux) < 13 && y - (t.ha + (t.hb - t.ha) * along / L) < 8.0f) return;
         }
         fill = std::max(fill, y - g); cut = std::max(cut, g - y);
         lv.push_back({ x, y, z }); };
