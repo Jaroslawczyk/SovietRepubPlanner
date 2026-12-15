@@ -711,6 +711,19 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
             Finder F(grid, leg, past); F.start = from; F.hStart = h0; F.goal = to; F.hGoal = leg.deep ? hFree : hTo;
             if (via) { F.useVia = true; F.via = { w.x, w.z, NAN }; }
             part.clear(); ok = F.Run(part); r.expanded += F.expanded;
+            // a point inside the turning circle of the wanted radius (a switch leaves with its own heading) is reached by a loop of several hundred metres: the radius
+            // is eased for such a leg first, down to the floor, and the shorter way is taken (user 2026-12-15: two points 83 m apart, a 767 m loop on flat ground)
+            if (ok && !via && o.rMinFloor > 0 && leg.rMin > o.rMinFloor + 1 && !part.empty()) {
+                float len = 0; for (auto& m : part) len += m.len;
+                const float chord = hypotf(to.x - from.x, to.z - from.z);
+                if (len > 2.5f * chord + leg.rMin) for (float f : { 0.8f, 0.62f }) {
+                    Opt e = leg; e.rMin = std::max(o.rMinFloor, o.rMin * f); if (e.rMin >= leg.rMin - 1) continue;
+                    Grid g2; makeGrid(g2, pts); Finder F2(g2, e, past); F2.start = from; F2.hStart = h0; F2.goal = to; F2.hGoal = F.hGoal; F2.ds = std::clamp(e.rMin * 0.6f, 20.0f, 32.0f);
+                    std::vector<Move> p2; const bool ok2 = F2.Run(p2); r.expanded += F2.expanded; float len2 = 0; for (auto& m : p2) len2 += m.len;
+                    if (dbg) dbg("route leg %d: a loop of %.0f m for a chord of %.0f m, radius %.0f m -> %s %.0f m with radius %.0f m", (int)k, len, chord, leg.rMin, ok2 ? "way of" : "nothing,", len2, e.rMin);
+                    if (ok2 && len2 < 0.7f * len) { part = p2; leg = e; len = len2; if (len2 <= 2.5f * chord + e.rMin) break; }
+                }
+            }
             if (dbg && step == 0) dbg("route leg %d from %.0f %.0f heading %.0f h %.1f (ground %.1f) to %.0f %.0f heading %.0f level %.1f (ground %.1f)", (int)k, from.x, from.z, from.th * 57.3f, h0, onGround(from.x, from.z), w.x, w.z, w.dir * 57.3f, w.level, onGround(w.x, w.z));
             if (dbg) dbg("route leg %d step %d (relax %d): grade %.1f %%, cut %.0f, deep %d, %s, %d nodes; refused: house %d line %d water %d steep %d earthworks %d bridge %d own way %d", (int)k, step, relax, leg.gMax * 100, leg.maxCut, (int)leg.deep, ok ? "found" : "nothing", F.expanded, F.why[1], F.why[2], F.why[3], F.why[4], F.why[5], F.why[6], F.why[7]);
             if (dbg && ok) { int bad = 0; for (auto& m : part) { const float f0 = m.h0 - ground(m.x, m.z); float x = m.x, z = m.z, th = m.th; Advance(x, z, th, m.k, m.len); const float f1 = m.h1 - ground(x, z);
