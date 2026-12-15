@@ -1252,6 +1252,11 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
         N[a].to.push_back(b); N[b].to.push_back(a);
         if (j.lineType == 10) N[a].fixed = N[b].fixed = true;
     }
+    // a tunnel's mouth stands at the height the tunnel was built at: the pieces' own heights are over the ground as it was BEFORE the cuttings in front of the mouths were dug,
+    // so ground + h put the joint up to 12 m too deep and the last piece before the mouth was refused (1185 / 1106, road pair in game 2026-12-15)
+    for (auto& t : g_tunnels) for (const V3* q : { &t.a, &t.b }) {
+        auto f = at.find({ (int)lroundf(q->x), (int)lroundf(q->z) }); if (f == at.end()) continue;
+        N[f->second].y = q == &t.a ? t.ha : t.hb; N[f->second].fixed = true; }
     for (int it = 0; it < 12; ++it) for (auto& n : N) {       // smooth grade: a joint eases toward its neighbours, at most 5 m off the ground
         if (n.fixed || n.to.size() != 2) continue;
         const Node &p = N[n.to[0]], &q = N[n.to[1]];
@@ -1260,8 +1265,9 @@ static void BuildBed(std::vector<eng::InstantJob>& jobs) {
     }
     std::vector<float> yPlan(N.size()); for (size_t i = 0; i < N.size(); ++i) yPlan[i] = N[i].y;
     // the track out of a tunnel climbs 3.5 % at most (the parallel line's first piece rose 5.7 % from its portal: refused)
-    for (auto& t : g_tunnels) if (t.mgr == 0xf908) for (const V3* q : { &t.a, &t.b }) {
+    for (auto& t : g_tunnels) for (const V3* q : { &t.a, &t.b }) {
         auto f = at.find({ (int)lroundf(q->x), (int)lroundf(q->z) }); if (f == at.end()) continue;
+        Log("bed: tunnel end %.0f %.0f job y %.1f, joint plan %.1f smoothed %.1f ground %.1f", q->x, q->z, q==&t.a ? t.ha : t.hb, yPlan[f->second], N[f->second].y, N[f->second].g);
         // (only the first two pieces: the clamp went on for eight, and the rise the plan had made over them came back as a step of
         // 14 m between the eighth and the ninth joint - in game 2026-12-13 with a plan grade over 3.5 %; after them the grade may
         // be the plan's own, 15 % at most, which carries the shift on without a step)
