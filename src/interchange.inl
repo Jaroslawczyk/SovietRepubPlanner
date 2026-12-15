@@ -1999,6 +1999,16 @@ static void ArcRTest() {
     eng::QueueInstant(jobs); Log("arcrtest: %zu radii at %.0f %.0f", rs.size(), c.x, c.z);
 }
 // test: DistrictPlanner.onepiece "x1 z1 x2 z2 [curve]" - one asphalt road piece (world coordinates)
+// test: DistrictPlanner.leveltest, lines "x z height": the terrain texel nearest to (x, z) set to that height (exact), to try what the game says to a tunnel mouth
+static void LevelTest() {
+    std::wstring fn = GameDir() + L"DistrictPlanner.leveltest";
+    if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::LevelPending()) return;
+    float ox = 0, oz = 0, step = 0; if (!eng::TerrainGrid(ox, oz, step)) return;
+    std::vector<V3> lv; FILE* f = _wfopen(fn.c_str(), L"r"); if (!f) return; char ln[200]; float x, z, h;
+    while (fgets(ln, sizeof(ln), f)) if (sscanf(ln, "%f %f %f", &x, &z, &h) == 3) lv.push_back({ ox + lroundf((x - ox) / step) * step, h, oz + lroundf((z - oz) / step) * step });
+    fclose(f); if (!DeleteFileW(fn.c_str())) return;
+    if (!lv.empty()) { eng::QueueLevel(lv, true); Log("leveltest: %zu texels", lv.size()); }
+}
 static void OnePieceTest() {
     std::wstring fn = GameDir() + L"DistrictPlanner.onepiece";
     if (GetFileAttributesW(fn.c_str()) == INVALID_FILE_ATTRIBUTES || eng::InstantBusy()) return;
@@ -2184,4 +2194,4 @@ static void PieceHeightTest() {
         Log("pieceh kind %d:%s", pc.type, s.c_str());
     }
 }
-void InterchangeTick() { EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ArcChainTest(); ShapeCheckTest(); ArcOneTest(); BridgeProbeTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
+void InterchangeTick() { LevelTest(); EmbankmentTick(); PieceHeightTest(); RoadProbeTest(); ParBendTest(); ParDistTest(); DeleteTest(); RoadTypeTest(); RoadFieldTest(); OnePieceTest(); AngleTest(); MgrDumpTest(); ArcRTest(); AutoIcTest(); CamUpTick(); CamEyeTick(); if (g_icOpenReq) { g_icOpenReq = false; g_infOpen = true; g_icTabReq = true; } if (g_icCloseReq) { g_icCloseReq = false; g_icOpen = false; } OverpassTest(); WaterScanTest(); RailArcTest(); ArcChainTest(); ShapeCheckTest(); ArcOneTest(); BridgeProbeTest(); RailParTest(); RailBridgeTest(); IcFreeTest(); IcTest(); IcPicking(); }
