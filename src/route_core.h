@@ -669,7 +669,7 @@ bool RouteOnce(const std::vector<Stop>& S, const Opt& o, MakeGrid makeGrid, Grou
         static const int kRelax[12] = { 0, 1, 2, 3, 3, 3, 3, 3, 3, 3, 4, 5 }; static const float kGrade[12] = { 1, 1, 1, 1.35f, 1.8f, 2.4f, 3.2f, 4.2f, 4.2f, 4.2f, 1, 1 };
         static const float kRad[12] = { 1, 1, 1, 1, 1, 1, 1, 1, 0.8f, 0.62f, 0.62f, 0.62f };
         for (int step = 0; step < 12 && !ok; ++step) {
-            if (kRad[step] < 1 && o.rMinFloor <= 0) continue;
+            if (kRad[step] < 1 && o.rMinFloor <= 0 && kRelax[step] < 4) continue;   // (the radius steps are the railway's; the deep steps 10, 11 are every net's - skipped for roads since v0.209.0, 2026-12-15)
             const int relax = kRelax[step];
             if (relax == 1 && !ahead) continue;             // (1: without looking ahead)
             if (relax == 2) { leg.maxCut *= 1.6f; leg.maxFill = o.fillCap; }
